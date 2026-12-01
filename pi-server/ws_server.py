@@ -1,0 +1,520 @@
+#!/usr/bin/env python3
+"""
+StarFinder v0.1.0 - Async WebSocket Telemetry & PWA Static Server
+
+Serves the Vanilla JS PWA from `../pwa-client` on HTTP (default :8080) and
+streams real-time plate-solving telemetry over WebSocket (`/ws`).
+
+Implements an explicit Finite State Machine (`ServerState`) with validated
+transitions and recovery handling.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import logging
+import mimetypes
+import signal
+import sys
+import time
+from datetime import datetime, timezone
+from enum import Enum
+from pathlib import Path
+from typing import Any, Dict, Optional, Set
+
+from aiohttp import WSMsgType, web
+
+from build_db import APP_VERSION, DEFAULT_OUTPUT as DEFAULT_DB_PATH, build_database
+from camera_capture import CameraCapture
+from plate_solver import PlateSolver
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="[%(levelname)s] %(asctime)s %(name)s: %(message)s",
+    datefmt="%H:%M:%S",
+)
+logger = logging.getLogger("starfinder.server")
+
+# Ensure strict MIME types for PWA & Android TWA static assets
+mimetypes.add_type("application/manifest+json", ".webmanifest")
+mimetypes.add_type("application/json", ".json")
+mimetypes.add_type("application/javascript", ".js")
+mimetypes.add_type("text/css", ".css")
+mimetypes.add_type("image/svg+xml", ".svg")
+mimetypes.add_type("image/png", ".png")
+
+
+class ServerState(str, Enum):
+    IDLE = "IDLE"
+    INITIALIZING = "INITIALIZING"
+    LIVE = "LIVE"
+    SIMULATING = "SIMULATING"
+    ERROR = "ERROR"
+    RECOVERY = "RECOVERY"
+
+
+_ALLOWED_SERVER_TRANSITIONS = {
+    ServerState.IDLE: {ServerState.INITIALIZING, ServerState.ERROR},
+    ServerState.INITIALIZING: {ServerState.LIVE, ServerState.SIMULATING, ServerState.ERROR},
+    ServerState.LIVE: {ServerState.ERROR, ServerState.RECOVERY, ServerState.IDLE},
+    ServerState.SIMULATING: {ServerState.ERROR, ServerState.RECOVERY, ServerState.IDLE},
+    ServerState.ERROR: {ServerState.RECOVERY, ServerState.IDLE},
+    ServerState.RECOVERY: {
+        ServerState.INITIALIZING,
+        ServerState.LIVE,
+        ServerState.SIMULATING,
+        ServerState.ERROR,
+        ServerState.IDLE,
+    },
+}
+
+
+class StarFinderServer:
+    """Coordinates camera capture, plate solving, FSM state, and WebSocket clients."""
+
+    def __init__(
+        self,
+        db_path: Path,
+        pwa_dir: Path,
+        simulate: bool = False,
+        solve_interval: float = 0.5,
+    ) -> None:
+        self.db_path = Path(db_path)
+        self.pwa_dir = Path(pwa_dir).resolve()
+        self.requested_simulate = bool(simulate)
+        self.solve_interval = max(0.15, float(solve_interval))
+
+        self.state = ServerState.IDLE
+        self.last_error: Optional[str] = None
+        self.clients: Set[web.WebSocketResponse] = set()
+
+        self.camera: Optional[CameraCapture] = None
+        self.solver: Optional[PlateSolver] = None
+        self._solve_task: Optional[asyncio.Task] = None
+        self._stop_event = asyncio.Event()
+
+        # Observer location state (updated by client via SET_LOCATION)
+        self.observer_location: Dict[str, Any] = {
+            "lat": 39.81,
+            "lon": 16.20,
+            "utc": datetime.now(timezone.utc).isoformat(),
+        }
+        self.last_telemetry: Dict[str, Any] = {
+            "type": "TELEMETRY",
+            "solved": False,
+            "ra": None,
+            "dec": None,
+            "roll": None,
+            "stars": 0,
+            "matches": 0,
+            "solve_ms": 0,
+            "exposure_ms": 600,
+            "gain": 4.0,
+            "threshold_sigma": 6.0,
+            "mode": "simulate" if simulate else "live",
+            "state": self.state.value,
+            "error": "Initializing StarFinder...",
+            "version": APP_VERSION,
+        }
+
+    def transition_to(self, next_state: ServerState, reason: str = "") -> bool:
+        if next_state not in _ALLOWED_SERVER_TRANSITIONS.get(self.state, set()):
+            logger.warning(
+                "Invalid Server FSM transition %s -> %s (blocked)",
+                self.state.value,
+                next_state.value,
+            )
+            return False
+        if self.state != next_state:
+            logger.info(
+                "Server FSM: %s -> %s%s",
+                self.state.value,
+                next_state.value,
+                f" ({reason})" if reason else "",
+            )
+        self.state = next_state
+        return True
+
+    @property
+    def mode(self) -> str:
+        if self.camera is not None and self.camera.backend == "simulator":
+            return "simulate"
+        return "simulate" if self.requested_simulate else "live"
+
+    async def initialize(self) -> None:
+        self.transition_to(ServerState.INITIALIZING, "loading star DB and camera")
+        try:
+            if not self.db_path.exists():
+                logger.info("Star DB missing at %s; building automatically...", self.db_path)
+                await asyncio.to_thread(build_database, self.db_path)
+
+            self.solver = await asyncio.to_thread(
+                PlateSolver,
+                self.db_path,
+                60.0,
+                6.0,
+                0.005,
+                1000.0,
+                True,  # enable quaternion smoothing for steady Push-To readout
+            )
+            self.camera = await asyncio.to_thread(
+                CameraCapture,
+                640,
+                480,
+                600.0,
+                4.0,
+                6.0,
+                self.requested_simulate,
+                self.db_path,
+            )
+
+            self.last_error = None
+            if self.camera.backend == "simulator":
+                self.transition_to(ServerState.SIMULATING, f"backend={self.camera.backend}")
+            else:
+                self.transition_to(ServerState.LIVE, f"backend={self.camera.backend}")
+        except Exception as exc:
+            self.last_error = f"Initialization failed: {exc}"
+            logger.exception("Server initialization failed")
+            self.transition_to(ServerState.ERROR, self.last_error)
+
+    async def start_background_loop(self, _app: web.Application) -> None:
+        await self.initialize()
+        self._stop_event.clear()
+        self._solve_task = asyncio.create_task(self._solve_loop(), name="starfinder-solve-loop")
+
+    async def stop_background_loop(self, _app: web.Application) -> None:
+        self._stop_event.set()
+        if self._solve_task is not None:
+            self._solve_task.cancel()
+            try:
+                await self._solve_task
+            except asyncio.CancelledError:
+                pass
+            self._solve_task = None
+
+        for ws in list(self.clients):
+            try:
+                await ws.close(code=1001, message=b"Server shutting down")
+            except Exception:
+                pass
+        self.clients.clear()
+
+        if self.camera is not None:
+            self.camera.close()
+        self.transition_to(ServerState.IDLE, "shutdown complete")
+
+    def _run_one_cycle_sync(self) -> Dict[str, Any]:
+        """Execute one synchronous capture + plate-solve cycle in a worker thread."""
+        assert self.camera is not None and self.solver is not None
+        t0 = time.perf_counter()
+        frame = self.camera.capture_frame()
+        res = self.solver.solve_image(frame, threshold_sigma=self.camera.threshold_sigma)
+        total_ms = int(round((time.perf_counter() - t0) * 1000.0))
+
+        cam_cfg = self.camera.get_settings()
+        payload: Dict[str, Any] = {
+            "type": "TELEMETRY",
+            "solved": bool(res["solved"]),
+            "ra": round(float(res["RA"]), 4) if res["RA"] is not None else None,
+            "dec": round(float(res["Dec"]), 4) if res["Dec"] is not None else None,
+            "roll": round(float(res["Roll"]), 2) if res["Roll"] is not None else None,
+            "stars": int(res["Stars"]),
+            "matches": int(res["Matches"]),
+            "fov": res["FOV"],
+            "solve_ms": int(round(float(res["T_extract"]) + float(res["T_solve"]))) or total_ms,
+            "exposure_ms": int(round(cam_cfg["exposure_ms"])),
+            "gain": cam_cfg["gain"],
+            "threshold_sigma": cam_cfg["threshold_sigma"],
+            "mode": self.mode,
+            "state": self.state.value,
+            "version": APP_VERSION,
+        }
+        if res.get("error"):
+            payload["error"] = str(res["error"])
+        return payload
+
+    async def _solve_loop(self) -> None:
+        consecutive_errors = 0
+        while not self._stop_event.is_set():
+            cycle_start = time.monotonic()
+
+            if self.state == ServerState.ERROR:
+                self.transition_to(ServerState.RECOVERY, "attempting automatic recovery")
+                await asyncio.sleep(2.0)
+                await self.initialize()
+                continue
+
+            if self.camera is None or self.solver is None:
+                await asyncio.sleep(1.0)
+                continue
+
+            try:
+                telemetry = await asyncio.to_thread(self._run_one_cycle_sync)
+                consecutive_errors = 0
+                self.last_telemetry = telemetry
+                await self.broadcast(telemetry)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                consecutive_errors += 1
+                self.last_error = f"Capture/solve failure: {exc}"
+                logger.error("Solve loop error (%d): %s", consecutive_errors, exc)
+                err_payload = {
+                    "type": "TELEMETRY",
+                    "solved": False,
+                    "ra": None,
+                    "dec": None,
+                    "roll": None,
+                    "stars": 0,
+                    "matches": 0,
+                    "solve_ms": 0,
+                    "exposure_ms": int(round(self.camera.exposure_ms)),
+                    "gain": self.camera.gain,
+                    "threshold_sigma": self.camera.threshold_sigma,
+                    "mode": self.mode,
+                    "state": ServerState.ERROR.value,
+                    "error": self.last_error,
+                    "version": APP_VERSION,
+                }
+                self.last_telemetry = err_payload
+                await self.broadcast(err_payload)
+                if consecutive_errors >= 3:
+                    self.transition_to(ServerState.ERROR, self.last_error)
+
+            elapsed = time.monotonic() - cycle_start
+            wait_s = max(0.05, self.solve_interval - elapsed)
+            try:
+                await asyncio.wait_for(self._stop_event.wait(), timeout=wait_s)
+            except asyncio.TimeoutError:
+                pass
+
+    async def broadcast(self, payload: Dict[str, Any]) -> None:
+        if not self.clients:
+            return
+        msg = json.dumps(payload, separators=(",", ":"))
+        dead = []
+        for ws in list(self.clients):
+            try:
+                await ws.send_str(msg)
+            except Exception:
+                dead.append(ws)
+        for ws in dead:
+            self.clients.discard(ws)
+
+    async def handle_ws(self, request: web.Request) -> web.WebSocketResponse:
+        ws = web.WebSocketResponse(heartbeat=20.0)
+        await ws.prepare(request)
+        self.clients.add(ws)
+        peer = request.remote
+        logger.info("WebSocket client connected (%s) | total=%d", peer, len(self.clients))
+
+        # Send latest telemetry snapshot immediately so UI never starts blank
+        try:
+            await ws.send_str(json.dumps(self.last_telemetry, separators=(",", ":")))
+        except Exception:
+            pass
+
+        try:
+            async for msg in ws:
+                if msg.type == WSMsgType.TEXT:
+                    await self._handle_client_message(ws, msg.data)
+                elif msg.type == WSMsgType.ERROR:
+                    logger.warning("WebSocket error from %s: %s", peer, ws.exception())
+        finally:
+            self.clients.discard(ws)
+            logger.info("WebSocket client disconnected (%s) | total=%d", peer, len(self.clients))
+
+        return ws
+
+    async def _handle_client_message(self, ws: web.WebSocketResponse, raw: str) -> None:
+        try:
+            data = json.loads(raw)
+            if not isinstance(data, dict):
+                raise ValueError("Payload must be a JSON object")
+        except Exception as exc:
+            await ws.send_json({"type": "ERROR", "error": f"Invalid JSON message: {exc}"})
+            return
+
+        msg_type = str(data.get("type", "")).upper()
+
+        if msg_type == "SET_LOCATION":
+            try:
+                lat = float(data.get("lat", self.observer_location["lat"]))
+                lon = float(data.get("lon", self.observer_location["lon"]))
+                utc = str(data.get("utc") or datetime.now(timezone.utc).isoformat())
+                lat = max(-90.0, min(90.0, lat))
+                lon = max(-180.0, min(180.0, lon))
+                self.observer_location = {"lat": lat, "lon": lon, "utc": utc}
+                logger.info("Observer location updated: lat=%.4f, lon=%.4f, utc=%s", lat, lon, utc)
+                await ws.send_json({"type": "ACK", "for": "SET_LOCATION", **self.observer_location})
+            except Exception as exc:
+                await ws.send_json({"type": "ERROR", "error": f"Invalid SET_LOCATION: {exc}"})
+            return
+
+        if msg_type == "SET_CAMERA":
+            if self.camera is None:
+                await ws.send_json({"type": "ERROR", "error": "Camera not initialized yet"})
+                return
+            try:
+                exp = data.get("exposure_ms")
+                gain = data.get("gain")
+                sigma = data.get("threshold_sigma")
+                updated = self.camera.update_settings(
+                    exposure_ms=float(exp) if exp is not None else None,
+                    gain=float(gain) if gain is not None else None,
+                    threshold_sigma=float(sigma) if sigma is not None else None,
+                )
+                logger.info("Camera settings updated: %s", updated)
+                await ws.send_json({"type": "ACK", "for": "SET_CAMERA", **updated})
+            except Exception as exc:
+                await ws.send_json({"type": "ERROR", "error": f"Invalid SET_CAMERA: {exc}"})
+            return
+
+        if msg_type == "SIM_SLEW":
+            if self.camera is None or self.camera.backend != "simulator":
+                await ws.send_json({"type": "ERROR", "error": "SIM_SLEW requires simulation mode"})
+                return
+            try:
+                ra = float(data["ra"]) if "ra" in data and data["ra"] is not None else None
+                dec = float(data["dec"]) if "dec" in data and data["dec"] is not None else None
+                roll = float(data["roll"]) if "roll" in data and data["roll"] is not None else None
+                new_ra, new_dec, new_roll = self.camera.set_sim_target(ra, dec, roll)
+                if self.solver and self.solver.smoother:
+                    self.solver.smoother.reset()
+                logger.info("Simulator slewed to RA=%.3f Dec=%.3f Roll=%.1f", new_ra, new_dec, new_roll)
+                await ws.send_json(
+                    {"type": "ACK", "for": "SIM_SLEW", "ra": new_ra, "dec": new_dec, "roll": new_roll}
+                )
+            except Exception as exc:
+                await ws.send_json({"type": "ERROR", "error": f"Invalid SIM_SLEW: {exc}"})
+            return
+
+        if msg_type == "SIM_DRIFT":
+            if self.camera is None or self.camera.backend != "simulator":
+                await ws.send_json({"type": "ERROR", "error": "SIM_DRIFT requires simulation mode"})
+                return
+            enabled = bool(data.get("enabled", True))
+            self.camera.set_sim_drift(enabled)
+            await ws.send_json({"type": "ACK", "for": "SIM_DRIFT", "enabled": enabled})
+            return
+
+        await ws.send_json({"type": "ERROR", "error": f"Unknown message type: {msg_type}"})
+
+    async def handle_api_status(self, _request: web.Request) -> web.Response:
+        return web.json_response(
+            {
+                "version": APP_VERSION,
+                "state": self.state.value,
+                "mode": self.mode,
+                "backend": self.camera.backend if self.camera else "none",
+                "clients": len(self.clients),
+                "observer": self.observer_location,
+                "telemetry": self.last_telemetry,
+                "error": self.last_error,
+            }
+        )
+
+    async def handle_static(self, request: web.Request) -> web.StreamResponse:
+        """
+        Serve static PWA files from `../pwa-client` safely with exact MIME types.
+        Serves `index.html` at `/` and `/.well-known/assetlinks.json` directly.
+        """
+        rel_path = request.match_info.get("path", "").lstrip("/")
+        if rel_path == "":
+            rel_path = "index.html"
+
+        try:
+            target = (self.pwa_dir / rel_path).resolve()
+            target.relative_to(self.pwa_dir)
+        except Exception:
+            raise web.HTTPForbidden(text="Access denied")
+
+        if target.is_dir():
+            target = target / "index.html"
+
+        if not target.is_file():
+            raise web.HTTPNotFound(text=f"Asset not found: /{rel_path}")
+
+        content_type, _ = mimetypes.guess_type(str(target))
+        if target.name == "assetlinks.json" or target.suffix == ".json":
+            content_type = "application/json"
+        elif target.suffix == ".webmanifest":
+            content_type = "application/manifest+json"
+
+        headers = {"Cache-Control": "no-cache" if target.name in ("sw.js", "index.html") else "public, max-age=3600"}
+        if content_type:
+            headers["Content-Type"] = content_type
+
+        return web.FileResponse(path=target, headers=headers)
+
+    def create_app(self) -> web.Application:
+        app = web.Application()
+        app.on_startup.append(self.start_background_loop)
+        app.on_shutdown.append(self.stop_background_loop)
+
+        app.router.add_get("/ws", self.handle_ws)
+        app.router.add_get("/api/status", self.handle_api_status)
+        app.router.add_get("/", self.handle_static)
+        app.router.add_get("/{path:.*}", self.handle_static)
+        return app
+
+
+def parse_args() -> argparse.Namespace:
+    base_dir = Path(__file__).resolve().parent
+    parser = argparse.ArgumentParser(
+        description="StarFinder v0.1.0 WebSocket Telemetry & PWA Static Server"
+    )
+    parser.add_argument("--host", default="0.0.0.0", help="Bind address (default: 0.0.0.0)")
+    parser.add_argument("--port", type=int, default=8080, help="HTTP/WS port (default: 8080)")
+    parser.add_argument(
+        "--simulate",
+        action="store_true",
+        help="Run with built-in synthetic night-sky starfield renderer",
+    )
+    parser.add_argument(
+        "--db",
+        type=Path,
+        default=DEFAULT_DB_PATH,
+        help=f"Path to star database .npz (default: {DEFAULT_DB_PATH})",
+    )
+    parser.add_argument(
+        "--pwa-dir",
+        type=Path,
+        default=base_dir.parent / "pwa-client",
+        help="Directory containing PWA static files (default: ../pwa-client)",
+    )
+    parser.add_argument(
+        "--interval",
+        type=float,
+        default=0.5,
+        help="Target solve cycle interval in seconds (default: 0.5)",
+    )
+    return parser.parse_args()
+
+
+def main() -> int:
+    args = parse_args()
+    server = StarFinderServer(
+        db_path=args.db,
+        pwa_dir=args.pwa_dir,
+        simulate=args.simulate,
+        solve_interval=args.interval,
+    )
+    app = server.create_app()
+    logger.info(
+        "Starting StarFinder %s on http://%s:%d (mode=%s, pwa=%s)",
+        APP_VERSION,
+        args.host,
+        args.port,
+        "simulate" if args.simulate else "live",
+        args.pwa_dir.resolve(),
+    )
+    web.run_app(app, host=args.host, port=args.port, print=None)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

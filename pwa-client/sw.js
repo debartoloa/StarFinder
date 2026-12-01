@@ -1,0 +1,74 @@
+/**
+ * StarFinder — Service Worker (Network-First with Offline Cache Fallback)
+ * Aligned with APP_VERSION = 'v0.1.0'
+ */
+
+const CACHE_NAME = 'starfinder-v0.1.0';
+
+const CORE_ASSETS = [
+  './',
+  './index.html',
+  './manifest.json',
+  './css/style.css?v=0.1.0',
+  './js/app.js?v=0.1.0',
+  './js/astro_math.js',
+  './js/catalog.js',
+  './js/storage.js',
+  './icon-192.png',
+  './icon-512.png',
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches
+      .open(CACHE_NAME)
+      .then((cache) => cache.addAll(CORE_ASSETS))
+      .then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((key) => key !== CACHE_NAME)
+            .map((key) => caches.delete(key))
+        )
+      )
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  if (request.method !== 'GET') return;
+
+  const url = new URL(request.url);
+  if (url.pathname.startsWith('/ws') || url.protocol === 'ws:' || url.protocol === 'wss:') {
+    return;
+  }
+
+  // Network-First strategy with offline cache fallback
+  event.respondWith(
+    fetch(request)
+      .then((networkResponse) => {
+        if (networkResponse && networkResponse.ok && url.origin === self.location.origin) {
+          const clone = networkResponse.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+        }
+        return networkResponse;
+      })
+      .catch(() =>
+        caches.match(request).then((cached) => {
+          if (cached) return cached;
+          if (request.mode === 'navigate') {
+            return caches.match('./index.html');
+          }
+          return new Response('Offline', { status: 503, statusText: 'Offline' });
+        })
+      )
+  );
+});

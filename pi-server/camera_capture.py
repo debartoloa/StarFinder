@@ -1,0 +1,440 @@
+#!/usr/bin/env python3
+"""
+StarFinder v0.1.0 - Camera Capture & Synthetic Night-Sky Renderer
+
+Captures 8-bit grayscale frames (640x480 uint8) for plate solving:
+1. Primary hardware backend: `picamera2` on Raspberry Pi (Waveshare OV5647 5MP NoIR).
+2. Secondary fallback: OpenCV (`cv2.VideoCapture` or static image file) if available.
+3. Built-in synthetic night-sky starfield renderer (`--simulate` or headless/no-camera):
+   renders real J2000 catalog stars from `data/starfinder_fov60_m6.npz` at a
+   configurable (RA, Dec, Roll) with Gaussian PSF, background sky glow, sensor
+   noise, and single-pixel hot pixels scaled by `exposure_ms` and `gain`.
+
+Implements an explicit Finite State Machine (`CameraState`).
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+import time
+from enum import Enum
+from pathlib import Path
+from typing import Dict, Optional, Tuple
+
+import numpy as np
+
+from plate_solver import DEFAULT_DB_PATH, project_stars_to_image
+
+logger = logging.getLogger("starfinder.camera")
+
+
+class CameraState(str, Enum):
+    INIT = "INIT"
+    READY = "READY"
+    CAPTURING = "CAPTURING"
+    SIMULATING = "SIMULATING"
+    ERROR = "ERROR"
+
+
+_ALLOWED_TRANSITIONS = {
+    CameraState.INIT: {CameraState.READY, CameraState.SIMULATING, CameraState.ERROR},
+    CameraState.READY: {CameraState.CAPTURING, CameraState.SIMULATING, CameraState.ERROR, CameraState.INIT},
+    CameraState.CAPTURING: {CameraState.READY, CameraState.ERROR},
+    CameraState.SIMULATING: {CameraState.SIMULATING, CameraState.READY, CameraState.ERROR},
+    CameraState.ERROR: {CameraState.INIT, CameraState.SIMULATING, CameraState.READY},
+}
+
+
+def clamp(val: float, lo: float, hi: float) -> float:
+    return max(lo, min(hi, float(val)))
+
+
+class SyntheticSkyRenderer:
+    """
+    Renders realistic 8-bit grayscale 60° FOV starfield frames from the offline
+    J2000 star catalog (.npz) with Gaussian PSF, sky glow, noise, and hot pixels.
+    """
+
+    def __init__(
+        self,
+        db_path: Path | str = DEFAULT_DB_PATH,
+        width: int = 640,
+        height: int = 480,
+        fov_deg: float = 60.0,
+        seed: Optional[int] = None,
+    ) -> None:
+        self.db_path = Path(db_path)
+        self.width = int(width)
+        self.height = int(height)
+        self.fov_deg = float(fov_deg)
+        self.rng = np.random.default_rng(seed)
+
+        if not self.db_path.exists():
+            raise FileNotFoundError(
+                f"Catalog DB not found at {self.db_path}. Run `python build_db.py` first."
+            )
+        data = np.load(self.db_path, allow_pickle=False)
+        self.star_vecs = data["star_vecs"].astype(np.float64)
+        self.star_vmag = data["star_vmag"].astype(np.float64)
+
+        # Pre-generate a fixed set of sensor hot-pixel coordinates (OV5647 realism)
+        self.num_hot_pixels = 25
+        self._hot_y = self.rng.integers(5, self.height - 5, size=self.num_hot_pixels)
+        self._hot_x = self.rng.integers(5, self.width - 5, size=self.num_hot_pixels)
+        self._hot_strength = self.rng.uniform(0.55, 1.0, size=self.num_hot_pixels)
+
+    def render(
+        self,
+        ra_deg: float,
+        dec_deg: float,
+        roll_deg: float,
+        exposure_ms: float = 600.0,
+        gain: float = 4.0,
+        fov_deg: Optional[float] = None,
+        psf_sigma: float = 1.25,
+    ) -> np.ndarray:
+        """Render a single 8-bit grayscale uint8 starfield frame."""
+        fov = float(fov_deg if fov_deg is not None else self.fov_deg)
+        exp_factor = clamp(exposure_ms / 600.0, 0.25, 3.5)
+        gain_factor = clamp(gain / 4.0, 0.25, 4.0)
+        signal_scale = exp_factor * gain_factor
+
+        # Subtle background sky glow + read/shot noise
+        bg_level = clamp(10.0 + 5.0 * signal_scale, 8.0, 48.0)
+        noise_sigma = clamp(1.8 + 1.1 * math.sqrt(gain_factor), 1.5, 9.0)
+        frame = self.rng.normal(bg_level, noise_sigma, size=(self.height, self.width)).astype(
+            np.float32
+        )
+
+        # Project catalog stars onto sensor
+        idx, xs, ys = project_stars_to_image(
+            self.star_vecs, ra_deg, dec_deg, roll_deg, self.width, self.height, fov
+        )
+
+        # Stamp realistic Gaussian PSFs for each visible star
+        radius = int(math.ceil(psf_sigma * 3.5))
+        inv_2s2 = 1.0 / (2.0 * psf_sigma * psf_sigma)
+
+        for star_i, sx, sy in zip(idx, xs, ys):
+            vmag = float(self.star_vmag[star_i])
+            # Flux scales with 10^(-0.4 * vmag), mapped into 8-bit dynamic range
+            # Ensures mag 0..4.5 stars are clearly visible at nominal exposure/gain
+            peak = 210.0 * (10.0 ** (-0.30 * (vmag - 1.2))) * signal_scale
+            peak = min(peak, 420.0)  # allow slight bright-star core saturation
+            if peak < 6.0:
+                continue
+
+            ix = int(round(sx))
+            iy = int(round(sy))
+            x0 = max(0, ix - radius)
+            x1 = min(self.width, ix + radius + 1)
+            y0 = max(0, iy - radius)
+            y1 = min(self.height, iy + radius + 1)
+
+            gx = np.arange(x0, x1, dtype=np.float32) - np.float32(sx)
+            gy = np.arange(y0, y1, dtype=np.float32) - np.float32(sy)
+            r2 = gx[None, :] ** 2 + gy[:, None] ** 2
+            frame[y0:y1, x0:x1] += np.float32(peak) * np.exp(-r2 * np.float32(inv_2s2))
+
+        # Inject single-pixel hot pixels (scales with exposure & gain)
+        hot_vals = np.clip(110.0 * self._hot_strength * math.sqrt(signal_scale), 35.0, 255.0)
+        frame[self._hot_y, self._hot_x] = np.maximum(frame[self._hot_y, self._hot_x], hot_vals)
+
+        return np.clip(frame, 0.0, 255.0).astype(np.uint8)
+
+
+class CameraCapture:
+    """
+    Unified 8-bit grayscale frame capture controller with FSM state tracking,
+    live parameter adjustment (`exposure_ms`, `gain`, `threshold_sigma`),
+    hardware `picamera2` / OpenCV support, and built-in synthetic fallback.
+    """
+
+    def __init__(
+        self,
+        width: int = 640,
+        height: int = 480,
+        exposure_ms: float = 600.0,
+        gain: float = 4.0,
+        threshold_sigma: float = 6.0,
+        simulate: bool = False,
+        db_path: Path | str = DEFAULT_DB_PATH,
+        image_path: Optional[Path | str] = None,
+    ) -> None:
+        self.width = int(width)
+        self.height = int(height)
+        self.exposure_ms = clamp(exposure_ms, 200.0, 2000.0)
+        self.gain = clamp(gain, 1.0, 16.0)
+        self.threshold_sigma = clamp(threshold_sigma, 3.0, 15.0)
+        self.simulate = bool(simulate)
+        self.db_path = Path(db_path)
+        self.image_path = Path(image_path) if image_path else None
+
+        self.state = CameraState.INIT
+        self.backend = "none"
+        self.last_error: Optional[str] = None
+
+        self._picam = None
+        self._cv2_cap = None
+        self._static_frame: Optional[np.ndarray] = None
+        self._renderer: Optional[SyntheticSkyRenderer] = None
+
+        # Synthetic simulation pointing state (defaults to Orion / M42)
+        self.sim_ra = 83.822
+        self.sim_dec = -5.391
+        self.sim_roll = 12.4
+        self.sim_drift_enabled = True
+        self._sim_last_t = time.monotonic()
+
+        self._initialize_backend()
+
+    def transition_to(self, next_state: CameraState, reason: str = "") -> None:
+        if next_state not in _ALLOWED_TRANSITIONS.get(self.state, set()):
+            logger.warning(
+                "Invalid camera FSM transition %s -> %s (ignored)",
+                self.state.value,
+                next_state.value,
+            )
+            return
+        if self.state != next_state:
+            logger.info(
+                "Camera FSM: %s -> %s%s",
+                self.state.value,
+                next_state.value,
+                f" ({reason})" if reason else "",
+            )
+        self.state = next_state
+
+    def _initialize_backend(self) -> None:
+        if self.simulate:
+            self._init_simulator("requested via --simulate")
+            return
+
+        # 1. Static image file test mode
+        if self.image_path is not None:
+            try:
+                self._static_frame = self._load_image_file(self.image_path)
+                self.backend = "image_file"
+                self.transition_to(CameraState.READY, f"loaded {self.image_path.name}")
+                return
+            except Exception as exc:
+                self.last_error = f"Failed to load image file {self.image_path}: {exc}"
+                self.transition_to(CameraState.ERROR, self.last_error)
+                return
+
+        # 2. Raspberry Pi picamera2 (Waveshare OV5647)
+        try:
+            from picamera2 import Picamera2  # type: ignore
+
+            picam = Picamera2()
+            config = picam.create_still_configuration(
+                main={"size": (self.width, self.height), "format": "YUV420"},
+                buffer_count=2,
+            )
+            picam.configure(config)
+            picam.start()
+            self._picam = picam
+            self.backend = "picamera2"
+            self._apply_picamera_controls()
+            self.transition_to(CameraState.READY, "picamera2 OV5647 ready")
+            return
+        except Exception as exc:
+            logger.info("picamera2 unavailable (%s); trying OpenCV fallback.", exc)
+
+        # 3. OpenCV VideoCapture fallback
+        try:
+            import cv2  # type: ignore
+
+            cap = cv2.VideoCapture(0)
+            if cap is not None and cap.isOpened():
+                cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.width)
+                cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.height)
+                self._cv2_cap = cap
+                self.backend = "opencv"
+                self.transition_to(CameraState.READY, "OpenCV VideoCapture(0) ready")
+                return
+            if cap is not None:
+                cap.release()
+        except Exception as exc:
+            logger.info("OpenCV camera unavailable (%s); falling back to simulator.", exc)
+
+        # 4. Automatic fallback to built-in synthetic starfield renderer
+        self._init_simulator("no physical camera detected")
+
+    def _init_simulator(self, reason: str) -> None:
+        try:
+            self._renderer = SyntheticSkyRenderer(
+                db_path=self.db_path, width=self.width, height=self.height, fov_deg=60.0
+            )
+            self.backend = "simulator"
+            self.simulate = True
+            self.last_error = None
+            self.transition_to(CameraState.SIMULATING, reason)
+        except Exception as exc:
+            self.last_error = f"Simulator init failed: {exc}"
+            self.transition_to(CameraState.ERROR, self.last_error)
+
+    def _apply_picamera_controls(self) -> None:
+        if self._picam is None:
+            return
+        try:
+            self._picam.set_controls(
+                {
+                    "AeEnable": False,
+                    "AwbEnable": False,
+                    "ExposureTime": int(round(self.exposure_ms * 1000.0)),
+                    "AnalogueGain": float(self.gain),
+                }
+            )
+        except Exception as exc:
+            logger.warning("Failed to apply picamera2 controls: %s", exc)
+
+    def update_settings(
+        self,
+        exposure_ms: Optional[float] = None,
+        gain: Optional[float] = None,
+        threshold_sigma: Optional[float] = None,
+    ) -> Dict[str, float]:
+        """Safely clamp and apply real-time camera & detection parameters."""
+        if exposure_ms is not None:
+            self.exposure_ms = clamp(exposure_ms, 200.0, 2000.0)
+        if gain is not None:
+            self.gain = clamp(gain, 1.0, 16.0)
+        if threshold_sigma is not None:
+            self.threshold_sigma = clamp(threshold_sigma, 3.0, 15.0)
+
+        if self.backend == "picamera2":
+            self._apply_picamera_controls()
+
+        return self.get_settings()
+
+    def get_settings(self) -> Dict[str, float]:
+        return {
+            "exposure_ms": round(self.exposure_ms, 1),
+            "gain": round(self.gain, 2),
+            "threshold_sigma": round(self.threshold_sigma, 2),
+        }
+
+    def set_sim_target(
+        self,
+        ra_deg: Optional[float] = None,
+        dec_deg: Optional[float] = None,
+        roll_deg: Optional[float] = None,
+    ) -> Tuple[float, float, float]:
+        """Manually slew the simulated sky pointing to a new (RA, Dec, Roll)."""
+        if ra_deg is not None:
+            self.sim_ra = float(ra_deg) % 360.0
+        if dec_deg is not None:
+            self.sim_dec = clamp(dec_deg, -89.5, 89.5)
+        if roll_deg is not None:
+            self.sim_roll = float(roll_deg) % 360.0
+        self._sim_last_t = time.monotonic()
+        return self.sim_ra, self.sim_dec, self.sim_roll
+
+    def set_sim_drift(self, enabled: bool) -> None:
+        self.sim_drift_enabled = bool(enabled)
+        self._sim_last_t = time.monotonic()
+
+    def capture_frame(self) -> np.ndarray:
+        """Capture and return an 8-bit grayscale (H, W) uint8 numpy array."""
+        if self.backend == "simulator" and self._renderer is not None:
+            now = time.monotonic()
+            dt = min(now - self._sim_last_t, 5.0)
+            self._sim_last_t = now
+            if self.sim_drift_enabled:
+                # Gentle simulated Push-To drift (~0.4°/s RA, slight roll wobble)
+                self.sim_ra = (self.sim_ra + 0.35 * dt) % 360.0
+                self.sim_dec = clamp(self.sim_dec + 0.08 * math.sin(now * 0.15) * dt, -85.0, 85.0)
+                self.sim_roll = (self.sim_roll + 0.12 * math.cos(now * 0.1) * dt) % 360.0
+
+            return self._renderer.render(
+                ra_deg=self.sim_ra,
+                dec_deg=self.sim_dec,
+                roll_deg=self.sim_roll,
+                exposure_ms=self.exposure_ms,
+                gain=self.gain,
+            )
+
+        if self.backend == "image_file" and self._static_frame is not None:
+            return self._static_frame.copy()
+
+        if self.backend == "picamera2" and self._picam is not None:
+            self.transition_to(CameraState.CAPTURING)
+            try:
+                yuv = self._picam.capture_array("main")
+                # YUV420 stores luminance Y in the first `height` rows
+                gray = np.ascontiguousarray(yuv[: self.height, : self.width], dtype=np.uint8)
+                self.transition_to(CameraState.READY)
+                return gray
+            except Exception as exc:
+                self.last_error = f"picamera2 capture error: {exc}"
+                self.transition_to(CameraState.ERROR, self.last_error)
+                raise RuntimeError(self.last_error) from exc
+
+        if self.backend == "opencv" and self._cv2_cap is not None:
+            import cv2  # type: ignore
+
+            self.transition_to(CameraState.CAPTURING)
+            ok, frame = self._cv2_cap.read()
+            if not ok or frame is None:
+                self.last_error = "OpenCV VideoCapture failed to read frame"
+                self.transition_to(CameraState.ERROR, self.last_error)
+                raise RuntimeError(self.last_error)
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) if frame.ndim == 3 else frame
+            self.transition_to(CameraState.READY)
+            return gray.astype(np.uint8)
+
+        raise RuntimeError(f"Camera is not ready (state={self.state.value}, error={self.last_error})")
+
+    @staticmethod
+    def _load_image_file(path: Path) -> np.ndarray:
+        """Load an external grayscale PNG/JPG/BMP/FITS image into a 2D uint8 array."""
+        suffix = path.suffix.lower()
+        if suffix in (".fits", ".fit", ".fts"):
+            try:
+                from astropy.io import fits  # type: ignore
+
+                with fits.open(path) as hdul:
+                    arr = np.asarray(hdul[0].data, dtype=np.float32)
+                lo, hi = np.percentile(arr, (1.0, 99.8))
+                scaled = np.clip((arr - lo) / max(hi - lo, 1e-6) * 255.0, 0.0, 255.0)
+                return scaled.astype(np.uint8)
+            except ImportError as exc:
+                raise RuntimeError("FITS loading requires `astropy`") from exc
+
+        # Try Pillow first, then OpenCV
+        try:
+            from PIL import Image  # type: ignore
+
+            img = Image.open(path).convert("L")
+            return np.asarray(img, dtype=np.uint8)
+        except ImportError:
+            pass
+
+        try:
+            import cv2  # type: ignore
+
+            arr = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+            if arr is None:
+                raise ValueError(f"OpenCV could not decode {path}")
+            return arr.astype(np.uint8)
+        except ImportError as exc:
+            raise RuntimeError(
+                "Loading PNG/JPG images requires Pillow (`pip install Pillow`) or OpenCV."
+            ) from exc
+
+    def close(self) -> None:
+        if self._picam is not None:
+            try:
+                self._picam.stop()
+                self._picam.close()
+            except Exception:
+                pass
+            self._picam = None
+        if self._cv2_cap is not None:
+            try:
+                self._cv2_cap.release()
+            except Exception:
+                pass
+            self._cv2_cap = None

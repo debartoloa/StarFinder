@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
+
+  <title>StarFinder — Push-To Astronomico</title>
+  <meta name="description" content="Sistema Push-To astronomico offline con plate solving in tempo reale, catalogo Messier/NGC/Pianeti e visione notturna OLED.">
+  <meta name="theme-color" content="#000000">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="StarFinder">
+
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <link rel="stylesheet" href="./css/style.css?v=0.1.0">
+</head>
+<body>
+  <!-- Software OLED Brightness Dimmer Overlay (15% - 100%) -->
+  <div id="night-dimmer-overlay" class="night-dimmer-overlay" aria-hidden="true"></div>
+
+  <div id="app-container">
+    <!-- Sticky Header (iOS Safe-Area Top) -->
+    <header class="app-header">
+      <div class="header-brand">
+        <svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9"></circle>
+          <circle cx="12" cy="12" r="2.5"></circle>
+          <line x1="12" y1="2" x2="12" y2="6"></line>
+          <line x1="12" y1="18" x2="12" y2="22"></line>
+          <line x1="2" y1="12" x2="6" y2="12"></line>
+          <line x1="18" y1="12" x2="22" y2="12"></line>
+        </svg>
+        <div class="brand-text">
+          <h1 class="app-title">StarFinder</h1>
+          <span id="app-version-badge" class="version-badge">v0.1.0</span>
+        </div>
+      </div>
+
+      <div class="header-status-group">
+        <button id="btn-header-dimmer" class="icon-pill" type="button" aria-label="Luminosità notturna">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+          <span id="header-brightness-val">100%</span>
+        </button>
+        <div id="fsm-badge" class="fsm-badge state-idle" role="status" aria-live="polite">IDLE</div>
+      </div>
+    </header>
+
+    <!-- Diagnostic Loading / Error Banner -->
+    <div id="status-banner" class="status-banner hidden" role="alert" aria-live="assertive">
+      <div class="status-banner-body">
+        <span id="status-banner-spinner" class="spinner hidden" aria-hidden="true"></span>
+        <div class="status-banner-text">
+          <strong id="status-banner-title">Stato</strong>
+          <p id="status-banner-detail"></p>
+        </div>
+      </div>
+      <div class="status-banner-actions">
+        <button id="btn-banner-retry" class="btn btn-secondary btn-compact hidden" type="button">Riprova</button>
+        <button id="btn-banner-sim" class="btn btn-secondary btn-compact hidden" type="button">Usa Simulatore</button>
+      </div>
+    </div>
+
+    <!-- Main Scrollable Content -->
+    <main class="main-content">
+
+      <!-- ================= TAB 1: PUSH-TO (GUIDA) ================= -->
+      <section id="view-pushto" class="view active" aria-label="Guida Push-To">
+        <!-- Active Target Card -->
+        <article class="card target-card">
+          <div class="target-header">
+            <div>
+              <div class="target-kicker">TARGET ATTIVO</div>
+              <h2 id="target-title" class="target-title">M42 · Grande Nebulosa di Orione</h2>
+              <p id="target-meta" class="target-meta">Nebulosa · Ori · Mag 4.0</p>
+            </div>
+            <button id="btn-change-target" class="btn btn-secondary btn-compact" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <span>Catalogo</span>
+            </button>
+          </div>
+          <div class="target-coords-row">
+            <div class="coord-chip">
+              <span class="coord-label">Target Alt</span>
+              <strong id="target-alt-val">--°</strong>
+            </div>
+            <div class="coord-chip">
+              <span class="coord-label">Target Az</span>
+              <strong id="target-az-val">--°</strong>
+            </div>
+            <div class="coord-chip">
+              <span class="coord-label">Separazione</span>
+              <strong id="total-sep-val">--° --'</strong>
+            </div>
+          </div>
+          <div id="target-horizon-warn" class="inline-warning hidden">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+              <line x1="12" y1="9" x2="12" y2="13"></line>
+              <line x1="12" y1="17" x2="12.01" y2="17"></line>
+            </svg>
+            <span>Attenzione: oggetto attualmente sotto l'orizzonte (Alt &lt; 0°).</span>
+          </div>
+        </article>
+
+        <!-- Push-To Guidance HUD -->
+        <article class="card guidance-card">
+          <div class="guidance-grid">
+            <!-- UP Arrow (Alt+) -->
+            <div id="arrow-up" class="dir-indicator dir-up" aria-label="Sposta telescopio in alto">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="18 15 12 9 6 15"></polyline>
+              </svg>
+              <span class="dir-label">SU (Alt)</span>
+              <span id="delta-alt-up" class="dir-value">--</span>
+            </div>
+
+            <!-- Middle Row: LEFT, RETICLE, RIGHT -->
+            <div class="guidance-mid-row">
+              <div id="arrow-left" class="dir-indicator dir-left" aria-label="Sposta telescopio a sinistra">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="15 18 9 12 15 6"></polyline>
+                </svg>
+                <span class="dir-label">SINISTRA</span>
+                <span id="delta-az-left" class="dir-value">--</span>
+              </div>
+
+              <!-- Live Reticle / Bull's-Eye -->
+              <div id="reticle-box" class="reticle-box" role="img" aria-label="Mirino Push-To">
+                <svg class="reticle-svg" viewBox="0 0 160 160">
+                  <circle cx="80" cy="80" r="72" class="reticle-ring outer"></circle>
+                  <circle cx="80" cy="80" r="46" class="reticle-ring mid"></circle>
+                  <circle cx="80" cy="80" r="18" class="reticle-ring inner"></circle>
+                  <line x1="80" y1="6" x2="80" y2="62" class="reticle-cross"></line>
+                  <line x1="80" y1="98" x2="80" y2="154" class="reticle-cross"></line>
+                  <line x1="6" y1="80" x2="62" y2="80" class="reticle-cross"></line>
+                  <line x1="98" y1="80" x2="154" y2="80" class="reticle-cross"></line>
+                  <!-- Target vector marker -->
+                  <circle id="reticle-target-dot" cx="80" cy="80" r="6" class="reticle-dot"></circle>
+                </svg>
+                <div id="reticle-status-text" class="reticle-status">IN ATTESA</div>
+              </div>
+
+              <div id="arrow-right" class="dir-indicator dir-right" aria-label="Sposta telescopio a destra">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="9 18 15 12 9 6"></polyline>
+                </svg>
+                <span class="dir-label">DESTRA</span>
+                <span id="delta-az-right" class="dir-value">--</span>
+              </div>
+            </div>
+
+            <!-- DOWN Arrow (Alt-) -->
+            <div id="arrow-down" class="dir-indicator dir-down" aria-label="Sposta telescopio in basso">
+              <span id="delta-alt-down" class="dir-value">--</span>
+              <span class="dir-label">GIÙ (Alt)</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </div>
+          </div>
+
+          <div class="delta-summary-row">
+            <div class="delta-pill">
+              <span>ΔAzimut:</span>
+              <strong id="summary-daz">--° --'</strong>
+            </div>
+            <div class="delta-pill">
+              <span>ΔAltitudine:</span>
+              <strong id="summary-dalt">--° --'</strong>
+            </div>
+          </div>
+        </article>
+
+        <!-- Simulator Quick Slew Pad (Visible only in SIM mode) -->
+        <article id="sim-slew-card" class="card sim-slew-card hidden">
+          <div class="card-header-row">
+            <h3 class="card-title">Controllo Telescopio Virtuale (SIM)</h3>
+            <div class="step-selector" role="group" aria-label="Passo movimento simulatore">
+              <button class="chip-btn active" data-sim-step="5" type="button">5°</button>
+              <button class="chip-btn" data-sim-step="1" type="button">1°</button>
+              <button class="chip-btn" data-sim-step="0.2" type="button">0.2°</button>
+            </div>
+          </div>
+          <div class="sim-pad-grid">
+            <button id="btn-sim-up" class="btn btn-secondary sim-btn" type="button">↑ Alt +</button>
+            <button id="btn-sim-down" class="btn btn-secondary sim-btn" type="button">↓ Alt −</button>
+            <button id="btn-sim-left" class="btn btn-secondary sim-btn" type="button">← Az −</button>
+            <button id="btn-sim-right" class="btn btn-secondary sim-btn" type="button">→ Az +</button>
+            <button id="btn-sim-auto" class="btn btn-primary sim-btn span-2" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <circle cx="12" cy="12" r="10"></circle>
+                <circle cx="12" cy="12" r="3"></circle>
+              </svg>
+              <span>Auto-Avvicina al Target</span>
+            </button>
+          </div>
+        </article>
+
+        <!-- Live Telescope Telemetry Readout -->
+        <article class="card telemetry-card">
+          <div class="card-header-row">
+            <h3 class="card-title">Posizione Telescopio (Plate Solver)</h3>
+            <span id="telemetry-cal-badge" class="mini-badge hidden">CALIBRATO</span>
+          </div>
+          <div class="telemetry-grid">
+            <div class="tele-cell">
+              <span class="tele-label">RA (J2000)</span>
+              <strong id="tele-ra">--h --m --s</strong>
+            </div>
+            <div class="tele-cell">
+              <span class="tele-label">Dec (J2000)</span>
+              <strong id="tele-dec">--° --' --"</strong>
+            </div>
+            <div class="tele-cell">
+              <span class="tele-label">Altitudine</span>
+              <strong id="tele-alt">--.-°</strong>
+            </div>
+            <div class="tele-cell">
+              <span class="tele-label">Azimut</span>
+              <strong id="tele-az">--.-°</strong>
+            </div>
+          </div>
+
+          <!-- Plate Solver Status Strip -->
+          <div class="solver-strip">
+            <span>Stelle: <strong id="solver-stars">--</strong></span>
+            <span>Solve: <strong id="solver-ms">-- ms</strong></span>
+            <span>Exp: <strong id="solver-exp">-- ms</strong></span>
+            <span>Modo: <strong id="solver-mode">--</strong></span>
+          </div>
+        </article>
+
+        <!-- 1-Star Digital Calibration (Offset Sync) -->
+        <article class="card align-card">
+          <div class="card-header-row">
+            <h3 class="card-title">Calibrazione Digitale (1-Stella)</h3>
+            <span id="align-status-text" class="mini-badge">NON ALLINEATO</span>
+          </div>
+          <p id="align-desc" class="card-desc">
+            Centra l'oggetto/stella attivo nell'oculare principale e premi <strong>Allinea</strong> per sincronizzare il cercatore ottico.
+          </p>
+          <div class="btn-grid-2">
+            <button id="btn-align-sync" class="btn btn-primary" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+              </svg>
+              <span>Allinea (1-Stella)</span>
+            </button>
+            <button id="btn-align-reset" class="btn btn-secondary" type="button" disabled>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="1 4 1 10 7 10"></polyline>
+                <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
+              </svg>
+              <span>Reset Offset</span>
+            </button>
+          </div>
+        </article>
+      </section>
+
+      <!-- ================= TAB 2: CATALOGO ================= -->
+      <section id="view-catalog" class="view" aria-label="Catalogo Astronomico">
+        <article class="card catalog-controls">
+          <div class="search-wrap">
+            <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <input id="catalog-search" type="search" class="text-input search-input" placeholder="Cerca M31, Orione, Giove, Vega..." autocomplete="off" spellcheck="false">
+          </div>
+
+          <div id="catalog-filters" class="filter-chips" role="tablist" aria-label="Filtra categoria">
+            <button class="chip-btn active" data-cat="Tutti" type="button">Tutti</button>
+            <button class="chip-btn" data-cat="Messier" type="button">Messier</button>
+            <button class="chip-btn" data-cat="NGC/Caldwell" type="button">NGC/Caldwell</button>
+            <button class="chip-btn" data-cat="Pianeti" type="button">Pianeti</button>
+            <button class="chip-btn" data-cat="Stelle" type="button">Stelle</button>
+          </div>
+
+          <div class="catalog-toolbar">
+            <label class="toggle-row" for="toggle-above-horizon">
+              <input id="toggle-above-horizon" type="checkbox" checked>
+              <span class="toggle-slider"></span>
+              <span>Solo sopra l'orizzonte (Alt &gt; 0°)</span>
+            </label>
+            <span id="catalog-count" class="mini-badge">0 oggetti</span>
+          </div>
+        </article>
+
+        <div id="catalog-list" class="catalog-list" role="list"></div>
+      </section>
+
+      <!-- ================= TAB 3: CAMERA & SETUP ================= -->
+      <section id="view-setup" class="view" aria-label="Camera e Impostazioni">
+
+        <!-- Internal Simulator Toggle -->
+        <article class="card">
+          <div class="card-header-row">
+            <h3 class="card-title">Modalità Simulatore Interno</h3>
+            <span id="sim-badge" class="mini-badge">OFF</span>
+          </div>
+          <p class="card-desc">
+            Testa frecce Push-To, mirino e calibrazione 1-Stella direttamente nel browser senza Raspberry Pi collegato.
+          </p>
+          <label class="toggle-row large-toggle" for="toggle-sim-mode">
+            <input id="toggle-sim-mode" type="checkbox">
+            <span class="toggle-slider"></span>
+            <span>Attiva Simulatore Telemetria (4 Hz)</span>
+          </label>
+          <div id="sim-extra-actions" class="btn-grid-2 mt-12 hidden">
+            <button id="btn-sim-inject-offset" class="btn btn-secondary" type="button">Simula Disallineamento 2°</button>
+            <button id="btn-sim-jump-near" class="btn btn-secondary" type="button">Posiziona vicino al Target</button>
+          </div>
+        </article>
+
+        <!-- Camera Parameters -->
+        <article class="card">
+          <div class="card-header-row">
+            <h3 class="card-title">Camera &amp; Plate Solver (Pi)</h3>
+            <span id="camera-sync-badge" class="mini-badge">PRONTO</span>
+          </div>
+
+          <div class="slider-group">
+            <div class="slider-label-row">
+              <label for="slider-exposure">Esposizione</label>
+              <strong id="val-exposure">600 ms</strong>
+            </div>
+            <input id="slider-exposure" type="range" min="200" max="2000" step="50" value="600">
+          </div>
+
+          <div class="slider-group">
+            <div class="slider-label-row">
+              <label for="slider-gain">Gain (ISO)</label>
+              <strong id="val-gain">4.0×</strong>
+            </div>
+            <input id="slider-gain" type="range" min="1" max="16" step="0.5" value="4">
+          </div>
+
+          <div class="slider-group">
+            <div class="slider-label-row">
+              <label for="slider-sigma">Soglia Stelle (σ)</label>
+              <strong id="val-sigma">5.0 σ</strong>
+            </div>
+            <input id="slider-sigma" type="range" min="2" max="12" step="0.5" value="5">
+          </div>
+        </article>
+
+        <!-- Observer Location & UTC -->
+        <article class="card">
+          <div class="card-header-row">
+            <h3 class="card-title">Posizione Osservatore &amp; UTC</h3>
+            <span id="gps-status-badge" class="mini-badge">DEFAULT</span>
+          </div>
+
+          <div class="utc-strip">
+            <span>UTC:</span>
+            <strong id="utc-clock-val">--:--:--Z</strong>
+          </div>
+
+          <div class="input-grid-2">
+            <div class="field-group">
+              <label for="input-lat">Latitudine (°N)</label>
+              <input id="input-lat" type="number" step="0.0001" min="-90" max="90" class="text-input" value="45.4642">
+            </div>
+            <div class="field-group">
+              <label for="input-lon">Longitudine (°E)</label>
+              <input id="input-lon" type="number" step="0.0001" min="-180" max="180" class="text-input" value="9.1900">
+            </div>
+          </div>
+
+          <div id="gps-feedback" class="inline-feedback hidden"></div>
+
+          <div class="btn-grid-2 mt-12">
+            <button id="btn-gps-acquire" class="btn btn-primary" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <polygon points="3 11 22 2 13 21 11 13 3 11"></polygon>
+              </svg>
+              <span>Acquisisci GPS</span>
+            </button>
+            <button id="btn-loc-apply" class="btn btn-secondary" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <polyline points="20 6 9 17 4 12"></polyline>
+              </svg>
+              <span>Salva &amp; Invia</span>
+            </button>
+          </div>
+        </article>
+
+        <!-- Night Vision & Wake Lock -->
+        <article class="card">
+          <h3 class="card-title">Visione Notturna &amp; Schermo</h3>
+
+          <div class="slider-group mt-8">
+            <div class="slider-label-row">
+              <label for="slider-brightness">Dimmer Software OLED</label>
+              <strong id="val-brightness">100%</strong>
+            </div>
+            <input id="slider-brightness" type="range" min="15" max="100" step="1" value="100">
+          </div>
+
+          <div class="mt-12">
+            <label class="toggle-row large-toggle" for="toggle-wakelock">
+              <input id="toggle-wakelock" type="checkbox" checked>
+              <span class="toggle-slider"></span>
+              <span>Mantieni Schermo Attivo (Wake Lock)</span>
+            </label>
+            <p id="wakelock-status" class="helper-text">Stato Wake Lock: verifica in corso...</p>
+          </div>
+        </article>
+
+        <!-- WebSocket Connection -->
+        <article class="card">
+          <div class="card-header-row">
+            <h3 class="card-title">Connessione Raspberry Pi (WebSocket)</h3>
+            <span id="ws-conn-badge" class="mini-badge">OFFLINE</span>
+          </div>
+
+          <div class="field-group mt-8">
+            <label for="input-ws-url">Endpoint WebSocket</label>
+            <input id="input-ws-url" type="url" class="text-input" placeholder="ws://starfinder.local:8080/ws" autocomplete="off" spellcheck="false">
+          </div>
+
+          <p id="ws-diag-text" class="helper-text">Nessuna connessione attiva.</p>
+
+          <div class="btn-grid-2 mt-12">
+            <button id="btn-ws-connect" class="btn btn-primary" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M5 12.55a11 11 0 0 1 14.08 0"></path>
+                <path d="M1.42 9a16 16 0 0 1 21.16 0"></path>
+                <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+                <line x1="12" y1="20" x2="12.01" y2="20"></line>
+              </svg>
+              <span>Connetti</span>
+            </button>
+            <button id="btn-ws-disconnect" class="btn btn-secondary" type="button">Disconnetti</button>
+          </div>
+        </article>
+      </section>
+    </main>
+
+    <!-- Fixed Bottom Navigation Bar (NO env(safe-area-inset-bottom) per iOS Standalone rules) -->
+    <nav class="bottom-nav" aria-label="Navigazione principale">
+      <button class="nav-item active" data-view="view-pushto" type="button" aria-current="page">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="10"></circle>
+          <circle cx="12" cy="12" r="3"></circle>
+          <line x1="12" y1="2" x2="12" y2="5"></line>
+          <line x1="12" y1="19" x2="12" y2="22"></line>
+          <line x1="2" y1="12" x2="5" y2="12"></line>
+          <line x1="19" y1="12" x2="22" y2="12"></line>
+        </svg>
+        <span>Push-To</span>
+      </button>
+
+      <button class="nav-item" data-view="view-catalog" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+        </svg>
+        <span>Catalogo</span>
+      </button>
+
+      <button class="nav-item" data-view="view-setup" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+        </svg>
+        <span>Setup</span>
+      </button>
+    </nav>
+  </div>
+
+  <script type="module" src="./js/app.js?v=0.1.0"></script>
+</body>
+</html>

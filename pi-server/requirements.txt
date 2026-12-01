@@ -1,0 +1,16 @@
+# StarFinder v0.1.0 - Python Backend Dependencies
+# Lightweight requirements tuned for Raspberry Pi 2 Model B (1GB RAM, Bookworm 32-bit)
+# and cross-platform development/simulation on Windows/Linux/macOS.
+
+numpy>=1.24.0
+aiohttp>=3.9.0
+
+# Optional packages (used automatically when installed):
+# scipy>=1.10.0        # Optional for native Tetra3 backend
+# Pillow>=10.0.0       # Optional for `test_solve.py --image photo.png`
+#
+# Raspberry Pi OS Bookworm hardware packages (install via apt in setup_pi.sh):
+#   sudo apt install python3-picamera2 python3-numpy python3-scipy python3-aiohttp python3-pil
+#
+# Optional native Tetra3 plate solver (if desired in addition to built-in NumPy solver):
+#   pip install git+https://github.com/esa/tetra3.git

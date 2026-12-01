@@ -1,0 +1,24 @@
+# Changelog
+
+Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file secondo il formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il [Semantic Versioning](https://semver.org/lang/it/).
+
+## [v0.1.0] - 2026-12-01
+
+### Added
+- **Architettura Monorepo Disaccoppiata:** separazione netta tra unità ottica (`/pi-server`), client mobile (`/pwa-client`), documentazione hardware (`/hardware`) e guide tecniche (`/docs`).
+- **Backend `/pi-server` (Python 3.11+ per Raspberry Pi 2 Model B):**
+  - `camera_capture.py`: acquisizione frame grayscale `uint8` tramite `picamera2` con fallback OpenCV e generatore sintetico `--simulate` con controllo real-time di esposizione (`200–2000 ms`), gain analogico (`1.0–16.0`) e soglia `sigma` (`3.0–15.0`).
+  - `build_db.py`: generatore database stellare offline `.npz` tarato su **FOV 60°** e magnitudine limite `6.0` (400 stelle J2000, 12.604 triangoli geometrici) con supporto opzionale per database nativo `tetra3`.
+  - `plate_solver.py`: estrazione centroidi sub-pixel con stima sfondo mediana/MAD e filtro hot-pixel, FOV gate rigoroso `60° ± 6°`, integrazione `tetra3` + solver geometrico offline puro NumPy e `AttitudeSmoother` a quaternioni.
+  - `ws_server.py`: server asincrono `asyncio` + `aiohttp` con servizio file statici PWA su porta `8080`, endpoint WebSocket `/ws` (`SET_LOCATION`, `SET_CAMERA`, `TELEMETRY`), `/api/status` e Macchina a Stati Finiti (`ServerState`).
+  - `test_solve.py`: suite di verifica su 6 regioni celesti sintetiche e supporto immagini reali (`--image`).
+  - `setup_pi.sh`: script di provisioning per Raspberry Pi OS Lite Bookworm 32-bit, hotspot `StarFinder-AP` (`192.168.4.1`) e servizio `systemd`.
+- **Frontend `/pwa-client` (PWA Vanilla HTML5 / CSS3 / ES6+):**
+  - Tema **Night Vision** OLED Pure Black (`#000000`) + Night Red (`#FF1E1E`) con slider dimmer software globale (`15%–100%`), `Screen Wake Lock API` e layout iOS Standalone compliant.
+  - `astro_math.js`: calcolo Giorno Giuliano (JD), GMST/LST, conversione bidirezionale `RA/Dec (J2000)` ↔ `Alt/Az`, separazione angolare e calibrazione digitale a 1 stella (*Offset Sync*).
+  - `catalog.js`: catalogo offline completo dei **110 oggetti Messier** (nomi comuni in italiano), 20 oggetti NGC/Caldwell, 16 stelle di allineamento e calcolo effemeridi planetarie + Luna.
+  - `app.js`: schermata Push-To con frecce direzionali e reticolo, ricerca/filtri catalogo, controlli camera real-time, FSM esplicita e **Simulatore Telescopio Virtuale** integrato.
+  - Asset PWA store-ready (`manifest.json`, `sw.js`, icone PNG `192×192` e `512×512`, screenshot mobile/desktop, `.well-known/assetlinks.json`).
+- **Documentazione & Hardware:**
+  - `hardware/wiring/README.md` (BOM e schema GPIO Raspberry Pi 2 ↔ MPU6050 / OV5647) e `hardware/enclosure/README.md` (quote meccaniche e specifiche stampa PETG).
+  - Guide in `docs/` (`INSTALL_RASPBERRY_PI.md`, `CALIBRAZIONE_1_STELLA.md`, `PROTOCOLLO_WEBSOCKET.md`) e `ROADMAP.md`.
