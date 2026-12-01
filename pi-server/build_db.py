@@ -28,7 +28,7 @@ from typing import List, Optional, Tuple
 
 import numpy as np
 
-APP_VERSION = "v0.1.2"
+APP_VERSION = "v0.1.3"
 DEFAULT_OUTPUT = Path(__file__).resolve().parent / "data" / "starfinder_fov60.npz"
 
 HIPPARCOS_URLS = [

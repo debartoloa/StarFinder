@@ -2,6 +2,19 @@
 
 Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file secondo il formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il [Semantic Versioning](https://semver.org/lang/it/).
 
+## [v0.1.3] - 2026-12-01
+
+### Added
+- **Hotspot Wi-Fi automatico integrato in `install.sh`:** configura automaticamente `StarFinder-AP` (password `starfinder123`, IP statico `192.168.4.1/24`, `ifname '*'`, `autoconnect yes`, priorità `10`) tramite `NetworkManager` (`nmcli`) al termine dei download, senza interrompere l'eventuale sessione SSH su Wi-Fi domestico (attivazione immediata se installato via `eth0`, oppure automatica al riavvio/sul campo).
+- **Accesso diretto senza porta `:8080` & Captive Portal:**
+  - Servizio `starfinder.service` configurato sulla porta `80` tramite `AmbientCapabilities=CAP_NET_BIND_SERVICE` (esecuzione non-root e zero overhead di reverse proxy su Pi 2).
+  - Risoluzione locale `starfinder.local` + Captive Portal DNS (`dnsmasq-shared.d/starfinder.conf`) e route HTTP di redirect in `pi-server/ws_server.py` (`/generate_204`, `/hotspot-detect.html`, `/connecttest.txt`, `/ncsi.txt`) verso `http://192.168.4.1/`.
+
+### Changed
+- `pwa-client/js/storage.js`: auto-rilevamento dinamico dell'endpoint WebSocket su `window.location.host` (compatibile sia con porta `80` su `http://192.168.4.1` / `http://starfinder.local` sia con porta `:8080` in simulazione su PC).
+- `pi-server/setup_pi.sh`: semplificato a wrapper leggero di sola retrocompatibilità per la configurazione rete (non più necessario per gli utenti finali).
+- `README.md` e `docs/INSTALL_RASPBERRY_PI.md`: aggiornati al flusso semplificato in 3 passi senza `:8080` né script manuali.
+
 ## [v0.1.2] - 2026-12-01
 
 ### Added

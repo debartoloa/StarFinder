@@ -20,7 +20,7 @@ const DEFAULT_CONFIG = Object.freeze({
     threshold_sigma: 5.0,
   },
   brightness: 100, // 15..100 %
-  wsUrl: '', // Empty => auto-derive from window.location or ws://starfinder.local:8080/ws
+  wsUrl: '', // Empty => auto-derive from window.location or ws://starfinder.local/ws
   simMode: false,
   wakeLockEnabled: true,
 });
@@ -149,15 +149,14 @@ export function saveSimMode(simMode) {
 export function getDefaultWsUrl() {
   try {
     const loc = window.location;
-    if (loc && (loc.protocol === 'http:' || loc.protocol === 'https:') && loc.hostname) {
+    if (loc && (loc.protocol === 'http:' || loc.protocol === 'https:') && loc.host) {
       const proto = loc.protocol === 'https:' ? 'wss:' : 'ws:';
-      const host = loc.hostname;
-      if (host !== 'localhost' && host !== '127.0.0.1' && !host.endsWith('.github.io')) {
-        return `${proto}//${host}:8080/ws`;
+      if (!loc.hostname.endsWith('.github.io')) {
+        return `${proto}//${loc.host}/ws`;
       }
     }
   } catch (_) {
     // ignore
   }
-  return 'ws://starfinder.local:8080/ws';
+  return 'ws://starfinder.local/ws';
 }

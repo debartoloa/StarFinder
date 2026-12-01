@@ -450,6 +450,15 @@ class StarFinderServer:
 
         return web.FileResponse(path=target, headers=headers)
 
+    async def handle_captive_portal(self, request: web.Request) -> web.StreamResponse:
+        """Redirect OS captive-portal connectivity checks directly to the StarFinder PWA."""
+        host = request.host or "192.168.4.1"
+        if host not in ("192.168.4.1", "starfinder.local") and not host.startswith("localhost") and not host.startswith("127.0.0.1"):
+            target = "http://192.168.4.1/"
+        else:
+            target = "/"
+        raise web.HTTPFound(location=target)
+
     def create_app(self) -> web.Application:
         app = web.Application()
         app.on_startup.append(self.start_background_loop)
@@ -457,6 +466,17 @@ class StarFinderServer:
 
         app.router.add_get("/ws", self.handle_ws)
         app.router.add_get("/api/status", self.handle_api_status)
+        # Captive-portal probe endpoints (Android / iOS / macOS / Windows)
+        for probe in (
+            "/generate_204",
+            "/gen_204",
+            "/hotspot-detect.html",
+            "/library/test/success.html",
+            "/connecttest.txt",
+            "/ncsi.txt",
+            "/redirect",
+        ):
+            app.router.add_get(probe, self.handle_captive_portal)
         app.router.add_get("/", self.handle_static)
         app.router.add_get("/{path:.*}", self.handle_static)
         return app

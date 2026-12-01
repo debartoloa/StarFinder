@@ -24,32 +24,20 @@ Prima di alimentare il Pi 2, collega:
 
 ---
 
-## 3. Installazione Rapida One-Line (`install.sh`)
+## 3. Installazione Completa One-Line (`install.sh`)
 
-Accedi via SSH al Raspberry Pi ed esegui un singolo comando:
+Accedi via SSH al Raspberry Pi ed esegui un **singolo comando**:
 
 ```bash
 curl -sSL https://raw.githubusercontent.com/debartoloa/StarFinder/main/install.sh | bash
 ```
 
-Lo script installa le dipendenze OS (Bookworm / Trixie 32-bit), abilita I2C, clona o aggiorna `~/StarFinder`, prepara il virtualenv Python (`--system-site-packages`), genera il database stellare FOV 60° e avvia subito il servizio `systemd` (`starfinder.service`), stampando l'indirizzo `http://<IP>:8080`.
-
-### Configurazione Opzionale Hotspot (`setup_pi.sh`)
-
-Se desideri configurare anche l'hotspot Wi-Fi dedicato `StarFinder-AP` (`192.168.4.1`) per operare senza router sul campo:
-
-```bash
-cd ~/StarFinder/pi-server
-chmod +x setup_pi.sh
-sudo ./setup_pi.sh
-```
-
-Lo script esegue automaticamente:
-1. Aggiornamento pacchetti e installazione dipendenze di sistema (`python3-picamera2`, `python3-numpy`, `python3-scipy`, `python3-aiohttp`, `hostapd`, `dnsmasq`).
-2. Abilitazione dell'overlay camera `dtoverlay=ov5647` in `/boot/firmware/config.txt`.
-3. Generazione del database stellare offline `data/starfinder_fov60_m6.npz` tarato su **FOV 60°** (magnitudine limite `6.0`).
-4. Configurazione dell'hotspot Wi-Fi **`StarFinder-AP`** con IP statico **`192.168.4.1`**.
-5. Creazione e attivazione del servizio `systemd` **`starfinder.service`** (avvio automatico al boot con limite RAM `450M` per proteggere il Pi 2 da OOM).
+Lo script esegue automaticamente l'intera configurazione:
+1. Installa le dipendenze OS (Bookworm / Trixie 32-bit), `network-manager`, `avahi-daemon` e abilita I2C.
+2. Clona/aggiorna `~/StarFinder`, crea il virtualenv Python (`--system-site-packages`) e installa **ESA Tetra3**.
+3. Scarica `hip_main.dat` e genera `pi-server/data/starfinder_fov60.npz` (con swap temporaneo anti-OOM da 1 GB su Pi 2).
+4. Configura e avvia `starfinder.service` direttamente sulla **porta 80** (`CAP_NET_BIND_SERVICE`).
+5. Configura l'Hotspot Wi-Fi **`StarFinder-AP`** (`192.168.4.1`, password `starfinder123`), mDNS (`starfinder.local`) e il Captive Portal.
 
 ---
 
@@ -70,7 +58,6 @@ sudo systemctl restart starfinder
 
 ## 5. Utilizzo sul Campo
 
-1. Alimenta il Raspberry Pi 2 con un power bank (5V / 2A).
-2. Attendi ~30–40 secondi per il boot e l'avvio dell'hotspot **`StarFinder-AP`**.
-3. Connetti lo smartphone alla rete Wi-Fi **`StarFinder-AP`**.
-4. Apri il browser su **`http://192.168.4.1:8080`** e seleziona **Aggiungi alla schermata Home** per installare la PWA offline.
+1. Alimenta il Raspberry Pi 2 con un power bank (5V / 2A) e attendi ~30–40 secondi.
+2. Connetti lo smartphone alla rete Wi-Fi **`StarFinder-AP`** (password: **`starfinder123`**).
+3. Apri il browser su **`http://192.168.4.1`** oppure **`http://starfinder.local`** e seleziona **Aggiungi alla schermata Home** per installare la PWA offline.
