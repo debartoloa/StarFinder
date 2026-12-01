@@ -2,6 +2,18 @@
 
 Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file secondo il formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il [Semantic Versioning](https://semver.org/lang/it/).
 
+## [v0.1.1] - 2026-12-01
+
+### Added
+- Script di installazione automatica one-line `install.sh` alla radice del repository (`curl -sSL https://raw.githubusercontent.com/debartoloa/StarFinder/main/install.sh | bash`) per Raspberry Pi OS Bookworm / Trixie 32-bit:
+  - Installazione dipendenze APT aggiornate (`git`, `python3-pip`, `python3-venv`, `python3-opencv`, `python3-numpy`, `python3-scipy`, `python3-smbus`, `i2c-tools`, `libopenblas-dev` al posto del deprecato `libatlas-base-dev`) e abilitazione automatica I2C.
+  - Clone/aggiornamento automatico in `$HOME/StarFinder`, creazione virtualenv con `--system-site-packages`, installazione `aiohttp` / `websockets` / `requirements.txt` e generazione automatica del database stellare FOV 60°.
+  - Configurazione, abilitazione e avvio immediato del servizio `systemd` (`starfinder.service`) con stampa dell'indirizzo IP locale per aprire la PWA.
+- Aggiunto `.gitattributes` per garantire line-ending Unix (`LF`) su tutti gli script `.sh`.
+
+### Changed
+- Aggiornati `README.md` e `docs/INSTALL_RASPBERRY_PI.md` con la procedura di installazione rapida a riga singola.
+
 ## [v0.1.0] - 2026-12-01
 
 ### Added

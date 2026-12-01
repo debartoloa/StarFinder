@@ -1,4 +1,4 @@
-# StarFinder (`v0.1.0`)
+# StarFinder (`v0.1.1`)
 
 Sistema open-source di puntamento astronomico **Push-To** basato su **plate solving offline**, progettato per funzionare su hardware compatto a basso costo (**Raspberry Pi 2 Model B** + camera **OV5647 NoIR 60° FOV**) e controllabile da qualsiasi smartphone o tablet tramite una **Progressive Web App (PWA)** ottimizzata per la visione notturna.
 
@@ -58,6 +58,7 @@ StarFinder/
 │   ├── CALIBRAZIONE_1_STELLA.md# Procedura sul campo di allineamento digitale 1-Stella
 │   └── PROTOCOLLO_WEBSOCKET.md # Specifica completa messaggi JSON /ws e /api/status
 │
+├── install.sh                  # Script di installazione rapida one-line per Raspberry Pi OS
 ├── README.md                   # Panoramica e guida rapida
 ├── CHANGELOG.md                # Storico rilasci (Keep a Changelog)
 ├── ROADMAP.md                  # Piano evolutivo (v0.2.0 → v1.0.0)
@@ -114,18 +115,31 @@ Apri il browser su **`http://localhost:8080`**. In alternativa, puoi usare il **
 
 ---
 
-## Installazione su Raspberry Pi 2 Model B (Bookworm 32-bit)
+## Installazione su Raspberry Pi (Bookworm / Trixie 32-bit)
+
+### Installazione Rapida a Riga Singola (Consigliata)
+
+Apri il terminale SSH sul tuo Raspberry Pi (es. **Raspberry Pi 2 Model B**) ed esegui:
 
 ```bash
-git clone https://github.com/debartoloa/StarFinder.git ~/StarFinder
+curl -sSL https://raw.githubusercontent.com/debartoloa/StarFinder/main/install.sh | bash
+```
+
+Lo script [`install.sh`](install.sh) installa automaticamente le dipendenze di sistema (`python3-opencv`, `python3-numpy`, `python3-scipy`, `python3-smbus`, `i2c-tools`, `libopenblas-dev`), abilita I2C, clona/aggiorna il repository in `~/StarFinder`, crea l'ambiente virtuale Python con `--system-site-packages`, genera il database stellare FOV 60° e configura + avvia il servizio `systemd` (`starfinder.service`). Al termine stampa l'URL `http://<IP>:8080` su cui aprire la PWA.
+
+### Configurazione Avanzata Hotspot (`StarFinder-AP`)
+
+Se desideri configurare anche l'hotspot Wi-Fi dedicato `StarFinder-AP` (`192.168.4.1`) per l'uso completamente offline sul campo:
+
+```bash
 cd ~/StarFinder/pi-server
 chmod +x setup_pi.sh
 sudo ./setup_pi.sh
 ```
 
 Al termine dell'installazione e al riavvio:
-1. Connetti lo smartphone alla rete Wi-Fi **`StarFinder-AP`**.
-2. Apri **`http://192.168.4.1:8080`** e aggiungi la pagina alla schermata Home per usarla offline come PWA.
+1. Connetti lo smartphone alla rete Wi-Fi locale (o a **`StarFinder-AP`**).
+2. Apri **`http://<IP-DEL-PI>:8080`** (oppure `http://192.168.4.1:8080` con hotspot) e aggiungi la pagina alla schermata Home per usarla offline come PWA.
 
 > Consulta [docs/INSTALL_RASPBERRY_PI.md](docs/INSTALL_RASPBERRY_PI.md) per i dettagli completi su `systemd` e diagnostica.
 

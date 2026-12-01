@@ -24,12 +24,21 @@ Prima di alimentare il Pi 2, collega:
 
 ---
 
-## 3. Installazione Automatica (`setup_pi.sh`)
+## 3. Installazione Rapida One-Line (`install.sh`)
 
-Accedi via SSH al Raspberry Pi ed esegui:
+Accedi via SSH al Raspberry Pi ed esegui un singolo comando:
 
 ```bash
-git clone https://github.com/debartoloa/StarFinder.git ~/StarFinder
+curl -sSL https://raw.githubusercontent.com/debartoloa/StarFinder/main/install.sh | bash
+```
+
+Lo script installa le dipendenze OS (Bookworm / Trixie 32-bit), abilita I2C, clona o aggiorna `~/StarFinder`, prepara il virtualenv Python (`--system-site-packages`), genera il database stellare FOV 60° e avvia subito il servizio `systemd` (`starfinder.service`), stampando l'indirizzo `http://<IP>:8080`.
+
+### Configurazione Opzionale Hotspot (`setup_pi.sh`)
+
+Se desideri configurare anche l'hotspot Wi-Fi dedicato `StarFinder-AP` (`192.168.4.1`) per operare senza router sul campo:
+
+```bash
 cd ~/StarFinder/pi-server
 chmod +x setup_pi.sh
 sudo ./setup_pi.sh
