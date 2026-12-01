@@ -1,4 +1,4 @@
-# StarFinder (`v0.1.3`)
+# StarFinder (`v0.1.4`)
 
 Sistema open-source di puntamento astronomico **Push-To** basato su **plate solving offline**, progettato per funzionare su hardware compatto a basso costo (**Raspberry Pi 2 Model B** + camera **OV5647 NoIR 60° FOV**) e controllabile da qualsiasi smartphone o tablet tramite una **Progressive Web App (PWA)** ottimizzata per la visione notturna.
 
@@ -59,6 +59,7 @@ StarFinder/
 │   └── PROTOCOLLO_WEBSOCKET.md # Specifica completa messaggi JSON /ws e /api/status
 │
 ├── install.sh                  # Script di installazione rapida one-line per Raspberry Pi OS
+├── update.sh                   # Script di aggiornamento rapido (git, dipendenze, restart systemd)
 ├── README.md                   # Panoramica e guida rapida
 ├── CHANGELOG.md                # Storico rilasci (Keep a Changelog)
 ├── ROADMAP.md                  # Piano evolutivo (v0.2.0 → v1.0.0)
@@ -128,6 +129,22 @@ Tutto il sistema (dipendenze OS, ESA Tetra3, database stellare FOV 60°, servizi
 3. **Apri [`http://192.168.4.1`](http://192.168.4.1)** (oppure **`http://starfinder.local`**) sul browser dello smartphone e aggiungilo alla schermata Home come PWA offline.
 
 > Consulta [docs/INSTALL_RASPBERRY_PI.md](docs/INSTALL_RASPBERRY_PI.md) per i dettagli su `systemd`, Captive Portal e diagnostica.
+
+---
+
+## Aggiornamento Rapido
+
+Per aggiornare StarFinder all'ultima versione disponibile, collega il Raspberry Pi alla rete di casa (cavo LAN o Wi-Fi) ed esegui:
+
+```bash
+~/StarFinder/update.sh
+```
+
+Lo script scarica automaticamente le novità da GitHub (preservando database stellare `.npz` e virtualenv), aggiorna eventuali dipendenze Python modificate e riavvia `starfinder.service`. In alternativa puoi rilanciare direttamente l'installer one-line:
+
+```bash
+curl -sSL https://raw.githubusercontent.com/debartoloa/StarFinder/main/install.sh | bash
+```
 
 ---
 

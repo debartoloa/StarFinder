@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # ==============================================================================
-# StarFinder v0.1.3 — One-Line Installer for Raspberry Pi OS (Bookworm / Trixie)
+# StarFinder v0.1.4 — One-Line Installer for Raspberry Pi OS (Bookworm / Trixie)
 # Installa software, Tetra3, database stellare FOV 60°, servizio systemd (:80)
 # e Hotspot Wi-Fi automatico StarFinder-AP (192.168.4.1 / starfinder.local).
 #
@@ -57,7 +57,19 @@ if [[ "${EUID}" -eq 0 ]]; then
   warn "Proseguo usando l'utente corrente: ${CURRENT_USER}"
 fi
 
-echo -e "\n${BOLD}${RED}★ StarFinder v0.1.3 — Installazione Completa One-Line Raspberry Pi ★${NC}\n"
+echo -e "\n${BOLD}${RED}★ StarFinder v0.1.4 — Installazione Completa One-Line Raspberry Pi ★${NC}\n"
+
+# ------------------------------------------------------------------------------
+# Installazione già presente? Delega direttamente a update.sh (zero duplicazioni)
+# ------------------------------------------------------------------------------
+if [[ -d "${INSTALL_DIR}/.git" ]]; then
+  info "Installazione StarFinder esistente rilevata in ${INSTALL_DIR}."
+  info "Aggiorno update.sh e delego l'aggiornamento completo..."
+  git -C "${INSTALL_DIR}" fetch origin
+  git -C "${INSTALL_DIR}" checkout origin/main -- update.sh
+  chmod +x "${INSTALL_DIR}/update.sh"
+  exec "${INSTALL_DIR}/update.sh"
+fi
 
 # ------------------------------------------------------------------------------
 # 1. Dipendenze OS (Raspberry Pi OS Bookworm / Trixie 32-bit)
@@ -98,18 +110,15 @@ fi
 ok "Dipendenze di sistema installate."
 
 # ------------------------------------------------------------------------------
-# 2. Download o aggiornamento del repository StarFinder
+# 2. Download del repository StarFinder
 # ------------------------------------------------------------------------------
-info "2/7 — Download / aggiornamento codice in ${INSTALL_DIR}..."
-if [[ -d "${INSTALL_DIR}/.git" ]]; then
-  info "Repository già presente: eseguo git pull..."
-  git -C "${INSTALL_DIR}" pull --ff-only
-  ok "Repository aggiornato."
-elif [[ -d "${INSTALL_DIR}" ]]; then
+info "2/7 — Download codice in ${INSTALL_DIR}..."
+if [[ -d "${INSTALL_DIR}" ]]; then
   error "La directory ${INSTALL_DIR} esiste ma non è un repository Git. Rimuovila o spostala e riprova."
   exit 1
 else
   git clone "${REPO_URL}" "${INSTALL_DIR}"
+  chmod +x "${INSTALL_DIR}/update.sh" "${INSTALL_DIR}/install.sh" 2>/dev/null || true
   ok "Repository clonato in ${INSTALL_DIR}."
 fi
 
@@ -290,13 +299,17 @@ if [[ -z "${LOCAL_IP}" ]]; then
   LOCAL_IP="${AP_IP}"
 fi
 
+# Garantisce i permessi di esecuzione su update.sh al termine dell'installazione
+chmod +x "${INSTALL_DIR}/update.sh" 2>/dev/null || true
+
 echo ""
 echo -e "${GREEN}${BOLD}==============================================================${NC}"
-echo -e "${GREEN}${BOLD}  Installazione StarFinder v0.1.3 completata con successo!${NC}"
+echo -e "${GREEN}${BOLD}  Installazione StarFinder v0.1.4 completata con successo!${NC}"
 echo -e "${GREEN}${BOLD}==============================================================${NC}"
 echo -e "  Hotspot Wi-Fi : ${BOLD}${AP_SSID}${NC}  (Password: ${BOLD}${AP_PSK}${NC}) — ${HOTSPOT_STATUS}"
 echo -e "  PWA (Hotspot) : ${BOLD}http://${AP_IP}${NC}  oppure  ${BOLD}http://starfinder.local${NC}"
 echo -e "  PWA (LAN)     : ${BOLD}http://${LOCAL_IP}${NC}"
 echo -e "  Database      : ${DB_FILE}"
+echo -e "  Aggiornamento : ${BOLD}~/StarFinder/update.sh${NC}"
 echo -e "  Stato / Log   : sudo systemctl status ${SERVICE_NAME} | journalctl -u ${SERVICE_NAME} -f"
 echo ""

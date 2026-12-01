@@ -2,6 +2,18 @@
 
 Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file secondo il formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il [Semantic Versioning](https://semver.org/lang/it/).
 
+## [v0.1.4] - 2026-12-01
+
+### Added
+- **Script di aggiornamento rapido `update.sh`:**
+  - Rilevamento automatico della directory del repository Git e sincronizzazione pulita (`git fetch origin` + `git reset --hard origin/main`) che preserva i file non tracciati (`pi-server/data/*.npz`, `pi-server/venv/`).
+  - Aggiornamento condizionale delle dipendenze Python solo quando `pi-server/requirements.txt` cambia tra `OLD_REV` e `NEW_REV`, più verifica/rigenerazione anti-OOM del database `starfinder_fov60.npz` se mancante.
+  - Riavvio automatico di `starfinder.service` (`systemd`) con verifica stato `active` e stampa del riepilogo (`OLD_REV -> NEW_REV` e URL PWA).
+
+### Changed
+- `install.sh`: rimossa la duplicazione della logica di aggiornamento; se `$HOME/StarFinder/.git` è già presente, aggiorna `update.sh` e delega direttamente l'esecuzione a `~/StarFinder/update.sh`, garantendo sempre `chmod +x` sullo script.
+- `README.md`: aggiunta la sezione **"Aggiornamento Rapido"** con `~/StarFinder/update.sh` e il comando `curl ... | bash`.
+
 ## [v0.1.3] - 2026-12-01
 
 ### Added

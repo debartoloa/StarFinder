@@ -1,0 +1,155 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# ==============================================================================
+# StarFinder v0.1.4 — Script di Aggiornamento Rapido
+# Uso:
+#   ~/StarFinder/update.sh
+# ==============================================================================
+
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PI_SERVER_DIR="${REPO_DIR}/pi-server"
+VENV_DIR="${PI_SERVER_DIR}/venv"
+DB_FILE="${PI_SERVER_DIR}/data/starfinder_fov60.npz"
+SWAP_FILE="/var/swap_build"
+SWAP_CREATED=0
+SERVICE_NAME="starfinder.service"
+AP_IP="192.168.4.1"
+
+# Colori terminale
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+CYAN='\033[0;36m'
+BOLD='\033[1m'
+NC='\033[0m'
+
+info()  { echo -e "${CYAN}[INFO]${NC} $*"; }
+ok()    { echo -e "${GREEN}[OK]${NC}   $*"; }
+warn()  { echo -e "${YELLOW}[WARN]${NC} $*"; }
+error() { echo -e "${RED}[ERR]${NC}  $*" >&2; }
+
+cleanup_temp_swap() {
+  if [[ "${SWAP_CREATED}" -eq 1 ]]; then
+    info "Disattivazione e rimozione swap temporaneo (${SWAP_FILE}) per preservare la microSD..."
+    sudo swapoff "${SWAP_FILE}" 2>/dev/null || true
+    sudo rm -f "${SWAP_FILE}" 2>/dev/null || true
+    SWAP_CREATED=0
+    ok "Swap temporaneo rimosso."
+  fi
+}
+
+trap 'cleanup_temp_swap' EXIT
+trap 'error "Aggiornamento interrotto alla riga ${LINENO}."' ERR
+
+echo -e "\n${BOLD}${RED}★ StarFinder — Aggiornamento Rapido ★${NC}\n"
+
+# ------------------------------------------------------------------------------
+# 1. Verifica repository Git valido
+# ------------------------------------------------------------------------------
+info "1/4 — Verifica cartella progetto (${REPO_DIR})..."
+if [[ ! -d "${REPO_DIR}/.git" ]]; then
+  error "La directory ${REPO_DIR} non è un repository Git valido (.git non trovato)."
+  exit 1
+fi
+ok "Repository Git rilevato: ${REPO_DIR}"
+
+# ------------------------------------------------------------------------------
+# 2. Download pulito degli aggiornamenti da GitHub (preserva file non tracciati)
+# ------------------------------------------------------------------------------
+info "2/4 — Download aggiornamenti da GitHub (origin/main)..."
+OLD_REV="$(git -C "${REPO_DIR}" rev-parse --short HEAD)"
+git -C "${REPO_DIR}" fetch origin
+git -C "${REPO_DIR}" reset --hard origin/main >/dev/null
+NEW_REV="$(git -C "${REPO_DIR}" rev-parse --short HEAD)"
+
+# Ripristina permessi di esecuzione sugli script principali
+chmod +x "${REPO_DIR}/update.sh" "${REPO_DIR}/install.sh" 2>/dev/null || true
+chmod +x "${PI_SERVER_DIR}/setup_pi.sh" 2>/dev/null || true
+
+if [[ "${OLD_REV}" == "${NEW_REV}" ]]; then
+  ok "StarFinder è già all'ultima versione (${NEW_REV})."
+else
+  ok "Codice aggiornato: ${OLD_REV} -> ${NEW_REV}"
+fi
+
+# ------------------------------------------------------------------------------
+# 3. Aggiornamento dipendenze Python (solo se necessario) & Database Stellare
+# ------------------------------------------------------------------------------
+info "3/4 — Verifica dipendenze Python e database stellare..."
+REQ_CHANGED=""
+if [[ "${OLD_REV}" != "${NEW_REV}" ]]; then
+  REQ_CHANGED="$(git -C "${REPO_DIR}" diff --name-only "${OLD_REV}" "${NEW_REV}" -- pi-server/requirements.txt || true)"
+fi
+
+if [[ -n "${REQ_CHANGED}" ]]; then
+  if [[ -x "${VENV_DIR}/bin/pip" ]]; then
+    info "Rilevate modifiche in pi-server/requirements.txt: aggiorno dipendenze nel virtualenv..."
+    "${VENV_DIR}/bin/pip" install -r "${PI_SERVER_DIR}/requirements.txt"
+    ok "Dipendenze Python aggiornate."
+  else
+    warn "Virtualenv non trovato in ${VENV_DIR}: salto pip install."
+  fi
+else
+  ok "Nessuna modifica a pi-server/requirements.txt: salto pip install."
+fi
+
+if [[ -f "${DB_FILE}" ]]; then
+  ok "Database stellare presente (${DB_FILE})."
+else
+  warn "Database stellare mancante (${DB_FILE}): avvio rigenerazione..."
+  TOTAL_RAM_MB="$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 2048)"
+  if [[ "${TOTAL_RAM_MB}" -lt 1536 ]]; then
+    warn "RAM < 1.5 GB (${TOTAL_RAM_MB} MB): attivo temporaneamente 1 GB di swap (${SWAP_FILE}) anti-OOM..."
+    if ! sudo fallocate -l 1G "${SWAP_FILE}" 2>/dev/null; then
+      sudo dd if=/dev/zero of="${SWAP_FILE}" bs=1M count=1024 status=progress
+    fi
+    sudo chmod 600 "${SWAP_FILE}"
+    sudo mkswap "${SWAP_FILE}" >/dev/null
+    sudo swapon "${SWAP_FILE}"
+    SWAP_CREATED=1
+  fi
+
+  PYTHON_BIN="${VENV_DIR}/bin/python"
+  if [[ ! -x "${PYTHON_BIN}" ]]; then
+    PYTHON_BIN="python3"
+  fi
+  "${PYTHON_BIN}" "${PI_SERVER_DIR}/build_db.py" --output "${DB_FILE}"
+  cleanup_temp_swap
+  ok "Database stellare generato: ${DB_FILE}"
+fi
+
+# ------------------------------------------------------------------------------
+# 4. Riavvio automatico del servizio systemd & riepilogo
+# ------------------------------------------------------------------------------
+info "4/4 — Verifica e riavvio servizio systemd (${SERVICE_NAME})..."
+SERVICE_STATUS="non installato"
+if command -v systemctl >/dev/null 2>&1 && systemctl list-unit-files 2>/dev/null | grep -q "^${SERVICE_NAME}"; then
+  sudo systemctl daemon-reload
+  sudo systemctl restart "${SERVICE_NAME}"
+  sleep 2
+  if sudo systemctl is-active --quiet "${SERVICE_NAME}"; then
+    SERVICE_STATUS="active (in esecuzione)"
+    ok "Servizio ${SERVICE_NAME} riavviato correttamente."
+  else
+    SERVICE_STATUS="errore (controlla: journalctl -u ${SERVICE_NAME} -n 50 --no-pager)"
+    warn "Il servizio ${SERVICE_NAME} non risulta attivo dopo il riavvio."
+  fi
+else
+  warn "Servizio ${SERVICE_NAME} non installato su questo sistema: salto il riavvio systemd."
+fi
+
+LOCAL_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+if [[ -z "${LOCAL_IP}" ]]; then
+  LOCAL_IP="${AP_IP}"
+fi
+
+echo ""
+echo -e "${GREEN}${BOLD}==============================================================${NC}"
+echo -e "${GREEN}${BOLD}  Aggiornamento StarFinder completato!${NC}"
+echo -e "${GREEN}${BOLD}==============================================================${NC}"
+echo -e "  Revisione     : ${BOLD}${OLD_REV} -> ${NEW_REV}${NC}"
+echo -e "  Servizio      : ${BOLD}${SERVICE_STATUS}${NC}"
+echo -e "  PWA (Hotspot) : ${BOLD}http://${AP_IP}${NC}  oppure  ${BOLD}http://starfinder.local${NC}"
+echo -e "  PWA (LAN)     : ${BOLD}http://${LOCAL_IP}${NC}"
+echo ""
