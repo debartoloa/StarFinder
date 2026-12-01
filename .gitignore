@@ -8,8 +8,10 @@ env/
 *.egg-info/
 .pytest_cache/
 
-# Star databases (rigenerabili con python pi-server/build_db.py)
+# Star databases & large raw catalogs (rigenerabili/scaricabili automaticamente con python pi-server/build_db.py)
 *.npz
+hip_main.dat
+*.dat.tmp
 
 # OS & Editor
 .DS_Store

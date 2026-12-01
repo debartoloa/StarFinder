@@ -2,6 +2,18 @@
 
 Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file secondo il formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il [Semantic Versioning](https://semver.org/lang/it/).
 
+## [v0.1.2] - 2026-12-01
+
+### Added
+- **Installazione automatica Tetra3 & Anti-OOM in `install.sh`:**
+  - Installazione diretta di `tetra3` (`git+https://github.com/esa/tetra3.git`), `Pillow` e `tqdm` nel virtualenv (`--system-site-packages`).
+  - Generazione idempotente di `pi-server/data/starfinder_fov60.npz` con attivazione automatica di 1 GB di swap temporaneo (`/var/swap_build`) sui dispositivi con RAM < 1.5 GB (Raspberry Pi 2 Model B) e rimozione garantita subito dopo la build per preservare la microSD.
+- **Download automatico Hipparcos in `pi-server/build_db.py`:** scarica automaticamente `hip_main.dat` (CDS / mirror pubblico) se non presente e genera il database Tetra3 tarato su OV5647 (`max_fov=65`, `min_fov=50`, `star_max_magnitude=6.0`, `pattern_max_error=0.005`), mantenendo il fallback automatico puro NumPy se offline o senza `tetra3`.
+
+### Changed
+- `pi-server/plate_solver.py` e `pi-server/build_db.py` usano di default `data/starfinder_fov60.npz`.
+- `pi-server/camera_capture.py` (`SyntheticSkyRenderer`) supporta ora nativamente sia i database Tetra3 (`star_table`) sia i database StarFinder NumPy (`star_vecs`).
+
 ## [v0.1.1] - 2026-12-01
 
 ### Added

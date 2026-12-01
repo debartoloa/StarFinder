@@ -26,7 +26,7 @@ import numpy as np
 
 logger = logging.getLogger("starfinder.plate_solver")
 
-DEFAULT_DB_PATH = Path(__file__).resolve().parent / "data" / "starfinder_fov60_m6.npz"
+DEFAULT_DB_PATH = Path(__file__).resolve().parent / "data" / "starfinder_fov60.npz"
 
 
 # ---------------------------------------------------------------------------

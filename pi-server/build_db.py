@@ -19,15 +19,22 @@ import argparse
 import logging
 import math
 import os
+import shutil
 import sys
 import time
+import urllib.request
 from pathlib import Path
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 import numpy as np
 
-APP_VERSION = "v0.1.0"
-DEFAULT_OUTPUT = Path(__file__).resolve().parent / "data" / "starfinder_fov60_m6.npz"
+APP_VERSION = "v0.1.2"
+DEFAULT_OUTPUT = Path(__file__).resolve().parent / "data" / "starfinder_fov60.npz"
+
+HIPPARCOS_URLS = [
+    "https://cdsarc.cds.unistra.fr/ftp/cats/I/239/hip_main.dat",
+    "https://raw.githubusercontent.com/brickbots/PiFinder/release/astro_data/hip_main.dat",
+]
 
 logging.basicConfig(
     level=logging.INFO,
@@ -623,43 +630,119 @@ def build_triangle_pattern_index(
     }
 
 
+def ensure_hipparcos_catalog(tetra3_pkg_dir: Path) -> Optional[Path]:
+    """
+    Ensure `hip_main.dat` (Hipparcos catalog) is present where Tetra3 expects it.
+    Downloads automatically from CDS / public mirror if not already cached locally.
+    """
+    local_data_dir = Path(__file__).resolve().parent / "data"
+    local_data_dir.mkdir(parents=True, exist_ok=True)
+    target_in_tetra3 = tetra3_pkg_dir / "hip_main.dat"
+    candidates = [
+        target_in_tetra3,
+        tetra3_pkg_dir / "data" / "hip_main.dat",
+        local_data_dir / "hip_main.dat",
+    ]
+    for path in candidates:
+        if path.exists() and path.stat().st_size > 10_000_000:
+            if path != target_in_tetra3 and not target_in_tetra3.exists():
+                try:
+                    shutil.copy2(path, target_in_tetra3)
+                except OSError:
+                    pass
+            logger.info("Using existing Hipparcos catalog: %s", path)
+            return path
+
+    dest = local_data_dir / "hip_main.dat"
+    for url in HIPPARCOS_URLS:
+        try:
+            logger.info("Downloading Hipparcos catalog (hip_main.dat) from %s ...", url)
+            tmp_path = dest.with_suffix(".dat.tmp")
+            urllib.request.urlretrieve(url, tmp_path)
+            if tmp_path.stat().st_size > 10_000_000:
+                tmp_path.replace(dest)
+                try:
+                    shutil.copy2(dest, target_in_tetra3)
+                except OSError as copy_err:
+                    logger.warning("Could not copy hip_main.dat to %s (%s)", target_in_tetra3, copy_err)
+                logger.info(
+                    "Hipparcos catalog downloaded: %s (%.1f MB)",
+                    dest,
+                    dest.stat().st_size / (1024 * 1024),
+                )
+                return target_in_tetra3 if target_in_tetra3.exists() else dest
+            tmp_path.unlink(missing_ok=True)
+        except Exception as exc:
+            logger.warning("Failed downloading Hipparcos from %s: %s", url, exc)
+
+    logger.error("Could not obtain hip_main.dat from any mirror.")
+    return None
+
+
 def try_build_tetra3_db(output_path: Path) -> bool:
-    """Optionally build a native Tetra3 database if tetra3 + catalog are available."""
+    """
+    Build a native Tetra3 database at `output_path` tuned for Waveshare OV5647 (60° FOV)
+    on Raspberry Pi 2 Model B (1 GB RAM):
+      - max_fov=65, min_fov=50
+      - star_max_magnitude=6.0
+      - pattern_max_error=0.005
+    """
     try:
         import tetra3  # type: ignore
     except ImportError:
-        logger.info("tetra3 not installed; skipping native Tetra3 DB build.")
+        logger.info("tetra3 not installed; using pure-NumPy StarFinder DB backend.")
+        return False
+
+    tetra3_dir = Path(tetra3.__file__).resolve().parent
+    hip_path = ensure_hipparcos_catalog(tetra3_dir)
+    if hip_path is None:
+        logger.warning("hip_main.dat unavailable; falling back to pure-NumPy DB.")
         return False
 
     try:
+        t0 = time.perf_counter()
         t3 = tetra3.Tetra3()
-        tetra_out = output_path.with_name(output_path.stem + "_tetra3.npz")
         logger.info(
-            "Building native Tetra3 database (60° FOV ± 6°, mag <= 6.0) -> %s", tetra_out
+            "Building native Tetra3 database (min_fov=50, max_fov=65, mag<=6.0, err=0.005) -> %s",
+            output_path,
         )
         t3.generate_database(
-            max_fov=66,
-            min_fov=54,
-            save_as=str(tetra_out),
+            max_fov=65,
+            min_fov=50,
+            save_as=str(output_path),
+            star_catalog="hip_main",
             star_max_magnitude=6.0,
             pattern_max_error=0.005,
         )
-        logger.info("Native Tetra3 database created: %s", tetra_out)
+        elapsed = time.perf_counter() - t0
+        size_mb = output_path.stat().st_size / (1024 * 1024)
+        logger.info(
+            "Native Tetra3 database created: %s (%.2f MB in %.1fs)",
+            output_path,
+            size_mb,
+            elapsed,
+        )
         return True
     except Exception as exc:
-        logger.warning("Native Tetra3 build skipped/failed (%s); pure-NumPy DB still ready.", exc)
+        logger.warning("Native Tetra3 build failed (%s); falling back to pure-NumPy DB.", exc)
         return False
 
 
 def build_database(
     output_path: Path = DEFAULT_OUTPUT,
-    use_tetra3: bool = False,
+    use_tetra3: bool = True,
 ) -> Path:
-    """Build and save the StarFinder 60° FOV offline star database (.npz)."""
-    t0 = time.perf_counter()
+    """
+    Build and save the StarFinder 60° FOV offline star database (`data/starfinder_fov60.npz`).
+    Uses native Tetra3 + Hipparcos when installed, with automatic pure-NumPy fallback.
+    """
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
+    if use_tetra3 and try_build_tetra3_db(output_path):
+        return output_path
+
+    t0 = time.perf_counter()
     hips, names, ra_deg, dec_deg, vmag = deduplicate_catalog(BRIGHT_STARS_J2000)
     unit_vecs = radec_to_unit_vectors(ra_deg, dec_deg)
 
@@ -685,8 +768,8 @@ def build_database(
         db_format=np.str_("starfinder_tri_v1"),
         app_version=np.str_(APP_VERSION),
         fov_nominal_deg=np.float32(60.0),
-        fov_min_deg=np.float32(54.0),
-        fov_max_deg=np.float32(66.0),
+        fov_min_deg=np.float32(50.0),
+        fov_max_deg=np.float32(65.0),
         mag_limit=np.float32(6.0),
         star_hip=hips,
         star_name=names,
@@ -705,7 +788,7 @@ def build_database(
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
     size_kb = output_path.stat().st_size / 1024.0
     logger.info(
-        "Saved %s: %d stars, %d triangles, %.1f KB (built in %.0f ms)",
+        "Saved %s: %d stars, %d triangles, %.1f KB (built in %.0f ms, backend=numpy)",
         output_path,
         len(hips),
         len(index["tri_indices"]),
@@ -713,15 +796,12 @@ def build_database(
         elapsed_ms,
     )
 
-    if use_tetra3:
-        try_build_tetra3_db(output_path)
-
     return output_path
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Build StarFinder 60° FOV offline star database (.npz)."
+        description="Build StarFinder 60° FOV offline star database (data/starfinder_fov60.npz)."
     )
     parser.add_argument(
         "--output",
@@ -730,12 +810,12 @@ def main() -> int:
         help=f"Output .npz path (default: {DEFAULT_OUTPUT})",
     )
     parser.add_argument(
-        "--tetra3",
+        "--numpy-only",
         action="store_true",
-        help="Also attempt to build a native Tetra3 .npz database if tetra3 is installed.",
+        help="Skip Tetra3 and force building the compact pure-NumPy triangle database.",
     )
     args = parser.parse_args()
-    build_database(output_path=args.output, use_tetra3=args.tetra3)
+    build_database(output_path=args.output, use_tetra3=not args.numpy_only)
     return 0
 
 

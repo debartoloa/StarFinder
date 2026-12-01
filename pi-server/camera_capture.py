@@ -75,8 +75,23 @@ class SyntheticSkyRenderer:
                 f"Catalog DB not found at {self.db_path}. Run `python build_db.py` first."
             )
         data = np.load(self.db_path, allow_pickle=False)
-        self.star_vecs = data["star_vecs"].astype(np.float64)
-        self.star_vmag = data["star_vmag"].astype(np.float64)
+        if "star_vecs" in data and "star_vmag" in data:
+            self.star_vecs = data["star_vecs"].astype(np.float64)
+            self.star_vmag = data["star_vmag"].astype(np.float64)
+        elif "star_table" in data:
+            # Native Tetra3 database format: star_table[:, 0]=RA(rad), [:, 1]=Dec(rad), [:, -1]=mag
+            st = data["star_table"]
+            ra = st[:, 0].astype(np.float64)
+            dec = st[:, 1].astype(np.float64)
+            c = np.cos(dec)
+            self.star_vecs = np.column_stack((c * np.cos(ra), c * np.sin(ra), np.sin(dec)))
+            self.star_vmag = st[:, -1].astype(np.float64)
+        else:
+            from build_db import BRIGHT_STARS_J2000, deduplicate_catalog, radec_to_unit_vectors
+
+            _, _, ra_deg, dec_deg, vmag = deduplicate_catalog(BRIGHT_STARS_J2000)
+            self.star_vecs = radec_to_unit_vectors(ra_deg, dec_deg)
+            self.star_vmag = vmag.astype(np.float64)
 
         # Pre-generate a fixed set of sensor hot-pixel coordinates (OV5647 realism)
         self.num_hot_pixels = 25

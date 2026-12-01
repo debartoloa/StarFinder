@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # ==============================================================================
-# StarFinder v0.1.1 — One-Line Installer for Raspberry Pi OS (Bookworm / Trixie)
+# StarFinder v0.1.2 — One-Line Installer for Raspberry Pi OS (Bookworm / Trixie)
 # Usage:
 #   curl -sSL https://raw.githubusercontent.com/debartoloa/StarFinder/main/install.sh | bash
 # ==============================================================================
@@ -11,6 +11,9 @@ REPO_URL="https://github.com/debartoloa/StarFinder.git"
 INSTALL_DIR="${HOME}/StarFinder"
 PI_SERVER_DIR="${INSTALL_DIR}/pi-server"
 VENV_DIR="${PI_SERVER_DIR}/venv"
+DB_FILE="${PI_SERVER_DIR}/data/starfinder_fov60.npz"
+SWAP_FILE="/var/swap_build"
+SWAP_CREATED=0
 SERVICE_NAME="starfinder.service"
 SERVICE_PATH="/etc/systemd/system/${SERVICE_NAME}"
 CURRENT_USER="${USER:-$(id -un)}"
@@ -28,6 +31,17 @@ ok()    { echo -e "${GREEN}[OK]${NC}   $*"; }
 warn()  { echo -e "${YELLOW}[WARN]${NC} $*"; }
 error() { echo -e "${RED}[ERR]${NC}  $*" >&2; }
 
+cleanup_temp_swap() {
+  if [[ "${SWAP_CREATED}" -eq 1 ]]; then
+    info "Disattivazione e rimozione swap temporaneo (${SWAP_FILE}) per preservare la microSD..."
+    sudo swapoff "${SWAP_FILE}" 2>/dev/null || true
+    sudo rm -f "${SWAP_FILE}" 2>/dev/null || true
+    SWAP_CREATED=0
+    ok "Swap temporaneo rimosso."
+  fi
+}
+
+trap 'cleanup_temp_swap' EXIT
 trap 'error "Installazione interrotta alla riga ${LINENO}."' ERR
 
 if [[ "${EUID}" -eq 0 ]]; then
@@ -35,12 +49,12 @@ if [[ "${EUID}" -eq 0 ]]; then
   warn "Proseguo usando l'utente corrente: ${CURRENT_USER}"
 fi
 
-echo -e "\n${BOLD}${RED}★ StarFinder v0.1.1 — Installazione Automatica Raspberry Pi ★${NC}\n"
+echo -e "\n${BOLD}${RED}★ StarFinder v0.1.2 — Installazione Automatica Raspberry Pi ★${NC}\n"
 
 # ------------------------------------------------------------------------------
 # 1. Dipendenze OS (Raspberry Pi OS Bookworm / Trixie 32-bit)
 # ------------------------------------------------------------------------------
-info "1/5 — Aggiornamento indice pacchetti e installazione dipendenze di sistema..."
+info "1/6 — Aggiornamento indice pacchetti e installazione dipendenze di sistema..."
 sudo apt-get update -y
 sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
   git \
@@ -76,7 +90,7 @@ ok "Dipendenze di sistema installate."
 # ------------------------------------------------------------------------------
 # 2. Download o aggiornamento del repository StarFinder
 # ------------------------------------------------------------------------------
-info "2/5 — Download / aggiornamento codice in ${INSTALL_DIR}..."
+info "2/6 — Download / aggiornamento codice in ${INSTALL_DIR}..."
 if [[ -d "${INSTALL_DIR}/.git" ]]; then
   info "Repository già presente: eseguo git pull..."
   git -C "${INSTALL_DIR}" pull --ff-only
@@ -90,33 +104,60 @@ else
 fi
 
 # ------------------------------------------------------------------------------
-# 3. Ambiente Virtuale Python (--system-site-packages) & Database Stellare
+# 3. Ambiente Virtuale Python (--system-site-packages) & Tetra3
 # ------------------------------------------------------------------------------
-info "3/5 — Creazione ambiente virtuale Python in ${VENV_DIR}..."
+info "3/6 — Creazione ambiente virtuale Python in ${VENV_DIR}..."
 if [[ ! -d "${VENV_DIR}" ]]; then
   python3 -m venv --system-site-packages "${VENV_DIR}"
 fi
 
-info "Aggiornamento pip e installazione dipendenze Python..."
+info "Aggiornamento pip e installazione dipendenze Python + Tetra3..."
 "${VENV_DIR}/bin/pip" install --upgrade pip
-"${VENV_DIR}/bin/pip" install aiohttp websockets
+"${VENV_DIR}/bin/pip" install aiohttp websockets Pillow tqdm
 if [[ -f "${PI_SERVER_DIR}/requirements.txt" ]]; then
   "${VENV_DIR}/bin/pip" install -r "${PI_SERVER_DIR}/requirements.txt"
 fi
 
-# Genera il database stellare 60° FOV se non ancora presente
-DB_FILE="${PI_SERVER_DIR}/data/starfinder_fov60_m6.npz"
-if [[ ! -f "${DB_FILE}" ]]; then
-  info "Generazione database stellare offline FOV 60° (${DB_FILE})..."
-  "${VENV_DIR}/bin/python" "${PI_SERVER_DIR}/build_db.py"
+info "Installazione ESA Tetra3 (plate solver) nel virtualenv..."
+"${VENV_DIR}/bin/pip" install --no-deps "git+https://github.com/esa/tetra3.git" || \
+  "${VENV_DIR}/bin/pip" install "git+https://github.com/esa/tetra3.git"
+
+ok "Ambiente Python e Tetra3 installati."
+
+# ------------------------------------------------------------------------------
+# 4. Generazione Idempotente & Anti-OOM del Database Stellare FOV 60°
+# ------------------------------------------------------------------------------
+info "4/6 — Verifica database stellare FOV 60° (${DB_FILE})..."
+if [[ -f "${DB_FILE}" ]]; then
+  ok "Database stellare già presente (${DB_FILE}): salto rigenerazione."
+else
+  TOTAL_RAM_MB="$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 2048)"
+  info "RAM di sistema rilevata: ${TOTAL_RAM_MB} MB."
+
+  if [[ "${TOTAL_RAM_MB}" -lt 1536 ]]; then
+    warn "RAM < 1.5 GB (es. Raspberry Pi 2): attivo temporaneamente 1 GB di swap (${SWAP_FILE}) per evitare OOM..."
+    if ! sudo fallocate -l 1G "${SWAP_FILE}" 2>/dev/null; then
+      sudo dd if=/dev/zero of="${SWAP_FILE}" bs=1M count=1024 status=progress
+    fi
+    sudo chmod 600 "${SWAP_FILE}"
+    sudo mkswap "${SWAP_FILE}" >/dev/null
+    sudo swapon "${SWAP_FILE}"
+    SWAP_CREATED=1
+    ok "Swap temporaneo da 1 GB attivo."
+  fi
+
+  info "Generazione database stellare tarato su OV5647 (min_fov=50, max_fov=65, mag<=6.0)..."
+  "${VENV_DIR}/bin/python" "${PI_SERVER_DIR}/build_db.py" --output "${DB_FILE}"
+
+  # Rimuove immediatamente lo swap temporaneo subito dopo la build
+  cleanup_temp_swap
+  ok "Database stellare generato: ${DB_FILE}"
 fi
 
-ok "Ambiente Python e database stellare pronti."
-
 # ------------------------------------------------------------------------------
-# 4. Configurazione e attivazione servizio systemd
+# 5. Configurazione e attivazione servizio systemd
 # ------------------------------------------------------------------------------
-info "4/5 — Configurazione servizio systemd (${SERVICE_PATH})..."
+info "5/6 — Configurazione servizio systemd (${SERVICE_PATH})..."
 sudo tee "${SERVICE_PATH}" >/dev/null <<EOF
 [Unit]
 Description=StarFinder Push-To Plate-Solving Server (HTTP + WebSocket)
@@ -127,7 +168,7 @@ Wants=network-online.target
 Type=simple
 User=${CURRENT_USER}
 WorkingDirectory=${PI_SERVER_DIR}
-ExecStart=${VENV_DIR}/bin/python ${PI_SERVER_DIR}/ws_server.py --host 0.0.0.0 --port 8080
+ExecStart=${VENV_DIR}/bin/python ${PI_SERVER_DIR}/ws_server.py --host 0.0.0.0 --port 8080 --db ${DB_FILE}
 Restart=always
 RestartSec=3
 MemoryMax=450M
@@ -144,9 +185,9 @@ sudo systemctl restart "${SERVICE_NAME}"
 ok "Servizio ${SERVICE_NAME} abilitato e avviato."
 
 # ------------------------------------------------------------------------------
-# 5. Riepilogo finale e indirizzo PWA
+# 6. Riepilogo finale e indirizzo PWA
 # ------------------------------------------------------------------------------
-info "5/5 — Verifica stato servizio..."
+info "6/6 — Verifica stato servizio..."
 sleep 2
 if sudo systemctl is-active --quiet "${SERVICE_NAME}"; then
   ok "StarFinder è ATTIVO e in esecuzione!"
@@ -161,8 +202,9 @@ fi
 
 echo ""
 echo -e "${GREEN}${BOLD}==============================================================${NC}"
-echo -e "${GREEN}${BOLD}  Installazione StarFinder completata con successo!${NC}"
+echo -e "${GREEN}${BOLD}  Installazione StarFinder v0.1.2 completata con successo!${NC}"
 echo -e "${GREEN}${BOLD}==============================================================${NC}"
+echo -e "  Database   : ${DB_FILE}"
 echo -e "  PWA Web UI : ${BOLD}http://${LOCAL_IP}:8080${NC}"
 echo -e "  Stato      : sudo systemctl status ${SERVICE_NAME}"
 echo -e "  Log live   : journalctl -u ${SERVICE_NAME} -f"

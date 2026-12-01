@@ -1,4 +1,4 @@
-# StarFinder (`v0.1.1`)
+# StarFinder (`v0.1.2`)
 
 Sistema open-source di puntamento astronomico **Push-To** basato su **plate solving offline**, progettato per funzionare su hardware compatto a basso costo (**Raspberry Pi 2 Model B** + camera **OV5647 NoIR 60° FOV**) e controllabile da qualsiasi smartphone o tablet tramite una **Progressive Web App (PWA)** ottimizzata per la visione notturna.
 
@@ -125,7 +125,7 @@ Apri il terminale SSH sul tuo Raspberry Pi (es. **Raspberry Pi 2 Model B**) ed e
 curl -sSL https://raw.githubusercontent.com/debartoloa/StarFinder/main/install.sh | bash
 ```
 
-Lo script [`install.sh`](install.sh) installa automaticamente le dipendenze di sistema (`python3-opencv`, `python3-numpy`, `python3-scipy`, `python3-smbus`, `i2c-tools`, `libopenblas-dev`), abilita I2C, clona/aggiorna il repository in `~/StarFinder`, crea l'ambiente virtuale Python con `--system-site-packages`, genera il database stellare FOV 60° e configura + avvia il servizio `systemd` (`starfinder.service`). Al termine stampa l'URL `http://<IP>:8080` su cui aprire la PWA.
+Lo script [`install.sh`](install.sh) installa automaticamente le dipendenze di sistema (`python3-opencv`, `python3-numpy`, `python3-scipy`, `python3-smbus`, `i2c-tools`, `libopenblas-dev`), abilita I2C, clona/aggiorna il repository in `~/StarFinder`, crea l'ambiente virtuale Python con `--system-site-packages`, installa **ESA Tetra3** (`Pillow`, `tqdm`, `aiohttp`, `websockets`), scarica automaticamente il catalogo **Hipparcos** (`hip_main.dat`) e genera in modo idempotente il database `pi-server/data/starfinder_fov60.npz` (`min_fov=50`, `max_fov=65`, `mag ≤ 6.0`, attivando temporaneamente 1 GB di swap anti-OOM se la RAM è < 1.5 GB), configurando e avviando infine il servizio `systemd` (`starfinder.service`). Al termine stampa l'URL `http://<IP>:8080` su cui aprire la PWA.
 
 ### Configurazione Avanzata Hotspot (`StarFinder-AP`)
 
