@@ -87,6 +87,17 @@ La cartella [hardware/enclosure/](hardware/enclosure/) raccoglie le quote meccan
 
 ---
 
+## Demo Online della PWA (GitHub Pages)
+
+Il repository include il workflow automatico [`.github/workflows/pages.yml`](.github/workflows/pages.yml) che pubblica la cartella `pwa-client/` su GitHub Pages ad ogni push su `main` (senza modificare la struttura del progetto né il funzionamento locale sul Raspberry Pi).
+
+Per attivare la demo online su GitHub:
+1. Vai in **Settings → Pages** nel repository `debartoloa/StarFinder`.
+2. Imposta **Source: GitHub Actions**.
+3. Al termine del workflow la PWA sarà raggiungibile su **`https://debartoloa.github.io/StarFinder/`** (utilizzabile subito attivando il **Simulatore Interno** nella scheda *Camera & Setup*).
+
+---
+
 ## Avvio Rapido in Modalità Simulazione (PC Windows / Linux / macOS)
 
 Puoi provare l'intero sistema senza Raspberry Pi né camera fisica:

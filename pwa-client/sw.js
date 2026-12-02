@@ -47,7 +47,7 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
-  if (url.pathname.startsWith('/ws') || url.protocol === 'ws:' || url.protocol === 'wss:') {
+  if (url.pathname.endsWith('/ws') || url.protocol === 'ws:' || url.protocol === 'wss:') {
     return;
   }
 

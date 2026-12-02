@@ -5,6 +5,7 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
 ## [v0.1.4] - 2026-12-01
 
 ### Added
+- **Deploy automatico PWA su GitHub Pages (`.github/workflows/pages.yml`):** pubblica `pwa-client/` su `https://debartoloa.github.io/StarFinder/` tramite `actions/configure-pages@v5`, `actions/upload-pages-artifact@v3` e `actions/deploy-pages@v4` (trigger su `push` in `pwa-client/**` o `workflow_dispatch`).
 - **Script di aggiornamento rapido `update.sh`:**
   - Rilevamento automatico della directory del repository Git e sincronizzazione pulita (`git fetch origin` + `git reset --hard origin/main`) che preserva i file non tracciati (`pi-server/data/*.npz`, `pi-server/venv/`).
   - Aggiornamento condizionale delle dipendenze Python solo quando `pi-server/requirements.txt` cambia tra `OLD_REV` e `NEW_REV`, più verifica/rigenerazione anti-OOM del database `starfinder_fov60.npz` se mancante.
