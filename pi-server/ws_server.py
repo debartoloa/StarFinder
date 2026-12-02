@@ -28,6 +28,8 @@ from aiohttp import WSMsgType, web
 
 from build_db import APP_VERSION, DEFAULT_OUTPUT as DEFAULT_DB_PATH, build_database
 from camera_capture import CameraCapture
+from config import GuiderConfig, UARTConfig
+from guider import Autoguider
 from plate_solver import PlateSolver
 
 logging.basicConfig(
@@ -80,6 +82,8 @@ class StarFinderServer:
         pwa_dir: Path,
         simulate: bool = False,
         solve_interval: float = 0.5,
+        uart_port: Optional[str] = None,
+        uart_baud: Optional[int] = None,
     ) -> None:
         self.db_path = Path(db_path)
         self.pwa_dir = Path(pwa_dir).resolve()
@@ -94,6 +98,19 @@ class StarFinderServer:
         self.solver: Optional[PlateSolver] = None
         self._solve_task: Optional[asyncio.Task] = None
         self._stop_event = asyncio.Event()
+
+        uart_cfg = UARTConfig.from_env()
+        if uart_port:
+            uart_cfg.port = uart_port
+        if uart_baud:
+            uart_cfg.baudrate = int(uart_baud)
+
+        self.guider = Autoguider(
+            guider_config=GuiderConfig.from_env(),
+            uart_config=uart_cfg,
+            force_mock_uart=self.requested_simulate,
+            on_status_change=self.broadcast,
+        )
 
         # Observer location state (updated by client via SET_LOCATION)
         self.observer_location: Dict[str, Any] = {
@@ -182,6 +199,7 @@ class StarFinderServer:
 
     async def start_background_loop(self, _app: web.Application) -> None:
         await self.initialize()
+        self.guider.start(asyncio.get_running_loop())
         self._stop_event.clear()
         self._solve_task = asyncio.create_task(self._solve_loop(), name="starfinder-solve-loop")
 
@@ -194,6 +212,8 @@ class StarFinderServer:
             except asyncio.CancelledError:
                 pass
             self._solve_task = None
+
+        await self.guider.shutdown()
 
         for ws in list(self.clients):
             try:
@@ -256,6 +276,7 @@ class StarFinderServer:
                 consecutive_errors = 0
                 self.last_telemetry = telemetry
                 await self.broadcast(telemetry)
+                await self.guider.on_telemetry(telemetry)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -281,6 +302,7 @@ class StarFinderServer:
                 }
                 self.last_telemetry = err_payload
                 await self.broadcast(err_payload)
+                await self.guider.on_telemetry(err_payload)
                 if consecutive_errors >= 3:
                     self.transition_to(ServerState.ERROR, self.last_error)
 
@@ -311,9 +333,10 @@ class StarFinderServer:
         peer = request.remote
         logger.info("WebSocket client connected (%s) | total=%d", peer, len(self.clients))
 
-        # Send latest telemetry snapshot immediately so UI never starts blank
+        # Send latest telemetry & guider snapshot immediately so UI never starts blank
         try:
             await ws.send_str(json.dumps(self.last_telemetry, separators=(",", ":")))
+            await ws.send_str(json.dumps(self.guider.get_status(), separators=(",", ":")))
         except Exception:
             pass
 
@@ -401,7 +424,65 @@ class StarFinderServer:
             await ws.send_json({"type": "ACK", "for": "SIM_DRIFT", "enabled": enabled})
             return
 
+        if msg_type in (
+            "GUIDE_START",
+            "GUIDE_STOP",
+            "GUIDE_PAUSE",
+            "GUIDE_RESUME",
+            "GUIDE_CALIBRATE",
+            "GUIDE_CONFIG",
+            "GUIDE_PULSE",
+            "GUIDE_STATUS",
+        ):
+            try:
+                status = await self._dispatch_guide_command(msg_type, data)
+                await ws.send_json({"type": "ACK", "for": msg_type, "guide": status})
+            except Exception as exc:
+                await ws.send_json({"type": "ERROR", "for": msg_type, "error": str(exc)})
+            return
+
         await ws.send_json({"type": "ERROR", "error": f"Unknown message type: {msg_type}"})
+
+    async def _dispatch_guide_command(self, msg_type: str, data: Dict[str, Any]) -> Dict[str, Any]:
+        if msg_type == "GUIDE_STATUS":
+            return self.guider.get_status()
+        if msg_type == "GUIDE_START":
+            ra = float(data["ra"]) if data.get("ra") is not None else None
+            dec = float(data["dec"]) if data.get("dec") is not None else None
+            return await self.guider.start_guiding(target_ra=ra, target_dec=dec)
+        if msg_type == "GUIDE_STOP":
+            return await self.guider.stop_guiding(str(data.get("reason") or "Stopped via API"))
+        if msg_type == "GUIDE_PAUSE":
+            return await self.guider.pause_guiding(str(data.get("reason") or "Paused via API"))
+        if msg_type == "GUIDE_RESUME":
+            return await self.guider.resume_guiding()
+        if msg_type == "GUIDE_CALIBRATE":
+            pulse_ms = int(data.get("pulse_ms", 300))
+            return await self.guider.start_calibration(test_pulse_ms=pulse_ms)
+        if msg_type == "GUIDE_CONFIG":
+            allowed = {
+                k: data[k]
+                for k in (
+                    "deadband",
+                    "deadband_arcsec",
+                    "gain_ra",
+                    "gain_dec",
+                    "min_pulse_ms",
+                    "max_pulse_ms",
+                    "min_correction_interval_ms",
+                    "max_missed_frames",
+                    "invert_ra",
+                    "invert_dec",
+                )
+                if k in data
+            }
+            return self.guider.update_config(**allowed)
+        if msg_type == "GUIDE_PULSE":
+            direction = str(data.get("direction", ""))
+            duration_ms = int(data.get("duration_ms", 200))
+            await self.guider.execute_pulse(direction=direction, duration_ms=duration_ms)
+            return self.guider.get_status()
+        raise ValueError(f"Unsupported guide command: {msg_type}")
 
     async def handle_api_status(self, _request: web.Request) -> web.Response:
         return web.json_response(
@@ -413,9 +494,26 @@ class StarFinderServer:
                 "clients": len(self.clients),
                 "observer": self.observer_location,
                 "telemetry": self.last_telemetry,
+                "guide": self.guider.get_status(),
                 "error": self.last_error,
             }
         )
+
+    async def handle_guide_status(self, _request: web.Request) -> web.Response:
+        return web.json_response(self.guider.get_status())
+
+    async def handle_guide_command(self, request: web.Request) -> web.Response:
+        try:
+            data = await request.json()
+            if not isinstance(data, dict):
+                raise ValueError("Request body must be a JSON object")
+            cmd = str(data.get("type") or data.get("command") or "").upper()
+            if not cmd.startswith("GUIDE_"):
+                cmd = f"GUIDE_{cmd}" if cmd else ""
+            status = await self._dispatch_guide_command(cmd, data)
+            return web.json_response({"ok": True, "guide": status})
+        except Exception as exc:
+            return web.json_response({"ok": False, "error": str(exc)}, status=400)
 
     async def handle_static(self, request: web.Request) -> web.StreamResponse:
         """
@@ -466,6 +564,8 @@ class StarFinderServer:
 
         app.router.add_get("/ws", self.handle_ws)
         app.router.add_get("/api/status", self.handle_api_status)
+        app.router.add_get("/api/guide/status", self.handle_guide_status)
+        app.router.add_post("/api/guide/command", self.handle_guide_command)
         # Captive-portal probe endpoints (Android / iOS / macOS / Windows)
         for probe in (
             "/generate_204",
@@ -512,6 +612,17 @@ def parse_args() -> argparse.Namespace:
         default=0.5,
         help="Target solve cycle interval in seconds (default: 0.5)",
     )
+    parser.add_argument(
+        "--uart-port",
+        default=None,
+        help="LX200 UART port override (e.g. /dev/serial0, /dev/ttyUSB0, mock)",
+    )
+    parser.add_argument(
+        "--uart-baud",
+        type=int,
+        default=None,
+        help="LX200 UART baud rate override (e.g. 9600, 115200)",
+    )
     return parser.parse_args()
 
 
@@ -522,6 +633,8 @@ def main() -> int:
         pwa_dir=args.pwa_dir,
         simulate=args.simulate,
         solve_interval=args.interval,
+        uart_port=args.uart_port,
+        uart_baud=args.uart_baud,
     )
     app = server.create_app()
     logger.info(

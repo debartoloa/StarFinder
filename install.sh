@@ -84,6 +84,7 @@ sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
   python3-numpy \
   python3-scipy \
   python3-smbus \
+  python3-serial \
   i2c-tools \
   libopenblas-dev \
   network-manager \
@@ -98,14 +99,20 @@ else
   warn "python3-picamera2 non trovato nei repository APT; il server userà il fallback OpenCV/simulazione."
 fi
 
-# Abilitazione interfaccia I2C (per IMU MPU6050)
+# Abilitazione interfaccia I2C (per IMU MPU6050) e UART hardware /dev/serial0 (per LX200)
 if command -v raspi-config >/dev/null 2>&1; then
   info "Abilitazione interfaccia I2C tramite raspi-config..."
   sudo raspi-config nonint do_i2c 0
   ok "Interfaccia I2C abilitata."
+
+  info "Disabilitazione console seriale (serial-getty) e abilitazione UART hardware (/dev/serial0) per LX200..."
+  sudo raspi-config nonint do_serial_cons 1 2>/dev/null || true
+  sudo raspi-config nonint do_serial_hw 0 2>/dev/null || true
+  ok "UART hardware (/dev/serial0) configurato senza console di boot."
 else
-  warn "raspi-config non trovato: salto abilitazione automatica I2C."
+  warn "raspi-config non trovato: salto abilitazione automatica I2C/UART."
 fi
+sudo systemctl disable --now serial-getty@ttyAMA0.service serial-getty@serial0.service 2>/dev/null || true
 
 ok "Dipendenze di sistema installate."
 

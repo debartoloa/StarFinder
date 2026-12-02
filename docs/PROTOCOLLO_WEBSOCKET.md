@@ -87,6 +87,43 @@ Quando il plate solving non trova abbastanza corrispondenze (es. cielo coperto, 
 
 ---
 
-## 3. Endpoint HTTP Diagnostico
+## 3. Endpoint HTTP Diagnostici & Controllo Guida
 
-- **`GET /api/status`**: restituisce in JSON lo stato della Macchina a Stati Finiti (`ServerState`), modalità (`live` / `simulate`), versione (`v0.1.0`) e parametri correnti della camera.
+- **`GET /api/status`**: restituisce in JSON lo stato della Macchina a Stati Finiti (`ServerState`), modalità (`live` / `simulate`), versione, telemetria e stato completo dell'autoguida (`guide`).
+- **`GET /api/guide/status`**: restituisce lo stato corrente del modulo `Autoguider` (`GUIDE_STATUS`).
+- **`POST /api/guide/command`**: esegue un comando guida via HTTP JSON (es. `{"type":"GUIDE_START"}`, `{"type":"GUIDE_STOP"}`, `{"type":"GUIDE_CONFIG","deadband":5.0,"max_pulse_ms":1500}`).
+
+---
+
+## 4. Comandi Autoguida & Protocollo Meade LX200 (`v0.2.0`)
+
+### Comandi WebSocket Client → Server
+- `{"type":"GUIDE_START","ra":83.822,"dec":-5.391}` — avvia la guida bloccando le coordinate (opzionali: usa l'ultimo solve valido) ed emette `:RG#` su UART.
+- `{"type":"GUIDE_PAUSE","reason":"..."}` / `{"type":"GUIDE_RESUME"}` / `{"type":"GUIDE_STOP"}` — pausa, ripresa o arresto con invio immediato di `:Q#`.
+- `{"type":"GUIDE_CALIBRATE","pulse_ms":300}` — esegue una sequenza di impulsi di calibrazione sui 4 punti cardinali.
+- `{"type":"GUIDE_CONFIG","deadband":5.0,"gain_ra":15.0,"gain_dec":15.0,"max_pulse_ms":1500,"min_correction_interval_ms":500,"max_missed_frames":5}` — aggiorna i parametri di guida a caldo.
+- `{"type":"GUIDE_PULSE","direction":"e","duration_ms":250}` — impulso manuale protetto dal watchdog (`max_pulse_ms`).
+
+### Messaggio `GUIDE_STATUS` (Server → Client)
+```json
+{
+  "type": "GUIDE_STATUS",
+  "state": "GUIDING",
+  "lock_ra": 83.822,
+  "lock_dec": -5.391,
+  "error_ra_arcsec": 2.4,
+  "error_dec_arcsec": -1.1,
+  "total_error_arcsec": 2.64,
+  "last_pulse": {"direction": "e", "axis": "ra", "duration_ms": 180, "aborted": false},
+  "missed_frames": 0,
+  "max_missed_frames": 5,
+  "stop_reason": null,
+  "last_error": null,
+  "uart": {"connected": true, "mock": false, "port": "/dev/serial0", "baudrate": 9600, "tx_count": 12, "rx_count": 1, "error_count": 0},
+  "config": {"deadband_arcsec": 5.0, "gain_ra": 15.0, "gain_dec": 15.0, "max_pulse_ms": 1500, "min_correction_interval_ms": 500}
+}
+```
+
+### Comandi Seriali Meade LX200 (UART `/dev/serial0`, 8N1)
+- **Uscita verso DobsonPilot:** `:RG#` (avvio guida), `:Mn#`/`:Ms#`/`:Me#`/`:Mw#` seguiti da `:Qn#`/`:Qs#`/`:Qe#`/`:Qw#`, `:Q#` (arresto immediato / watchdog / safety stop).
+- **Ingresso da controller esterno:** `:GVP#` → `StarFinder#`, `:Q#` → arresto immediato guida, `:DPGSTAT#` → stato sintetico `STATE,RA=...,DEC=...,MISS=...,UERR=...#`.

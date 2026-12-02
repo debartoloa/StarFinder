@@ -2,6 +2,17 @@
 
 Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file secondo il formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il [Semantic Versioning](https://semver.org/lang/it/).
 
+## [v0.2.0] - 2026-12-02
+
+### Added
+- **Modulo Guida / Autoguida Asincrono & Protocollo Meade LX200 (`pi-server/guider.py`, `pi-server/config.py`):**
+  - **I/O Seriale Non-Bloccante per Raspberry Pi 2 Model B:** worker UART dedicato (`LX200SerialWorker`) con coda thread-safe, polling leggero (`150 ms` configurabile `100–250 ms`), supporto `/dev/serial0` (`8N1`, `9600`/`115200` baud) o adattatori USB-Seriali tramite `config.py` / variabili d'ambiente `STARFINDER_UART_*`, con fallback mock automatico in simulazione.
+  - **FSM Esplicita (`GuideState`):** `IDLE`, `CALIBRATING`, `GUIDING`, `PAUSED`, `ERROR` con transizioni validate, deadband (`deadband_arcsec`), guadagni proporzionali (`gain_ra`, `gain_dec`) e finestra minima tra correzioni (`min_correction_interval_ms`).
+  - **Protocollo Meade LX200:** invio `:RG#` all'avvio guida, impulsi `:Mn#`/`:Ms#`/`:Me#`/`:Mw#` abbinati a `:Qn#`/`:Qs#`/`:Qe#`/`:Qw#` e `:Q#`; gestione query/comandi in ingresso (`:GVP#` → `StarFinder#`, `:Q#` → arresto immediato, `:DPGSTAT#` → stato guida).
+  - **Watchdog di Sicurezza & Diagnostica:** timer rigido `max_pulse_ms` con blocco `finally` + watchdog indipendente su thread seriale che emette sempre `:Q#` su errore/timeout/cancellazione, *Safety Stop* automatico dopo `max_missed_frames` frame non risolti, stato `GUIDE_STATUS` via WebSocket e endpoint HTTP `GET /api/guide/status` + `POST /api/guide/command`.
+  - **Suite di test `pi-server/test_guider.py`:** verifica FSM, deadband/cooldown, comandi LX200 TX/RX, watchdog impulso, safety stop ed end-to-end su `ws_server.py --simulate`.
+- **Disabilitazione Console Seriale in `install.sh`:** installa `python3-serial` e disabilita automaticamente `serial-getty` su `/dev/serial0` abilitando l'UART hardware per LX200.
+
 ## [v0.1.4] - 2026-12-01
 
 ### Added

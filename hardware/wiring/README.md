@@ -57,3 +57,29 @@ i2cdetect -y 1
 # Verifica rilevamento camera OV5647
 rpicam-hello --list-cameras
 ```
+
+---
+
+## 5. Collegamento UART Meade LX200 (Raspberry Pi 2 ↔ DobsonPilot)
+
+Per l'autoguida asincrona tramite protocollo **Meade LX200** (`9600` o `115200` baud, `8N1`, livelli logici **3.3V**):
+
+```text
+  Raspberry Pi 2 (Header 40-pin)               DobsonPilot / Controller LX200
+  ──────────────────────────────               ──────────────────────────────
+  Pin 08  [GPIO 14 / UART0 TXD] ─────────────► RX (3.3V)
+  Pin 10  [GPIO 15 / UART0 RXD] ◄───────────── TX (3.3V)
+  Pin 06  [GND]                 ────────────── GND
+```
+
+> [!WARNING]
+> I pin UART del Raspberry Pi 2 lavorano esclusivamente a **3.3V**. Se il dispositivo esterno usa livelli RS-232 o TTL 5V, interponi un traslatore di livello (es. MAX3232 o level shifter 3.3V↔5V) oppure usa un adattatore USB-Seriale (`/dev/ttyUSB0`) configurabile via `STARFINDER_UART_PORT`.
+
+### Disabilitazione Console Seriale (`serial-getty`)
+
+Lo script `install.sh` disabilita automaticamente la console di login Linux su `/dev/serial0` (`serial-getty@ttyAMA0.service` e `serial-getty@serial0.service`) in modo che nessun log di boot venga inviato al controller del telescopio. Verifica manuale:
+
+```bash
+ls -l /dev/serial0
+systemctl status serial-getty@ttyAMA0.service
+```
