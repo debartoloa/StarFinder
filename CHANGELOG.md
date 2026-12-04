@@ -2,6 +2,16 @@
 
 Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file secondo il formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/) e il [Semantic Versioning](https://semver.org/lang/it/).
 
+## [Unreleased]
+
+### Changed
+- **`install.sh` & `pi-server/setup_pi.sh` (Stabilità Wi-Fi `rtl8xxxu`, USB Power & Diagnostica):**
+  - Configurazione idempotente `/etc/NetworkManager/conf.d/10-wifi-rtl8xxxu.conf` (`wifi.powersave = 2`, `wifi.scan-rand-mac-address = no`) e applicazione automatica di `powersave 2`, `autoconnect yes`, `autoconnect-retries 0` e `mac-address-randomization 1` sui profili Wi-Fi gestiti da NetworkManager.
+  - Disattivazione dell'autosuspend USB (`power/control = on`) sul dispositivo associato a `wlan0` quando presente e scrivibile.
+  - Verifica sicura di `systemd` attivo prima di `daemon-reload` / `enable` / `restart` di `starfinder.service`.
+  - Controllo automatico `vcgencmd get_throttled` con avviso esplicito in caso di undervoltage (`0x50000` o bit di undervoltage attivi).
+- Aggiornati `README.md` e `docs/INSTALL_RASPBERRY_PI.md` con diagnostica alimentazione e URL coerenti (`http://<ip>/`, `http://192.168.4.1/`, `http://starfinder.local/`).
+
 ## [v0.2.0] - 2026-12-02
 
 ### Added

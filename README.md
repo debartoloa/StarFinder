@@ -140,9 +140,9 @@ Tutto il sistema (dipendenze OS, ESA Tetra3, database stellare FOV 60°, servizi
    ```
 2. **Collegati dal telefono al Wi-Fi `StarFinder-AP`** (password: **`starfinder123`**).
    *(Se hai installato il Pi tramite Wi-Fi domestico, riavvia il Pi o portalo sul campo affinché l'Hotspot si attivi senza interrompere la tua sessione SSH).*
-3. **Apri [`http://192.168.4.1`](http://192.168.4.1)** (oppure **`http://starfinder.local`**) sul browser dello smartphone e aggiungilo alla schermata Home come PWA offline.
+3. **Apri [`http://192.168.4.1/`](http://192.168.4.1/)** (oppure **`http://starfinder.local/`** / `http://<ip>/`) sul browser dello smartphone e aggiungilo alla schermata Home come PWA offline.
 
-> Consulta [docs/INSTALL_RASPBERRY_PI.md](docs/INSTALL_RASPBERRY_PI.md) per i dettagli su `systemd`, Captive Portal e diagnostica.
+> Consulta [docs/INSTALL_RASPBERRY_PI.md](docs/INSTALL_RASPBERRY_PI.md) per i dettagli su `systemd`, driver Wi-Fi `rtl8xxxu`, diagnostica alimentazione (`vcgencmd get_throttled`) e Captive Portal.
 
 ---
 

@@ -206,20 +206,25 @@ Environment=PYTHONUNBUFFERED=1
 WantedBy=multi-user.target
 EOF
 
-sudo systemctl daemon-reload
-sudo systemctl enable "${SERVICE_NAME}"
-sudo systemctl restart "${SERVICE_NAME}"
-
-ok "Servizio ${SERVICE_NAME} abilitato e avviato su porta 80."
+if command -v systemctl >/dev/null 2>&1 && [[ -d /run/systemd/system ]]; then
+  sudo systemctl daemon-reload
+  sudo systemctl enable "${SERVICE_NAME}"
+  sudo systemctl restart "${SERVICE_NAME}"
+  ok "Servizio ${SERVICE_NAME} abilitato e avviato su porta 80."
+else
+  warn "systemd non attivo in questo ambiente: file ${SERVICE_PATH} generato ma non avviato."
+fi
 
 # ------------------------------------------------------------------------------
-# 6. Configurazione mDNS (starfinder.local), Captive Portal & Hotspot StarFinder-AP
+# 6. Configurazione mDNS (starfinder.local), Wi-Fi rtl8xxxu & Hotspot StarFinder-AP
 #    (Eseguito SOLO dopo il completamento di tutti i download da internet)
 # ------------------------------------------------------------------------------
-info "6/7 — Configurazione mDNS (starfinder.local) e Hotspot Wi-Fi (${AP_SSID})..."
+info "6/7 — Configurazione mDNS (starfinder.local), driver rtl8xxxu e Hotspot Wi-Fi (${AP_SSID})..."
 
 # Abilita Avahi/mDNS e imposta hostname starfinder se ancora default
-sudo systemctl enable --now avahi-daemon >/dev/null 2>&1 || true
+if command -v systemctl >/dev/null 2>&1 && [[ -d /run/systemd/system ]]; then
+  sudo systemctl enable --now avahi-daemon >/dev/null 2>&1 || true
+fi
 CURRENT_HOST="$(hostname 2>/dev/null || echo raspberrypi)"
 if [[ "${CURRENT_HOST}" == "raspberrypi" ]] && command -v hostnamectl >/dev/null 2>&1; then
   sudo hostnamectl set-hostname starfinder || true
@@ -229,18 +234,35 @@ if [[ "${CURRENT_HOST}" == "raspberrypi" ]] && command -v hostnamectl >/dev/null
   ok "Hostname impostato su 'starfinder' (starfinder.local)."
 fi
 
-# Configura dnsmasq integrato di NetworkManager (solo per l'Hotspot shared)
-# per risolvere starfinder.local e abilitare il Captive Portal su smartphone
-sudo mkdir -p /etc/NetworkManager/dnsmasq-shared.d
-sudo tee /etc/NetworkManager/dnsmasq-shared.d/starfinder.conf >/dev/null <<EOF
+HOTSPOT_STATUS="configurato"
+if command -v nmcli >/dev/null 2>&1 || [[ -d /etc/NetworkManager ]]; then
+  # Configurazione NetworkManager dedicata per dongle USB rtl8xxxu (es. TP-Link TL-WN725N):
+  # disattiva power-saving Wi-Fi e randomizzazione MAC in scansione
+  sudo mkdir -p /etc/NetworkManager/conf.d
+  sudo tee /etc/NetworkManager/conf.d/10-wifi-rtl8xxxu.conf >/dev/null <<EOF
+[connection]
+wifi.powersave = 2
+
+[device]
+wifi.scan-rand-mac-address = no
+EOF
+  ok "Configurazione NetworkManager /etc/NetworkManager/conf.d/10-wifi-rtl8xxxu.conf applicata."
+
+  # Configura dnsmasq integrato di NetworkManager (solo per l'Hotspot shared)
+  # per risolvere starfinder.local e abilitare il Captive Portal su smartphone
+  sudo mkdir -p /etc/NetworkManager/dnsmasq-shared.d
+  sudo tee /etc/NetworkManager/dnsmasq-shared.d/starfinder.conf >/dev/null <<EOF
 # Risoluzione locale starfinder.local e Captive Portal su StarFinder-AP
 address=/starfinder.local/${AP_IP}
 address=/#/${AP_IP}
 EOF
+fi
 
-HOTSPOT_STATUS="configurato"
 if command -v nmcli >/dev/null 2>&1; then
-  sudo systemctl enable --now NetworkManager >/dev/null 2>&1 || true
+  if [[ -d /run/systemd/system ]]; then
+    sudo systemctl enable --now NetworkManager >/dev/null 2>&1 || true
+    sudo systemctl reload NetworkManager >/dev/null 2>&1 || true
+  fi
 
   # Rimuove eventuale profilo precedente per configurazione pulita e idempotente
   sudo nmcli con delete "${AP_SSID}" >/dev/null 2>&1 || true
@@ -263,6 +285,17 @@ if command -v nmcli >/dev/null 2>&1; then
     wifi-sec.psk "${AP_PSK}" \
     connection.autoconnect yes \
     connection.autoconnect-priority 10
+
+  # Applica impostazioni anti-power-saving e autoconnect a tutti i profili Wi-Fi gestiti
+  while IFS=: read -r CON_UUID CON_TYPE; do
+    if [[ "${CON_TYPE}" == "802-11-wireless" && -n "${CON_UUID}" ]]; then
+      sudo nmcli connection modify "${CON_UUID}" \
+        802-11-wireless.powersave 2 \
+        connection.autoconnect yes \
+        connection.autoconnect-retries 0 \
+        802-11-wireless.mac-address-randomization 1 >/dev/null 2>&1 || true
+    fi
+  done < <(nmcli -t -f UUID,TYPE connection show 2>/dev/null || true)
 
   # Rileva se esiste già una connessione Wi-Fi domestica attiva (per non tagliare SSH)
   ACTIVE_WIFI="$(nmcli -t -f TYPE,STATE,CONNECTION dev status 2>/dev/null | grep '^wifi:connected:' || true)"
@@ -290,15 +323,50 @@ else
   HOTSPOT_STATUS="non configurato (nmcli assente)"
 fi
 
+# Disattiva USB autosuspend sul dispositivo USB associato a wlan0 (se presente e scrivibile)
+if [[ -e /sys/class/net/wlan0/device ]]; then
+  WLAN_DEV_PATH="$(readlink -f /sys/class/net/wlan0/device 2>/dev/null || true)"
+  for candidate in "${WLAN_DEV_PATH}/power/control" "${WLAN_DEV_PATH}/../power/control"; do
+    if [[ -w "${candidate}" ]]; then
+      echo "on" | sudo tee "${candidate}" >/dev/null 2>&1 || true
+      ok "USB power/control impostato su 'on' (${candidate})."
+      break
+    elif [[ -f "${candidate}" ]]; then
+      echo "on" | sudo tee "${candidate}" >/dev/null 2>&1 && \
+        ok "USB power/control impostato su 'on' (${candidate})." || true
+      break
+    fi
+  done
+fi
+
 # ------------------------------------------------------------------------------
-# 7. Riepilogo finale e istruzioni d'uso
+# 7. Verifica stato servizio, diagnostica alimentazione & riepilogo
 # ------------------------------------------------------------------------------
-info "7/7 — Verifica stato servizio..."
-sleep 2
-if sudo systemctl is-active --quiet "${SERVICE_NAME}"; then
-  ok "StarFinder è ATTIVO e in ascolto sulla porta 80!"
-else
-  warn "Il servizio ${SERVICE_NAME} non risulta attivo. Controlla i log con: journalctl -u ${SERVICE_NAME} -n 50 --no-pager"
+info "7/7 — Verifica stato servizio e diagnostica alimentazione..."
+if command -v systemctl >/dev/null 2>&1 && [[ -d /run/systemd/system ]]; then
+  sleep 2
+  if sudo systemctl is-active --quiet "${SERVICE_NAME}"; then
+    ok "StarFinder è ATTIVO e in ascolto sulla porta 80!"
+  else
+    warn "Il servizio ${SERVICE_NAME} non risulta attivo. Controlla i log con: journalctl -u ${SERVICE_NAME} -n 50 --no-pager"
+  fi
+fi
+
+# Controllo undervoltage Raspberry Pi tramite vcgencmd
+if command -v vcgencmd >/dev/null 2>&1; then
+  THROTTLED_RAW="$(vcgencmd get_throttled 2>/dev/null || true)"
+  THROTTLED_HEX="${THROTTLED_RAW#throttled=}"
+  if [[ -n "${THROTTLED_HEX}" ]]; then
+    THROTTLED_VAL=$((THROTTLED_HEX))
+    # Bit 0 (0x1): undervoltage attivo ora; Bit 16 (0x10000): undervoltage rilevato dal boot (es. 0x50000)
+    if (( (THROTTLED_VAL & 0x10001) != 0 )); then
+      warn "Rilevato undervoltage Raspberry Pi (get_throttled=${THROTTLED_HEX})!"
+      warn "Un calo di tensione può causare disconnessioni del dongle Wi-Fi USB o freeze della camera."
+      warn "Usa un alimentatore/power bank 5V stabile (>= 2.5A) e un cavo Micro-USB corto e di buona qualità."
+    else
+      ok "Alimentazione Raspberry Pi stabile (get_throttled=${THROTTLED_HEX})."
+    fi
+  fi
 fi
 
 LOCAL_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
