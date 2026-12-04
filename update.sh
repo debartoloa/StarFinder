@@ -120,8 +120,35 @@ else
 fi
 
 # ------------------------------------------------------------------------------
-# 4. Riavvio automatico del servizio systemd & riepilogo
+# 4. Certificato SSL idempotente, riavvio automatico systemd & riepilogo
 # ------------------------------------------------------------------------------
+SSL_DIR="/etc/starfinder/ssl"
+SSL_CERT="${SSL_DIR}/cert.pem"
+SSL_KEY="${SSL_DIR}/key.pem"
+CURRENT_USER="${USER:-$(id -un)}"
+if [[ ! -f "${SSL_CERT}" || ! -f "${SSL_KEY}" ]] && command -v openssl >/dev/null 2>&1; then
+  info "Generazione certificato SSL autofirmato mancante in ${SSL_DIR}..."
+  sudo mkdir -p "${SSL_DIR}"
+  LOCAL_IP_FOR_SAN="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  SAN_LIST="DNS:starfinder.local,DNS:localhost,IP:127.0.0.1,IP:${AP_IP}"
+  if [[ -n "${LOCAL_IP_FOR_SAN}" && "${LOCAL_IP_FOR_SAN}" != "127.0.0.1" && "${LOCAL_IP_FOR_SAN}" != "${AP_IP}" ]]; then
+    SAN_LIST="${SAN_LIST},IP:${LOCAL_IP_FOR_SAN}"
+  fi
+  sudo openssl req -x509 -newkey rsa:2048 -nodes \
+    -keyout "${SSL_KEY}" \
+    -out "${SSL_CERT}" \
+    -days 3650 \
+    -subj "/CN=starfinder.local/O=StarFinder" \
+    -addext "subjectAltName=${SAN_LIST}" >/dev/null 2>&1 || true
+  if [[ -f "${SSL_CERT}" && -f "${SSL_KEY}" ]]; then
+    sudo chown -R "${CURRENT_USER}:${CURRENT_USER}" "${SSL_DIR}"
+    sudo chmod 755 "${SSL_DIR}"
+    sudo chmod 644 "${SSL_CERT}"
+    sudo chmod 640 "${SSL_KEY}"
+    ok "Certificato SSL creato in ${SSL_DIR}."
+  fi
+fi
+
 info "4/4 — Verifica e riavvio servizio systemd (${SERVICE_NAME})..."
 SERVICE_STATUS="non installato"
 SERVICE_PATH="/etc/systemd/system/${SERVICE_NAME}"

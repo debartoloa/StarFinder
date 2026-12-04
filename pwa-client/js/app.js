@@ -949,11 +949,24 @@ function acquireGpsLocation() {
     },
     (err) => {
       let reason = 'Errore sconosciuto.';
-      if (err.code === 1) reason = 'Permesso GPS negato dall\'utente o contesto non HTTPS.';
+      if (err.code === 1) {
+        reason = window.isSecureContext === false
+          ? `Contesto HTTP non sicuro: apri la PWA in HTTPS (https://${window.location.host}/) per usare il GPS.`
+          : 'Permesso GPS negato dall\'utente o contesto non HTTPS.';
+      }
       else if (err.code === 2) reason = 'Segnale GPS/posizione non disponibile.';
       else if (err.code === 3) reason = 'Timeout acquisizione GPS (10s).';
-      dom['gps-status-badge'].textContent = 'ERRORE GPS';
-      fb.textContent = `Acquisizione GPS fallita: ${reason} Puoi inserire le coordinate manualmente qui sopra.`;
+
+      const cached = state.config.location;
+      const hasSaved = cached && (cached.source === 'gps' || cached.source === 'manual');
+      if (hasSaved) {
+        dom['gps-status-badge'].textContent = 'CACHE OK';
+        fb.textContent = `GPS non disponibile (${reason}) — uso ultime coordinate salvate (${cached.lat.toFixed(4)}°, ${cached.lon.toFixed(4)}°).`;
+        sendLocationPacket();
+      } else {
+        dom['gps-status-badge'].textContent = 'ERRORE GPS';
+        fb.textContent = `Acquisizione GPS fallita: ${reason} Puoi inserire le coordinate manualmente qui sopra.`;
+      }
       dom['btn-gps-acquire'].disabled = false;
     },
     { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }

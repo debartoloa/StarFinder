@@ -88,7 +88,8 @@ sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
   i2c-tools \
   libopenblas-dev \
   network-manager \
-  avahi-daemon
+  avahi-daemon \
+  openssl
 
 # Installa python3-picamera2 se disponibile nei repository di sistema
 if apt-cache show python3-picamera2 >/dev/null 2>&1; then
@@ -182,12 +183,43 @@ else
 fi
 
 # ------------------------------------------------------------------------------
-# 5. Configurazione e attivazione servizio systemd sulla porta 80 (senza :8080)
+# 5. Certificato SSL autofirmato (/etc/starfinder/ssl) & servizio systemd (:80 + :443)
 # ------------------------------------------------------------------------------
-info "5/7 — Configurazione servizio systemd (${SERVICE_PATH}) su porta 80..."
+SSL_DIR="/etc/starfinder/ssl"
+SSL_CERT="${SSL_DIR}/cert.pem"
+SSL_KEY="${SSL_DIR}/key.pem"
+
+info "5/7 — Verifica certificato SSL locale (${SSL_DIR}) e servizio systemd (:80 / :443)..."
+sudo mkdir -p "${SSL_DIR}"
+if [[ -f "${SSL_CERT}" && -f "${SSL_KEY}" ]]; then
+  ok "Certificato SSL già presente in ${SSL_DIR}: salto rigenerazione."
+elif command -v openssl >/dev/null 2>&1; then
+  LOCAL_IP_FOR_SAN="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  SAN_LIST="DNS:starfinder.local,DNS:localhost,IP:127.0.0.1,IP:${AP_IP}"
+  if [[ -n "${LOCAL_IP_FOR_SAN}" && "${LOCAL_IP_FOR_SAN}" != "127.0.0.1" && "${LOCAL_IP_FOR_SAN}" != "${AP_IP}" ]]; then
+    SAN_LIST="${SAN_LIST},IP:${LOCAL_IP_FOR_SAN}"
+  fi
+  info "Generazione certificato X.509 autofirmato valido 10 anni (SAN: ${SAN_LIST})..."
+  sudo openssl req -x509 -newkey rsa:2048 -nodes \
+    -keyout "${SSL_KEY}" \
+    -out "${SSL_CERT}" \
+    -days 3650 \
+    -subj "/CN=starfinder.local/O=StarFinder" \
+    -addext "subjectAltName=${SAN_LIST}" >/dev/null 2>&1
+  ok "Certificato SSL generato in ${SSL_DIR}."
+else
+  warn "openssl non trovato: salto generazione certificato SSL (HTTPS disabilitato)."
+fi
+if [[ -f "${SSL_CERT}" && -f "${SSL_KEY}" ]]; then
+  sudo chown -R "${CURRENT_USER}:${CURRENT_USER}" "${SSL_DIR}"
+  sudo chmod 755 "${SSL_DIR}"
+  sudo chmod 644 "${SSL_CERT}"
+  sudo chmod 640 "${SSL_KEY}"
+fi
+
 sudo tee "${SERVICE_PATH}" >/dev/null <<EOF
 [Unit]
-Description=StarFinder Push-To Plate-Solving Server (HTTP :80 + WebSocket)
+Description=StarFinder Push-To Plate-Solving Server (HTTP :80 + HTTPS :443 + WS/WSS)
 After=network-online.target
 Wants=network-online.target
 
@@ -196,7 +228,7 @@ Type=simple
 User=${CURRENT_USER}
 SupplementaryGroups=i2c video
 WorkingDirectory=${PI_SERVER_DIR}
-ExecStart=${VENV_DIR}/bin/python ${PI_SERVER_DIR}/ws_server.py --host 0.0.0.0 --port 80 --db ${DB_FILE}
+ExecStart=${VENV_DIR}/bin/python ${PI_SERVER_DIR}/ws_server.py --host 0.0.0.0 --port 80 --ssl-port 443 --db ${DB_FILE}
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 Restart=always

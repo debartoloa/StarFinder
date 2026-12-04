@@ -16,13 +16,15 @@ import asyncio
 import json
 import logging
 import mimetypes
+import os
 import signal
+import ssl
 import sys
 import time
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
-from typing import Any, Dict, Optional, Set
+from typing import Any, Dict, Optional, Set, Tuple
 
 from aiohttp import WSMsgType, web
 
@@ -85,11 +87,18 @@ class StarFinderServer:
         solve_interval: float = 0.5,
         uart_port: Optional[str] = None,
         uart_baud: Optional[int] = None,
+        ssl_cert: Optional[Path] = None,
+        ssl_key: Optional[Path] = None,
+        ssl_port: Optional[int] = None,
     ) -> None:
         self.db_path = Path(db_path)
         self.pwa_dir = Path(pwa_dir).resolve()
         self.requested_simulate = bool(simulate)
         self.solve_interval = max(0.15, float(solve_interval))
+        self.ssl_cert_path: Optional[Path] = ssl_cert
+        self.ssl_key_path: Optional[Path] = ssl_key
+        self.ssl_port: Optional[int] = ssl_port
+        self.https_active: bool = False
 
         self.state = ServerState.IDLE
         self.last_error: Optional[str] = None
@@ -584,6 +593,11 @@ class StarFinderServer:
                 "telemetry": self.last_telemetry,
                 "imu": self.imu.get_sample(),
                 "guide": self.guider.get_status(),
+                "https": {
+                    "enabled": self.https_active,
+                    "port": self.ssl_port if self.https_active else None,
+                    "cert_url": "/starfinder.crt" if self.ssl_cert_path and self.ssl_cert_path.is_file() else None,
+                },
                 "error": self.last_error,
             }
         )
@@ -637,6 +651,19 @@ class StarFinderServer:
 
         return web.FileResponse(path=target, headers=headers)
 
+    async def handle_cert_download(self, _request: web.Request) -> web.StreamResponse:
+        """Serve the public self-signed X.509 certificate for easy iOS/Android trust installation."""
+        if not self.ssl_cert_path or not self.ssl_cert_path.is_file():
+            raise web.HTTPNotFound(text="SSL certificate not configured on this server")
+        return web.FileResponse(
+            path=self.ssl_cert_path,
+            headers={
+                "Content-Type": "application/x-x509-ca-cert",
+                "Content-Disposition": 'attachment; filename="starfinder.crt"',
+                "Cache-Control": "no-cache",
+            },
+        )
+
     async def handle_captive_portal(self, request: web.Request) -> web.StreamResponse:
         """Redirect OS captive-portal connectivity checks directly to the StarFinder PWA."""
         host = request.host or "192.168.4.1"
@@ -655,6 +682,8 @@ class StarFinderServer:
         app.router.add_get("/api/status", self.handle_api_status)
         app.router.add_get("/api/guide/status", self.handle_guide_status)
         app.router.add_post("/api/guide/command", self.handle_guide_command)
+        app.router.add_get("/cert", self.handle_cert_download)
+        app.router.add_get("/starfinder.crt", self.handle_cert_download)
         # Captive-portal probe endpoints (Android / iOS / macOS / Windows)
         for probe in (
             "/generate_204",
@@ -712,11 +741,99 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="LX200 UART baud rate override (e.g. 9600, 115200)",
     )
+    parser.add_argument(
+        "--ssl-port",
+        type=int,
+        default=None,
+        help="HTTPS/WSS port (default: 443 when --port 80 and cert exists; 0 to disable)",
+    )
+    parser.add_argument(
+        "--ssl-cert",
+        type=Path,
+        default=None,
+        help="Path to PEM SSL certificate (default: /etc/starfinder/ssl/cert.pem or ./ssl/cert.pem)",
+    )
+    parser.add_argument(
+        "--ssl-key",
+        type=Path,
+        default=None,
+        help="Path to PEM SSL private key (default: /etc/starfinder/ssl/key.pem or ./ssl/key.pem)",
+    )
     return parser.parse_args()
+
+
+def _resolve_ssl_files(
+    cert_arg: Optional[Path], key_arg: Optional[Path]
+) -> Tuple[Optional[Path], Optional[Path]]:
+    """Locate existing cert.pem / key.pem from CLI, env vars, /etc/starfinder/ssl, or pi-server/ssl."""
+    base_dir = Path(__file__).resolve().parent
+    env_cert = os.environ.get("STARFINDER_SSL_CERT")
+    env_key = os.environ.get("STARFINDER_SSL_KEY")
+
+    candidates = []
+    if cert_arg and key_arg:
+        candidates.append((Path(cert_arg), Path(key_arg)))
+    if env_cert and env_key:
+        candidates.append((Path(env_cert), Path(env_key)))
+    candidates.append((Path("/etc/starfinder/ssl/cert.pem"), Path("/etc/starfinder/ssl/key.pem")))
+    candidates.append((base_dir / "ssl" / "cert.pem", base_dir / "ssl" / "key.pem"))
+
+    for c_path, k_path in candidates:
+        if c_path.is_file() and k_path.is_file():
+            return c_path, k_path
+    return None, None
+
+
+async def _serve_dual(server: StarFinderServer, host: str, http_port: int, ssl_port: Optional[int]) -> None:
+    app = server.create_app()
+    runner = web.AppRunner(app)
+    await runner.setup()
+
+    sites = []
+    try:
+        http_site = web.TCPSite(runner, host=host, port=http_port)
+        await http_site.start()
+        sites.append(http_site)
+        logger.info("HTTP/WS listening on http://%s:%d", host, http_port)
+
+        if ssl_port and ssl_port > 0 and server.ssl_cert_path and server.ssl_key_path:
+            try:
+                ssl_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                ssl_ctx.load_cert_chain(str(server.ssl_cert_path), str(server.ssl_key_path))
+                https_site = web.TCPSite(runner, host=host, port=ssl_port, ssl_context=ssl_ctx)
+                await https_site.start()
+                sites.append(https_site)
+                server.https_active = True
+                logger.info(
+                    "HTTPS/WSS listening on https://%s:%d (cert=%s)",
+                    host,
+                    ssl_port,
+                    server.ssl_cert_path,
+                )
+            except Exception as exc:
+                server.https_active = False
+                logger.error("Failed to start HTTPS/WSS on port %d: %s (HTTP remains active)", ssl_port, exc)
+
+        stop_evt = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            try:
+                loop.add_signal_handler(sig, stop_evt.set)
+            except (NotImplementedError, RuntimeError):
+                pass
+
+        await stop_evt.wait()
+    finally:
+        await runner.cleanup()
 
 
 def main() -> int:
     args = parse_args()
+    cert_path, key_path = _resolve_ssl_files(args.ssl_cert, args.ssl_key)
+    ssl_port = args.ssl_port
+    if ssl_port is None and cert_path and key_path:
+        ssl_port = 443 if args.port == 80 else 8443
+
     server = StarFinderServer(
         db_path=args.db,
         pwa_dir=args.pwa_dir,
@@ -724,17 +841,20 @@ def main() -> int:
         solve_interval=args.interval,
         uart_port=args.uart_port,
         uart_baud=args.uart_baud,
+        ssl_cert=cert_path,
+        ssl_key=key_path,
+        ssl_port=ssl_port,
     )
-    app = server.create_app()
     logger.info(
-        "Starting StarFinder %s on http://%s:%d (mode=%s, pwa=%s)",
+        "Starting StarFinder %s (mode=%s, pwa=%s)",
         APP_VERSION,
-        args.host,
-        args.port,
         "simulate" if args.simulate else "live",
         args.pwa_dir.resolve(),
     )
-    web.run_app(app, host=args.host, port=args.port, print=None)
+    try:
+        asyncio.run(_serve_dual(server, args.host, args.port, ssl_port))
+    except KeyboardInterrupt:
+        pass
     return 0
 
 

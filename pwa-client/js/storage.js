@@ -149,11 +149,15 @@ export function saveSimMode(simMode) {
 export function getDefaultWsUrl() {
   try {
     const loc = window.location;
+    const isHttps = loc && loc.protocol === 'https:';
+    const proto = isHttps ? 'wss:' : 'ws:';
     if (loc && (loc.protocol === 'http:' || loc.protocol === 'https:') && loc.host) {
-      const proto = loc.protocol === 'https:' ? 'wss:' : 'ws:';
       if (!loc.hostname.endsWith('.github.io')) {
+        // Uses implicit port 443 for https: and 80 for http:, or explicit dev port (e.g. :8080)
         return `${proto}//${loc.host}/ws`;
       }
+      // Hosted on GitHub Pages (https://): connect to local Pi via wss:// on default port 443
+      return `${proto}//starfinder.local/ws`;
     }
   } catch (_) {
     // ignore

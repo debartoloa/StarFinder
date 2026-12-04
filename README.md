@@ -1,4 +1,4 @@
-# StarFinder (`v0.2.0`)
+# StarFinder (`v0.2.2`)
 
 Sistema open-source di puntamento astronomico **Push-To** basato su **plate solving offline**, progettato per funzionare su hardware compatto a basso costo (**Raspberry Pi 2 Model B** + camera **OV5647 NoIR 60° FOV**) e controllabile da qualsiasi smartphone o tablet tramite una **Progressive Web App (PWA)** ottimizzata per la visione notturna.
 
@@ -140,9 +140,10 @@ Tutto il sistema (dipendenze OS, ESA Tetra3, database stellare FOV 60°, servizi
    ```
 2. **Collegati dal telefono al Wi-Fi `StarFinder-AP`** (password: **`starfinder123`**).
    *(Se hai installato il Pi tramite Wi-Fi domestico, riavvia il Pi o portalo sul campo affinché l'Hotspot si attivi senza interrompere la tua sessione SSH).*
-3. **Apri [`http://192.168.4.1/`](http://192.168.4.1/)** (oppure **`http://starfinder.local/`** / `http://<ip>/`) sul browser dello smartphone e aggiungilo alla schermata Home come PWA offline.
+3. **Apri [`https://192.168.4.1/`](https://192.168.4.1/)** (oppure **`https://starfinder.local/`** / `https://<ip>/`; resta disponibile anche HTTP sulla porta `80`) sul browser dello smartphone e aggiungilo alla schermata Home come PWA offline.
+   - **Sblocco GPS (HTTPS autofirmato):** alla prima apertura in `https://` accetta l'avviso del certificato locale (*Avanzate → Procedi*) oppure scarica il profilo da **`http://<ip>/starfinder.crt`** (su iPhone: *Impostazioni → Generali → VPN e gestione dispositivi → Installa*, poi *Generali → Info → Attendibilità certificati → Attiva*). Questo abilita `navigator.geolocation` (**Acquisisci GPS**) e le connessioni `wss://` anche dalla demo GitHub Pages.
 
-> Consulta [docs/INSTALL_RASPBERRY_PI.md](docs/INSTALL_RASPBERRY_PI.md) per i dettagli su `systemd`, driver Wi-Fi `rtl8xxxu`, diagnostica alimentazione (`vcgencmd get_throttled`) e Captive Portal.
+> Consulta [docs/INSTALL_RASPBERRY_PI.md](docs/INSTALL_RASPBERRY_PI.md) per i dettagli su `systemd`, HTTPS/certificati, driver Wi-Fi `rtl8xxxu`, diagnostica alimentazione (`vcgencmd get_throttled`) e Captive Portal.
 
 ---
 

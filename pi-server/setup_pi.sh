@@ -17,6 +17,33 @@ AP_SSID="${STARFINDER_AP_SSID:-StarFinder-AP}"
 AP_PSK="${STARFINDER_AP_PSK:-starfinder123}"
 AP_IP="192.168.4.1"
 AP_IP_CIDR="${AP_IP}/24"
+SSL_DIR="/etc/starfinder/ssl"
+SSL_CERT="${SSL_DIR}/cert.pem"
+SSL_KEY="${SSL_DIR}/key.pem"
+TARGET_USER="${SUDO_USER:-${USER:-pi}}"
+
+# Generazione idempotente certificato SSL autofirmato (10 anni) con SAN
+sudo mkdir -p "${SSL_DIR}"
+if [[ ! -f "${SSL_CERT}" || ! -f "${SSL_KEY}" ]] && command -v openssl >/dev/null 2>&1; then
+  LOCAL_IP_FOR_SAN="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  SAN_LIST="DNS:starfinder.local,DNS:localhost,IP:127.0.0.1,IP:${AP_IP}"
+  if [[ -n "${LOCAL_IP_FOR_SAN}" && "${LOCAL_IP_FOR_SAN}" != "127.0.0.1" && "${LOCAL_IP_FOR_SAN}" != "${AP_IP}" ]]; then
+    SAN_LIST="${SAN_LIST},IP:${LOCAL_IP_FOR_SAN}"
+  fi
+  echo "[INFO] Generazione certificato SSL autofirmato (${SAN_LIST})..."
+  sudo openssl req -x509 -newkey rsa:2048 -nodes \
+    -keyout "${SSL_KEY}" \
+    -out "${SSL_CERT}" \
+    -days 3650 \
+    -subj "/CN=starfinder.local/O=StarFinder" \
+    -addext "subjectAltName=${SAN_LIST}" >/dev/null 2>&1
+fi
+if [[ -f "${SSL_CERT}" && -f "${SSL_KEY}" ]]; then
+  sudo chown -R "${TARGET_USER}:${TARGET_USER}" "${SSL_DIR}" 2>/dev/null || true
+  sudo chmod 755 "${SSL_DIR}"
+  sudo chmod 644 "${SSL_CERT}"
+  sudo chmod 640 "${SSL_KEY}"
+fi
 
 echo "[INFO] Configurazione Hotspot Wi-Fi '${AP_SSID}' (${AP_IP_CIDR}) e driver rtl8xxxu..."
 
