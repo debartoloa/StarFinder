@@ -124,7 +124,13 @@ fi
 # ------------------------------------------------------------------------------
 info "4/4 — Verifica e riavvio servizio systemd (${SERVICE_NAME})..."
 SERVICE_STATUS="non installato"
+SERVICE_PATH="/etc/systemd/system/${SERVICE_NAME}"
 if command -v systemctl >/dev/null 2>&1 && systemctl list-unit-files 2>/dev/null | grep -q "^${SERVICE_NAME}"; then
+  # Assicura accesso I2C/Video per MPU-6050 e camera OV5647 anche su installazioni esistenti
+  if [[ -f "${SERVICE_PATH}" ]] && ! grep -q "SupplementaryGroups=i2c" "${SERVICE_PATH}"; then
+    sudo sed -i '/^User=/a SupplementaryGroups=i2c video' "${SERVICE_PATH}" || true
+  fi
+  sudo usermod -aG i2c,video "${USER:-$(id -un)}" 2>/dev/null || true
   sudo systemctl daemon-reload
   sudo systemctl restart "${SERVICE_NAME}"
   sleep 2

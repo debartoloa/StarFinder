@@ -30,6 +30,7 @@ from build_db import APP_VERSION, DEFAULT_OUTPUT as DEFAULT_DB_PATH, build_datab
 from camera_capture import CameraCapture
 from config import GuiderConfig, UARTConfig
 from guider import Autoguider
+from imu_mpu6050 import MPU6050Reader, altaz_to_radec, radec_to_altaz
 from plate_solver import PlateSolver
 
 logging.basicConfig(
@@ -96,7 +97,10 @@ class StarFinderServer:
 
         self.camera: Optional[CameraCapture] = None
         self.solver: Optional[PlateSolver] = None
+        self.imu = MPU6050Reader(bus=1, address=0x68, poll_hz=25.0)
+        self._imu_anchor: Optional[Dict[str, float]] = None
         self._solve_task: Optional[asyncio.Task] = None
+        self._imu_task: Optional[asyncio.Task] = None
         self._stop_event = asyncio.Event()
 
         uart_cfg = UARTConfig.from_env()
@@ -199,21 +203,27 @@ class StarFinderServer:
 
     async def start_background_loop(self, _app: web.Application) -> None:
         await self.initialize()
+        await asyncio.to_thread(self.imu.start)
         self.guider.start(asyncio.get_running_loop())
         self._stop_event.clear()
         self._solve_task = asyncio.create_task(self._solve_loop(), name="starfinder-solve-loop")
+        if self.imu.present:
+            self._imu_task = asyncio.create_task(self._imu_loop(), name="starfinder-imu-loop")
 
     async def stop_background_loop(self, _app: web.Application) -> None:
         self._stop_event.set()
-        if self._solve_task is not None:
-            self._solve_task.cancel()
-            try:
-                await self._solve_task
-            except asyncio.CancelledError:
-                pass
-            self._solve_task = None
+        for task_attr in ("_imu_task", "_solve_task"):
+            task = getattr(self, task_attr)
+            if task is not None:
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+                setattr(self, task_attr, None)
 
         await self.guider.shutdown()
+        self.imu.stop()
 
         for ws in list(self.clients):
             try:
@@ -256,6 +266,82 @@ class StarFinderServer:
             payload["error"] = str(res["error"])
         return payload
 
+    def _apply_imu_fusion(self, payload: Dict[str, Any], from_plate_solve: bool) -> Dict[str, Any]:
+        """
+        Fuse real-time MPU-6050 orientation with the latest plate-solve anchor.
+        Works in both `live` and `--simulate` modes whenever 0x68 is present on I2C1.
+        """
+        imu = self.imu.get_sample()
+        payload["imu"] = imu
+        if not imu["present"]:
+            return payload
+
+        lat = float(self.observer_location["lat"])
+        lon = float(self.observer_location["lon"])
+        now = datetime.now(timezone.utc)
+
+        if from_plate_solve and payload.get("solved") and payload.get("ra") is not None and payload.get("dec") is not None:
+            # In live mode, re-anchor on every stationary plate solve.
+            # In simulate mode, anchor once so physical MPU-6050 movement is never overwritten.
+            if self._imu_anchor is None or (self.mode == "live" and not imu["moving"]):
+                alt, az = radec_to_altaz(float(payload["ra"]), float(payload["dec"]), lat, lon, now)
+                self._imu_anchor = {
+                    "alt": alt,
+                    "az": az,
+                    "pitch": float(imu["pitch_deg"]),
+                    "yaw": float(imu["yaw_deg"]),
+                }
+
+        if self._imu_anchor is None:
+            self._imu_anchor = {
+                "alt": max(0.0, min(89.9, abs(float(imu["pitch_deg"])))),
+                "az": 180.0,
+                "pitch": float(imu["pitch_deg"]),
+                "yaw": float(imu["yaw_deg"]),
+            }
+
+        d_pitch = float(imu["pitch_deg"]) - self._imu_anchor["pitch"]
+        d_yaw = ((float(imu["yaw_deg"]) - self._imu_anchor["yaw"] + 540.0) % 360.0) - 180.0
+        live_alt = max(-89.9, min(89.9, self._imu_anchor["alt"] + d_pitch))
+        live_az = (self._imu_anchor["az"] + d_yaw) % 360.0
+        live_ra, live_dec = altaz_to_radec(live_alt, live_az, lat, lon, now)
+
+        payload["solved"] = True
+        payload["ra"] = round(live_ra, 4)
+        payload["dec"] = round(live_dec, 4)
+        payload["alt"] = round(live_alt, 2)
+        payload["az"] = round(live_az, 2)
+        payload["roll"] = round(float(imu["roll_deg"]), 2)
+        return payload
+
+    async def _imu_loop(self) -> None:
+        """Broadcast live IMU-fused TELEMETRY at 10 Hz while the MPU-6050 is moving."""
+        last_pitch = None
+        last_yaw = None
+        while not self._stop_event.is_set():
+            try:
+                await asyncio.sleep(0.1)
+                if not self.imu.present:
+                    continue
+                imu = self.imu.get_sample()
+                changed = (
+                    imu["moving"]
+                    or last_pitch is None
+                    or abs(imu["pitch_deg"] - last_pitch) >= 0.05
+                    or abs(imu["yaw_deg"] - last_yaw) >= 0.05
+                )
+                if changed and self.last_telemetry:
+                    last_pitch = imu["pitch_deg"]
+                    last_yaw = imu["yaw_deg"]
+                    fused = self._apply_imu_fusion(dict(self.last_telemetry), from_plate_solve=False)
+                    self.last_telemetry = fused
+                    await self.broadcast(fused)
+                    await self.guider.on_telemetry(fused)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.debug("IMU broadcast loop error: %s", exc)
+
     async def _solve_loop(self) -> None:
         consecutive_errors = 0
         while not self._stop_event.is_set():
@@ -273,6 +359,7 @@ class StarFinderServer:
 
             try:
                 telemetry = await asyncio.to_thread(self._run_one_cycle_sync)
+                telemetry = self._apply_imu_fusion(telemetry, from_plate_solve=True)
                 consecutive_errors = 0
                 self.last_telemetry = telemetry
                 await self.broadcast(telemetry)
@@ -405,6 +492,7 @@ class StarFinderServer:
                 dec = float(data["dec"]) if "dec" in data and data["dec"] is not None else None
                 roll = float(data["roll"]) if "roll" in data and data["roll"] is not None else None
                 new_ra, new_dec, new_roll = self.camera.set_sim_target(ra, dec, roll)
+                self._imu_anchor = None
                 if self.solver and self.solver.smoother:
                     self.solver.smoother.reset()
                 logger.info("Simulator slewed to RA=%.3f Dec=%.3f Roll=%.1f", new_ra, new_dec, new_roll)
@@ -494,6 +582,7 @@ class StarFinderServer:
                 "clients": len(self.clients),
                 "observer": self.observer_location,
                 "telemetry": self.last_telemetry,
+                "imu": self.imu.get_sample(),
                 "guide": self.guider.get_status(),
                 "error": self.last_error,
             }

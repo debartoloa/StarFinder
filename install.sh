@@ -113,6 +113,7 @@ else
   warn "raspi-config non trovato: salto abilitazione automatica I2C/UART."
 fi
 sudo systemctl disable --now serial-getty@ttyAMA0.service serial-getty@serial0.service 2>/dev/null || true
+sudo usermod -aG i2c,video "${CURRENT_USER}" 2>/dev/null || true
 
 ok "Dipendenze di sistema installate."
 
@@ -193,6 +194,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=${CURRENT_USER}
+SupplementaryGroups=i2c video
 WorkingDirectory=${PI_SERVER_DIR}
 ExecStart=${VENV_DIR}/bin/python ${PI_SERVER_DIR}/ws_server.py --host 0.0.0.0 --port 80 --db ${DB_FILE}
 AmbientCapabilities=CAP_NET_BIND_SERVICE

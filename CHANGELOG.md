@@ -12,6 +12,15 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
   - Controllo automatico `vcgencmd get_throttled` con avviso esplicito in caso di undervoltage (`0x50000` o bit di undervoltage attivi).
 - Aggiornati `README.md` e `docs/INSTALL_RASPBERRY_PI.md` con diagnostica alimentazione e URL coerenti (`http://<ip>/`, `http://192.168.4.1/`, `http://starfinder.local/`).
 
+## [v0.2.1] - 2026-12-04
+
+### Added
+- **Lettura reale MPU-6050 su I2C1 (`0x68`) & Fusione Live (`pi-server/imu_mpu6050.py`):**
+  - Nuovo driver asincrono `MPU6050Reader` (`smbus2` / `smbus`) che risveglia l'MPU-6050 (`0x6B=0x00`), legge in burst 14 byte (`0x3B..0x48`) a 25 Hz, calibra il bias giroscopico e calcola Altitudine/Azimut con filtro complementare.
+  - Rileva sempre l'MPU-6050 fisico su `/dev/i2c-1` (`0x68`) **anche in modalità `--simulate`** (quando la camera OV5647 non è ancora collegata), facendo fallback a IMU inattiva solo se `0x68` non risponde.
+  - `ws_server.py` trasmette gli aggiornamenti di orientamento in tempo reale (10 Hz durante il movimento) aggiornando `ra`, `dec`, `alt`, `az`, `roll` e `imu` nel payload `TELEMETRY` verso la PWA.
+- **Permessi I2C automatici:** aggiunto `smbus2>=0.4.3` in `pi-server/requirements.txt` e `SupplementaryGroups=i2c video` in `starfinder.service` (`install.sh` e `update.sh`).
+
 ## [v0.2.0] - 2026-12-02
 
 ### Added
