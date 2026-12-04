@@ -151,11 +151,18 @@ fi
 
 info "4/4 — Verifica e riavvio servizio systemd (${SERVICE_NAME})..."
 SERVICE_STATUS="non installato"
+PORTS_STATUS="non verificato"
 SERVICE_PATH="/etc/systemd/system/${SERVICE_NAME}"
-if command -v systemctl >/dev/null 2>&1 && systemctl list-unit-files 2>/dev/null | grep -q "^${SERVICE_NAME}"; then
-  # Assicura accesso I2C/Video per MPU-6050 e camera OV5647 anche su installazioni esistenti
-  if [[ -f "${SERVICE_PATH}" ]] && ! grep -q "SupplementaryGroups=i2c" "${SERVICE_PATH}"; then
-    sudo sed -i '/^User=/a SupplementaryGroups=i2c video' "${SERVICE_PATH}" || true
+if command -v systemctl >/dev/null 2>&1 && [[ -d /run/systemd/system ]] && \
+   { [[ -f "${SERVICE_PATH}" ]] || systemctl list-unit-files 2>/dev/null | grep -q "^${SERVICE_NAME}"; }; then
+  # Assicura accesso I2C/Video e porta HTTPS 443 anche su unità preesistenti
+  if [[ -f "${SERVICE_PATH}" ]]; then
+    if ! grep -q "SupplementaryGroups=i2c" "${SERVICE_PATH}"; then
+      sudo sed -i '/^User=/a SupplementaryGroups=i2c video' "${SERVICE_PATH}" || true
+    fi
+    if grep -q "ws_server.py" "${SERVICE_PATH}" && ! grep -q -- "--ssl-port" "${SERVICE_PATH}"; then
+      sudo sed -i 's|--port 80|--port 80 --ssl-port 443|' "${SERVICE_PATH}" || true
+    fi
   fi
   sudo usermod -aG i2c,video "${USER:-$(id -un)}" 2>/dev/null || true
   sudo systemctl daemon-reload
@@ -164,6 +171,28 @@ if command -v systemctl >/dev/null 2>&1 && systemctl list-unit-files 2>/dev/null
   if sudo systemctl is-active --quiet "${SERVICE_NAME}"; then
     SERVICE_STATUS="active (in esecuzione)"
     ok "Servizio ${SERVICE_NAME} riavviato correttamente."
+
+    # Verifica che entrambe le porte 80 (HTTP) e 443 (HTTPS) rispondano
+    HTTP_OK=0
+    HTTPS_OK=0
+    if command -v curl >/dev/null 2>&1; then
+      curl -fsS --max-time 3 "http://127.0.0.1/api/status" >/dev/null 2>&1 && HTTP_OK=1 || true
+      curl -kfsS --max-time 3 "https://127.0.0.1/api/status" >/dev/null 2>&1 && HTTPS_OK=1 || true
+    elif command -v ss >/dev/null 2>&1; then
+      ss -tln 2>/dev/null | grep -q ":80 " && HTTP_OK=1 || true
+      ss -tln 2>/dev/null | grep -q ":443 " && HTTPS_OK=1 || true
+    fi
+
+    if [[ "${HTTP_OK}" -eq 1 && "${HTTPS_OK}" -eq 1 ]]; then
+      PORTS_STATUS="HTTP :80 OK · HTTPS :443 OK"
+      ok "Porte verificate: HTTP (:80) e HTTPS (:443) entrambe attive!"
+    elif [[ "${HTTP_OK}" -eq 1 ]]; then
+      PORTS_STATUS="HTTP :80 OK · HTTPS :443 NON attiva"
+      warn "HTTP (:80) attiva, ma HTTPS (:443) non risponde (verifica /etc/starfinder/ssl e journalctl -u ${SERVICE_NAME})."
+    else
+      PORTS_STATUS="HTTP :80 / HTTPS :443 non raggiungibili"
+      warn "Il servizio è attivo ma le porte 80/443 non rispondono ancora."
+    fi
   else
     SERVICE_STATUS="errore (controlla: journalctl -u ${SERVICE_NAME} -n 50 --no-pager)"
     warn "Il servizio ${SERVICE_NAME} non risulta attivo dopo il riavvio."
@@ -183,6 +212,7 @@ echo -e "${GREEN}${BOLD}  Aggiornamento StarFinder completato!${NC}"
 echo -e "${GREEN}${BOLD}==============================================================${NC}"
 echo -e "  Revisione     : ${BOLD}${OLD_REV} -> ${NEW_REV}${NC}"
 echo -e "  Servizio      : ${BOLD}${SERVICE_STATUS}${NC}"
-echo -e "  PWA (Hotspot) : ${BOLD}http://${AP_IP}${NC}  oppure  ${BOLD}http://starfinder.local${NC}"
-echo -e "  PWA (LAN)     : ${BOLD}http://${LOCAL_IP}${NC}"
+echo -e "  Porte         : ${BOLD}${PORTS_STATUS}${NC}"
+echo -e "  PWA (Hotspot) : ${BOLD}https://${AP_IP}/${NC}  oppure  ${BOLD}https://starfinder.local/${NC}"
+echo -e "  PWA (LAN)     : ${BOLD}https://${LOCAL_IP}/${NC}  (HTTP :80 attivo)"
 echo ""

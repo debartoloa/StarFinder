@@ -17,6 +17,7 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
 ### Added
 - **Supporto HTTPS (:443) & WSS locale per Geolocation GPS e GitHub Pages:**
   - Generazione idempotente del certificato X.509 autofirmato (valido 10 anni, con SAN per `DNS:starfinder.local`, `DNS:localhost`, `IP:127.0.0.1`, `IP:192.168.4.1` e IP locale corrente) in `/etc/starfinder/ssl/{cert.pem,key.pem}` dentro `install.sh`, `update.sh` e `pi-server/setup_pi.sh`.
+  - Riavvio automatico di `starfinder.service` in `pi-server/setup_pi.sh` (`daemon-reload` + `enable --now` / `restart`) e verifica automatica di entrambe le porte `80` (HTTP) e `443` (HTTPS) al termine di `update.sh`.
   - Doppio ascolto contemporaneo **HTTP/WS (`:80`)** e **HTTPS/WSS (`:443`)** nello stesso event loop `aiohttp` in `pi-server/ws_server.py` (con `SSLContext` automatico se i file PEM sono presenti) ed endpoint `/cert` / `/starfinder.crt` per scaricare il certificato su iOS/Android.
 - **PWA (`pwa-client/`):** selezione automatica `wss://` (porta 443 di default) quando aperta in `https:` (incluso `https://debartoloa.github.io/StarFinder/`) e fallback esplicito alle ultime coordinate GPS salvate in `localStorage` se la geolocalizzazione non è disponibile.
 - Aggiornati `README.md` e `docs/INSTALL_RASPBERRY_PI.md` con la guida per accettare/installare il certificato locale e sbloccare il pulsante **Acquisisci GPS**.

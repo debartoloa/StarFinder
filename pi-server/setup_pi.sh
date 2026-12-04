@@ -21,6 +21,11 @@ SSL_DIR="/etc/starfinder/ssl"
 SSL_CERT="${SSL_DIR}/cert.pem"
 SSL_KEY="${SSL_DIR}/key.pem"
 TARGET_USER="${SUDO_USER:-${USER:-pi}}"
+PI_SERVER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+VENV_DIR="${PI_SERVER_DIR}/venv"
+DB_FILE="${PI_SERVER_DIR}/data/starfinder_fov60.npz"
+SERVICE_NAME="starfinder.service"
+SERVICE_PATH="/etc/systemd/system/${SERVICE_NAME}"
 
 # Generazione idempotente certificato SSL autofirmato (10 anni) con SAN
 sudo mkdir -p "${SSL_DIR}"
@@ -130,5 +135,44 @@ if command -v vcgencmd >/dev/null 2>&1; then
   fi
 fi
 
+# Configurazione idempotente e riavvio automatico del servizio systemd (:80 + :443)
+PYTHON_BIN="${VENV_DIR}/bin/python"
+if [[ ! -x "${PYTHON_BIN}" ]]; then
+  PYTHON_BIN="$(command -v python3 || echo /usr/bin/python3)"
+fi
+
+sudo tee "${SERVICE_PATH}" >/dev/null <<EOF
+[Unit]
+Description=StarFinder Push-To Plate-Solving Server (HTTP :80 + HTTPS :443 + WS/WSS)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=${TARGET_USER}
+SupplementaryGroups=i2c video
+WorkingDirectory=${PI_SERVER_DIR}
+ExecStart=${PYTHON_BIN} ${PI_SERVER_DIR}/ws_server.py --host 0.0.0.0 --port 80 --ssl-port 443 --db ${DB_FILE}
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+Restart=always
+RestartSec=3
+MemoryMax=450M
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+if command -v systemctl >/dev/null 2>&1 && [[ -d /run/systemd/system ]]; then
+  sudo systemctl daemon-reload
+  if sudo systemctl is-active --quiet "${SERVICE_NAME}"; then
+    sudo systemctl restart "${SERVICE_NAME}"
+  else
+    sudo systemctl enable --now "${SERVICE_NAME}"
+  fi
+  echo "[OK]   Servizio ${SERVICE_NAME} ricaricato e attivo su HTTP (:80) e HTTPS (:443)."
+fi
+
 echo "[OK]   Hotspot '${AP_SSID}' configurato (Password: ${AP_PSK})."
-echo "[OK]   Apri http://${AP_IP}/ oppure http://starfinder.local/ dal telefono."
+echo "[OK]   Apri https://${AP_IP}/ oppure https://starfinder.local/ dal telefono (accetta il certificato autofirmato per abilitare il GPS)."
