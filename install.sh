@@ -91,10 +91,10 @@ sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
   avahi-daemon \
   openssl
 
-# Installa python3-picamera2 se disponibile nei repository di sistema
+# Installa python3-picamera2 (--no-install-recommends) se disponibile nei repository di sistema
 if apt-cache show python3-picamera2 >/dev/null 2>&1; then
-  info "Installazione python3-picamera2 per supporto nativo camera CSI OV5647..."
-  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y python3-picamera2 || \
+  info "Installazione python3-picamera2 (--no-install-recommends) per supporto nativo camera CSI OV5647..."
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3-picamera2 || \
     warn "Impossibile installare python3-picamera2; il server userà il fallback OpenCV/simulazione."
 else
   warn "python3-picamera2 non trovato nei repository APT; il server userà il fallback OpenCV/simulazione."

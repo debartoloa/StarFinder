@@ -27,6 +27,29 @@ DB_FILE="${PI_SERVER_DIR}/data/starfinder_fov60.npz"
 SERVICE_NAME="starfinder.service"
 SERVICE_PATH="/etc/systemd/system/${SERVICE_NAME}"
 
+# Installazione leggera python3-picamera2 (se disponibile su Raspberry Pi OS)
+if command -v apt-get >/dev/null 2>&1 && apt-cache show python3-picamera2 >/dev/null 2>&1; then
+  echo "[INFO] Installazione python3-picamera2 (--no-install-recommends)..."
+  sudo DEBIAN_FRONTEND=noninteractive apt-get update -y >/dev/null 2>&1 || true
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3-picamera2 || \
+    echo "[WARN] Impossibile installare python3-picamera2; il server userà il fallback OpenCV/simulazione."
+fi
+
+# Crea o aggiorna pi-server/venv con --system-site-packages affinché picamera2 sia importabile
+if command -v python3 >/dev/null 2>&1; then
+  if [[ ! -d "${VENV_DIR}" ]]; then
+    echo "[INFO] Creazione ambiente virtuale Python (${VENV_DIR}) con --system-site-packages..."
+    python3 -m venv --system-site-packages "${VENV_DIR}"
+  elif [[ -f "${VENV_DIR}/pyvenv.cfg" ]] && grep -q "include-system-site-packages = false" "${VENV_DIR}/pyvenv.cfg"; then
+    echo "[INFO] Aggiornamento ${VENV_DIR} per abilitare --system-site-packages..."
+    python3 -m venv --system-site-packages --upgrade "${VENV_DIR}" 2>/dev/null || \
+      sed -i 's/include-system-site-packages = false/include-system-site-packages = true/' "${VENV_DIR}/pyvenv.cfg"
+  fi
+  if [[ -x "${VENV_DIR}/bin/pip" && -f "${PI_SERVER_DIR}/requirements.txt" ]]; then
+    "${VENV_DIR}/bin/pip" install -r "${PI_SERVER_DIR}/requirements.txt" >/dev/null 2>&1 || true
+  fi
+fi
+
 # Generazione idempotente certificato SSL autofirmato (10 anni) con SAN
 sudo mkdir -p "${SSL_DIR}"
 if [[ ! -f "${SSL_CERT}" || ! -f "${SSL_KEY}" ]] && command -v openssl >/dev/null 2>&1; then
