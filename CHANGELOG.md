@@ -12,6 +12,21 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
   - Controllo automatico `vcgencmd get_throttled` con avviso esplicito in caso di undervoltage (`0x50000` o bit di undervoltage attivi).
 - Aggiornati `README.md` e `docs/INSTALL_RASPBERRY_PI.md` con diagnostica alimentazione e URL coerenti (`http://<ip>/`, `http://192.168.4.1/`, `http://starfinder.local/`).
 
+## [v0.2.3] - 2026-12-07
+
+### Added
+- **Gestione Connettività Wi-Fi & Aggiornamento OTA direttamente dalla PWA (`pi-server/network_manager.py`, `pi-server/ws_server.py`, `pwa-client/`):**
+  - **Modello a due modalità nella scheda Setup:** **Modalità Campo (Hotspot Offline `StarFinder-AP` / `192.168.4.1`)** per osservazione sotto le stelle e **Modalità Manutenzione (Client Wi-Fi)** per collegare il Raspberry Pi a un router o all'hotspot dello smartphone senza SSH.
+  - **Endpoint REST Backend:**
+    - `GET /api/network/status` (modalità attiva `hotspot`/`client`/`offline`, SSID, IP, raggiungibilità Internet `online: true/false`).
+    - `GET /api/wifi/scan` (scansione reale `nmcli --rescan yes`, filtraggio SSID vuoti/duplicati, ordinamento per segnale decrescente).
+    - `POST /api/wifi/connect` (passaggio a rete Wi-Fi client con messaggio guida verso `https://starfinder.local/` e **fallback automatico di sicurezza dopo 30 secondi** all'hotspot `StarFinder-AP` se la connessione fallisce).
+    - `POST /api/network/hotspot` (ritorno con un clic alla Modalità Campo).
+    - `POST /api/system/update` (aggiornamento OTA da GitHub con `git fetch`/`reset`, `pip install` condizionale e riavvio controllato di `starfinder.service`).
+  - **Card "Connettività & Manutenzione" nella PWA** (tema Night Vision OLED `#000000` + `#FF1E1E`, lista reti selezionabile touch-friendly, pulsante *Torna a Modalità Campo*, pulsante *Aggiorna Sistema* abilitato solo se `online: true`, stati espliciti di caricamento ed errore).
+  - **Permessi sudo mirati (`/etc/sudoers.d/starfinder-net`)** in `install.sh` e `update.sh` (validati con `visudo -cf`) per consentire a `starfinder.service` di eseguire `nmcli` e riavviare il servizio senza password.
+  - **Middleware CORS** in `pi-server/ws_server.py` per `/api/*` e bypass cache `/api/` in `pwa-client/sw.js` (`starfinder-v0.2.3`).
+
 ## [v0.2.2] - 2026-12-04
 
 ### Added

@@ -149,6 +149,21 @@ if [[ ! -f "${SSL_CERT}" || ! -f "${SSL_KEY}" ]] && command -v openssl >/dev/nul
   fi
 fi
 
+# Permessi sudo mirati (senza password) per gestione Wi-Fi / OTA dalla PWA
+NMCLI_BIN="$(command -v nmcli 2>/dev/null || echo /usr/bin/nmcli)"
+SYSTEMCTL_BIN="$(command -v systemctl 2>/dev/null || echo /usr/bin/systemctl)"
+SUDOERS_TMP="$(mktemp)"
+cat <<EOF > "${SUDOERS_TMP}"
+${CURRENT_USER} ALL=(root) NOPASSWD: ${NMCLI_BIN} *, ${SYSTEMCTL_BIN} restart starfinder.service
+EOF
+if ! command -v visudo >/dev/null 2>&1 || sudo visudo -cf "${SUDOERS_TMP}" >/dev/null 2>&1; then
+  sudo install -m 0440 "${SUDOERS_TMP}" /etc/sudoers.d/starfinder-net
+  ok "Permessi PWA Wi-Fi/OTA verificati in /etc/sudoers.d/starfinder-net."
+else
+  warn "Validazione visudo fallita per /etc/sudoers.d/starfinder-net: salto."
+fi
+rm -f "${SUDOERS_TMP}"
+
 info "4/4 — Verifica e riavvio servizio systemd (${SERVICE_NAME})..."
 SERVICE_STATUS="non installato"
 PORTS_STATUS="non verificato"

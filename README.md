@@ -1,4 +1,4 @@
-# StarFinder (`v0.2.2`)
+# StarFinder (`v0.2.3`)
 
 Sistema open-source di puntamento astronomico **Push-To** basato su **plate solving offline**, progettato per funzionare su hardware compatto a basso costo (**Raspberry Pi 2 Model B** + camera **OV5647 NoIR 60° FOV**) e controllabile da qualsiasi smartphone o tablet tramite una **Progressive Web App (PWA)** ottimizzata per la visione notturna.
 
@@ -30,6 +30,7 @@ StarFinder/
 │   ├── camera_capture.py       # Acquisizione grayscale (picamera2 / OpenCV / simulatore sintetico)
 │   ├── config.py               # Configurazione UART LX200 (/dev/serial0) e parametri Autoguida
 │   ├── guider.py               # Autoguida asincrona non-bloccante (FSM + Meade LX200 + Watchdog)
+│   ├── network_manager.py      # Gestione Wi-Fi (Hotspot Campo vs Client), scansione nmcli & OTA
 │   ├── plate_solver.py         # Centroiding & plate solving offline (Tetra3 + fallback NumPy FOV 60°)
 │   ├── ws_server.py            # Server asyncio + aiohttp (PWA statica :80/:8080 + WebSocket /ws + FSM)
 │   ├── build_db.py             # Generatore database stellare .npz tarato a FOV 60° (mag ≤ 6.0)
@@ -41,7 +42,7 @@ StarFinder/
 ├── pwa-client/                 # Frontend PWA Vanilla HTML5 / CSS3 / ES6+ JS (zero framework)
 │   ├── index.html              # Interfaccia OLED Pure Black (#000000) + Night Red (#FF1E1E)
 │   ├── manifest.json           # Manifest PWA store-ready (standalone, icone & screenshot)
-│   ├── sw.js                   # Service Worker Network-First (starfinder-v0.1.0)
+│   ├── sw.js                   # Service Worker Network-First (starfinder-v0.2.3)
 │   ├── css/style.css           # Stili Night Vision, dimmer globale e safe-area iOS Standalone
 │   └── js/
 │       ├── app.js              # Controller UI, FSM, WebSocket client, Wake Lock & Simulatore interno

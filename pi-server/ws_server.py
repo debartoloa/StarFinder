@@ -33,6 +33,7 @@ from camera_capture import CameraCapture
 from config import GuiderConfig, UARTConfig
 from guider import Autoguider
 from imu_mpu6050 import MPU6050Reader, altaz_to_radec, radec_to_altaz
+from network_manager import NetworkManagerController
 from plate_solver import PlateSolver
 
 logging.basicConfig(
@@ -123,6 +124,10 @@ class StarFinderServer:
             uart_config=uart_cfg,
             force_mock_uart=self.requested_simulate,
             on_status_change=self.broadcast,
+        )
+        self.network = NetworkManagerController(
+            repo_root=Path(__file__).resolve().parent.parent,
+            simulate=self.requested_simulate,
         )
 
         # Observer location state (updated by client via SET_LOCATION)
@@ -618,6 +623,32 @@ class StarFinderServer:
         except Exception as exc:
             return web.json_response({"ok": False, "error": str(exc)}, status=400)
 
+    async def handle_network_status(self, _request: web.Request) -> web.Response:
+        return web.json_response(await self.network.get_status())
+
+    async def handle_wifi_scan(self, _request: web.Request) -> web.Response:
+        res = await self.network.scan_wifi()
+        return web.json_response(res, status=200 if res.get("ok") else 500)
+
+    async def handle_wifi_connect(self, request: web.Request) -> web.Response:
+        try:
+            data = await request.json()
+            if not isinstance(data, dict):
+                raise ValueError("Payload JSON non valido")
+            ssid = str(data.get("ssid") or "").strip()
+            password = str(data.get("password") or "")
+            res = await self.network.request_connect_wifi(ssid=ssid, password=password)
+            return web.json_response(res)
+        except Exception as exc:
+            return web.json_response({"ok": False, "error": str(exc)}, status=400)
+
+    async def handle_network_hotspot(self, _request: web.Request) -> web.Response:
+        return web.json_response(await self.network.request_hotspot_mode())
+
+    async def handle_system_update(self, _request: web.Request) -> web.Response:
+        res = await self.network.run_system_update()
+        return web.json_response(res, status=200 if res.get("ok") else 400)
+
     async def handle_static(self, request: web.Request) -> web.StreamResponse:
         """
         Serve static PWA files from `../pwa-client` safely with exact MIME types.
@@ -674,7 +705,20 @@ class StarFinderServer:
         raise web.HTTPFound(location=target)
 
     def create_app(self) -> web.Application:
-        app = web.Application()
+        @web.middleware
+        async def cors_middleware(request: web.Request, handler):
+            if request.method == "OPTIONS" and request.path.startswith("/api/"):
+                resp = web.Response(status=204)
+            else:
+                resp = await handler(request)
+            if request.path.startswith("/api/"):
+                resp.headers["Access-Control-Allow-Origin"] = "*"
+                resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+                resp.headers["Access-Control-Allow-Headers"] = "Content-Type"
+                resp.headers["Cache-Control"] = "no-store"
+            return resp
+
+        app = web.Application(middlewares=[cors_middleware])
         app.on_startup.append(self.start_background_loop)
         app.on_shutdown.append(self.stop_background_loop)
 
@@ -682,6 +726,11 @@ class StarFinderServer:
         app.router.add_get("/api/status", self.handle_api_status)
         app.router.add_get("/api/guide/status", self.handle_guide_status)
         app.router.add_post("/api/guide/command", self.handle_guide_command)
+        app.router.add_get("/api/network/status", self.handle_network_status)
+        app.router.add_get("/api/wifi/scan", self.handle_wifi_scan)
+        app.router.add_post("/api/wifi/connect", self.handle_wifi_connect)
+        app.router.add_post("/api/network/hotspot", self.handle_network_hotspot)
+        app.router.add_post("/api/system/update", self.handle_system_update)
         app.router.add_get("/cert", self.handle_cert_download)
         app.router.add_get("/starfinder.crt", self.handle_cert_download)
         # Captive-portal probe endpoints (Android / iOS / macOS / Windows)

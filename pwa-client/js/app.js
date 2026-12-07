@@ -33,7 +33,7 @@ import {
   getDefaultWsUrl,
 } from './storage.js';
 
-export const APP_VERSION = 'v0.1.0';
+export const APP_VERSION = 'v0.2.3';
 
 /**
  * Explicit Finite State Machine (FSM)
@@ -92,6 +92,19 @@ const state = {
 
   // Screen Wake Lock
   wakeLockSentinel: null,
+
+  // Raspberry Pi Network & OTA Maintenance state
+  network: {
+    mode: 'unknown', // 'hotspot' | 'client' | 'offline' | 'unknown'
+    ssid: '',
+    ip: '',
+    online: false,
+    apSsid: 'StarFinder-AP',
+    apIp: '192.168.4.1',
+    busy: false,
+    scannedNetworks: [],
+    selectedSsid: '',
+  },
 };
 
 // Cached DOM elements
@@ -182,6 +195,19 @@ function cacheDom() {
     'ws-diag-text',
     'btn-ws-connect',
     'btn-ws-disconnect',
+    'net-mode-badge',
+    'net-status-title',
+    'net-online-badge',
+    'net-status-meta',
+    'btn-wifi-scan',
+    'btn-net-refresh',
+    'wifi-list',
+    'input-wifi-ssid',
+    'input-wifi-pass',
+    'btn-wifi-connect',
+    'net-feedback',
+    'btn-net-hotspot',
+    'btn-sys-update',
   ];
   for (const id of ids) {
     dom[id] = document.getElementById(id);
@@ -995,6 +1021,317 @@ function applyManualLocation() {
 }
 
 /* ==========================================================================
+   Raspberry Pi Connectivity & OTA Maintenance (Field Hotspot vs Wi-Fi Client)
+   ========================================================================== */
+
+function getApiBaseUrl() {
+  const wsUrl = getEffectiveWsUrl();
+  try {
+    const parsed = new URL(wsUrl);
+    const proto = parsed.protocol === 'wss:' ? 'https:' : 'http:';
+    return `${proto}//${parsed.host}`;
+  } catch {
+    return window.location.origin;
+  }
+}
+
+async function apiFetchJson(path, options = {}, timeoutMs = 15000) {
+  const base = getApiBaseUrl();
+  const url = `${base}${path}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const resp = await fetch(url, {
+      ...options,
+      signal: controller.signal,
+      headers: {
+        Accept: 'application/json',
+        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(options.headers || {}),
+      },
+    });
+
+    let data = null;
+    try {
+      data = await resp.json();
+    } catch {
+      data = null;
+    }
+
+    if (!resp.ok) {
+      const serverMsg = (data && (data.error || data.message)) || `HTTP ${resp.status}`;
+      throw new Error(`Errore HTTP ${resp.status}: ${serverMsg}`);
+    }
+    if (!data || typeof data !== 'object') {
+      throw new Error('Risposta JSON non valida dal Raspberry Pi.');
+    }
+    return data;
+  } catch (err) {
+    if (err && err.name === 'AbortError') {
+      throw new Error(`Timeout risposta dal Raspberry Pi (${Math.round(timeoutMs / 1000)}s) su ${path}.`);
+    }
+    if (err instanceof TypeError) {
+      throw new Error(`Raspberry Pi non raggiungibile (${base}). Verifica la connessione Wi-Fi o il certificato HTTPS.`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function setNetFeedback(message, isError = false) {
+  const fb = dom['net-feedback'];
+  if (!fb) return;
+  if (!message) {
+    fb.classList.add('hidden');
+    fb.classList.remove('is-error');
+    fb.textContent = '';
+    return;
+  }
+  fb.textContent = message;
+  fb.classList.remove('hidden');
+  fb.classList.toggle('is-error', Boolean(isError));
+}
+
+function setNetworkControlsBusy(busy) {
+  state.network.busy = busy;
+  if (dom['btn-wifi-scan']) dom['btn-wifi-scan'].disabled = busy;
+  if (dom['btn-net-refresh']) dom['btn-net-refresh'].disabled = busy;
+  if (dom['btn-wifi-connect']) dom['btn-wifi-connect'].disabled = busy;
+  if (dom['btn-net-hotspot']) dom['btn-net-hotspot'].disabled = busy;
+  if (dom['btn-sys-update']) {
+    dom['btn-sys-update'].disabled = busy || !state.network.online;
+  }
+}
+
+function renderNetworkStatus() {
+  const net = state.network;
+  if (!dom['net-mode-badge']) return;
+
+  if (net.mode === 'hotspot') {
+    dom['net-mode-badge'].textContent = 'CAMPO (AP)';
+    dom['net-status-title'].textContent = 'Modalità Campo — Offline';
+    dom['net-status-meta'].textContent =
+      `Hotspot attivo: ${net.ssid || net.apSsid} · IP: ${net.ip || net.apIp} · Pronto per osservazione sotto le stelle.`;
+  } else if (net.mode === 'client') {
+    dom['net-mode-badge'].textContent = 'MANUTENZIONE';
+    dom['net-status-title'].textContent = `Modalità Manutenzione — Connesso a ${net.ssid || 'Wi-Fi'}`;
+    dom['net-status-meta'].textContent =
+      `IP: ${net.ip || 'assegnazione...'} · Indirizzo locale: https://starfinder.local/`;
+  } else if (net.mode === 'offline') {
+    dom['net-mode-badge'].textContent = 'OFFLINE';
+    dom['net-status-title'].textContent = 'Rete Wi-Fi non attiva';
+    dom['net-status-meta'].textContent =
+      'Il Raspberry Pi non è connesso a nessuna rete. Puoi avviare una scansione o tornare in Modalità Campo.';
+  } else {
+    dom['net-mode-badge'].textContent = 'VERIFICA...';
+    dom['net-status-title'].textContent = 'Stato rete Raspberry Pi non verificato';
+  }
+
+  dom['net-online-badge'].textContent = net.online ? 'INTERNET OK' : 'OFFLINE';
+  if (dom['btn-sys-update']) {
+    dom['btn-sys-update'].disabled = net.busy || !net.online;
+  }
+}
+
+async function refreshNetworkStatus({ silent = false } = {}) {
+  if (!dom['net-mode-badge']) return;
+  if (!silent) {
+    dom['net-mode-badge'].textContent = 'CARICO...';
+    setNetFeedback('Lettura stato rete dal Raspberry Pi...');
+    setNetworkControlsBusy(true);
+  }
+  try {
+    const data = await apiFetchJson('/api/network/status', { method: 'GET' }, 8000);
+    state.network.mode = data.mode || 'offline';
+    state.network.ssid = data.ssid || '';
+    state.network.ip = data.ip || '';
+    state.network.online = Boolean(data.online);
+    state.network.apSsid = data.ap_ssid || 'StarFinder-AP';
+    state.network.apIp = data.ap_ip || '192.168.4.1';
+    renderNetworkStatus();
+    if (!silent) {
+      setNetFeedback(
+        state.network.online
+          ? `Connessione Internet verificata (${state.network.ssid || state.network.ip}). Aggiornamenti abilitati.`
+          : `Stato aggiornato: ${state.network.mode === 'hotspot' ? 'Modalità Campo (Hotspot)' : 'Modalità Client'} (${state.network.ip || 'nessun IP'}).`
+      );
+    }
+  } catch (err) {
+    if (!silent) {
+      dom['net-mode-badge'].textContent = 'ERRORE';
+      setNetFeedback(`Impossibile leggere lo stato di rete: ${err.message}`, true);
+    }
+  } finally {
+    if (!silent) {
+      setNetworkControlsBusy(false);
+    }
+  }
+}
+
+function renderWifiList(networks) {
+  const listEl = dom['wifi-list'];
+  if (!listEl) return;
+  listEl.innerHTML = '';
+
+  if (!Array.isArray(networks) || networks.length === 0) {
+    listEl.classList.add('hidden');
+    return;
+  }
+
+  const frag = document.createDocumentFragment();
+  for (const net of networks) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'wifi-item' + (state.network.selectedSsid === net.ssid ? ' selected' : '');
+    btn.setAttribute('role', 'option');
+    btn.setAttribute('aria-selected', String(state.network.selectedSsid === net.ssid));
+
+    const nameSpan = document.createElement('span');
+    nameSpan.className = 'wifi-item-name';
+    nameSpan.textContent = net.ssid;
+
+    const metaSpan = document.createElement('span');
+    metaSpan.className = 'wifi-item-meta';
+
+    if (net.secured) {
+      metaSpan.innerHTML =
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">' +
+        '<rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>' +
+        '<path d="M7 11V7a5 5 0 0 1 10 0v4"></path>' +
+        '</svg>';
+    }
+
+    const sigSpan = document.createElement('span');
+    sigSpan.textContent = `${net.signal}%`;
+    metaSpan.appendChild(sigSpan);
+
+    btn.appendChild(nameSpan);
+    btn.appendChild(metaSpan);
+
+    btn.addEventListener('click', () => {
+      state.network.selectedSsid = net.ssid;
+      if (dom['input-wifi-ssid']) dom['input-wifi-ssid'].value = net.ssid;
+      renderWifiList(state.network.scannedNetworks);
+      if (dom['input-wifi-pass']) dom['input-wifi-pass'].focus();
+    });
+
+    frag.appendChild(btn);
+  }
+
+  listEl.appendChild(frag);
+  listEl.classList.remove('hidden');
+}
+
+async function scanWifiNetworks() {
+  setNetworkControlsBusy(true);
+  setNetFeedback('Scansione reti Wi-Fi in corso (può richiedere alcuni secondi)...');
+  try {
+    const data = await apiFetchJson('/api/wifi/scan', { method: 'GET' }, 20000);
+    const networks = Array.isArray(data.networks) ? data.networks : [];
+    state.network.scannedNetworks = networks;
+    renderWifiList(networks);
+    if (networks.length === 0) {
+      setNetFeedback('Nessuna rete Wi-Fi rilevata nelle vicinanze. Riprova o inserisci l\'SSID manualmente.');
+    } else {
+      setNetFeedback(`Trovate ${networks.length} reti Wi-Fi. Seleziona una rete dalla lista e inserisci la password.`);
+    }
+  } catch (err) {
+    setNetFeedback(`Scansione Wi-Fi fallita: ${err.message}`, true);
+  } finally {
+    setNetworkControlsBusy(false);
+  }
+}
+
+async function connectSelectedWifi() {
+  const ssid = (dom['input-wifi-ssid']?.value || '').trim();
+  const password = dom['input-wifi-pass']?.value || '';
+
+  if (!ssid) {
+    setNetFeedback('Seleziona una rete Wi-Fi dalla lista oppure inserisci il nome rete (SSID) prima di connettere.', true);
+    return;
+  }
+
+  setNetworkControlsBusy(true);
+  setNetFeedback(`Invio configurazione per "${ssid}" al Raspberry Pi...`);
+  try {
+    const data = await apiFetchJson(
+      '/api/wifi/connect',
+      {
+        method: 'POST',
+        body: JSON.stringify({ ssid, password }),
+      },
+      12000
+    );
+    const nextUrl = data.next_url || 'https://starfinder.local/';
+    const fallbackSec = data.fallback_timeout_s || 30;
+    const guidance =
+      data.message ||
+      `Il Raspberry Pi si sta collegando a ${ssid}. Ricollega il telefono alla stessa rete Wi-Fi e apri ${nextUrl}`;
+    setNetFeedback(
+      `${guidance} (Se la connessione non riesce entro ${fallbackSec}s, il Raspberry Pi riattiverà automaticamente l'hotspot ${state.network.apSsid} su ${state.network.apIp}.)`
+    );
+    if (dom['input-wifi-pass']) dom['input-wifi-pass'].value = '';
+    setTimeout(() => {
+      refreshNetworkStatus({ silent: true });
+    }, 6000);
+  } catch (err) {
+    setNetFeedback(`Connessione Wi-Fi non avviata: ${err.message}`, true);
+  } finally {
+    setNetworkControlsBusy(false);
+  }
+}
+
+async function switchToHotspotMode() {
+  setNetworkControlsBusy(true);
+  setNetFeedback(`Attivazione Modalità Campo (Hotspot ${state.network.apSsid}) in corso...`);
+  try {
+    const data = await apiFetchJson('/api/network/hotspot', { method: 'POST', body: '{}' }, 12000);
+    setNetFeedback(
+      data.message ||
+        `Ritorno a Modalità Campo in corso. Collega il telefono al Wi-Fi ${state.network.apSsid} e apri https://${state.network.apIp}/`
+    );
+    setTimeout(() => {
+      refreshNetworkStatus({ silent: true });
+    }, 5000);
+  } catch (err) {
+    setNetFeedback(`Impossibile attivare la Modalità Campo: ${err.message}`, true);
+  } finally {
+    setNetworkControlsBusy(false);
+  }
+}
+
+async function triggerSystemUpdate() {
+  if (!state.network.online) {
+    setNetFeedback('Connessione Internet assente. Collega prima il Raspberry Pi a una rete Wi-Fi in Modalità Manutenzione.', true);
+    return;
+  }
+
+  setNetworkControlsBusy(true);
+  setNetFeedback('Controllo e installazione aggiornamenti da GitHub in corso (non spegnere il Raspberry Pi)...');
+  try {
+    const data = await apiFetchJson('/api/system/update', { method: 'POST', body: '{}' }, 120000);
+    if (data.status === 'up_to_date') {
+      setNetFeedback(data.message || `StarFinder è già aggiornato (${data.revision || APP_VERSION}).`);
+    } else if (data.status === 'updated') {
+      setNetFeedback(
+        `${data.message || 'Aggiornamento completato!'} Riavvio servizio in corso — ricarica la pagina tra 5 secondi.`
+      );
+      setTimeout(() => {
+        window.location.reload();
+      }, 6000);
+    } else {
+      setNetFeedback(data.message || 'Risposta aggiornamento ricevuta.');
+    }
+  } catch (err) {
+    setNetFeedback(`Aggiornamento sistema fallito: ${err.message}`, true);
+  } finally {
+    setNetworkControlsBusy(false);
+  }
+}
+
+/* ==========================================================================
    Navigation & UI Event Bindings
    ========================================================================== */
 
@@ -1012,6 +1349,8 @@ function switchView(viewId) {
   if (viewId === 'view-catalog') {
     refreshCatalogData();
     renderCatalogList();
+  } else if (viewId === 'view-setup') {
+    refreshNetworkStatus({ silent: true });
   }
 }
 
@@ -1162,6 +1501,13 @@ function bindEvents() {
     stopSimulator();
     disconnectWebSocket(false);
   });
+
+  // Setup: Connectivity & OTA Maintenance
+  if (dom['btn-wifi-scan']) dom['btn-wifi-scan'].addEventListener('click', scanWifiNetworks);
+  if (dom['btn-net-refresh']) dom['btn-net-refresh'].addEventListener('click', () => refreshNetworkStatus({ silent: false }));
+  if (dom['btn-wifi-connect']) dom['btn-wifi-connect'].addEventListener('click', connectSelectedWifi);
+  if (dom['btn-net-hotspot']) dom['btn-net-hotspot'].addEventListener('click', switchToHotspotMode);
+  if (dom['btn-sys-update']) dom['btn-sys-update'].addEventListener('click', triggerSystemUpdate);
 }
 
 /* ==========================================================================
@@ -1229,6 +1575,7 @@ function init() {
     renderPushToHud();
     connectWebSocket();
   }
+  refreshNetworkStatus({ silent: true });
 }
 
 document.addEventListener('DOMContentLoaded', init);
