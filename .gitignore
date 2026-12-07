@@ -27,3 +27,6 @@ desktop.ini
 .cache/
 .env
 .env.local
+
+# Test captures
+tests/output/

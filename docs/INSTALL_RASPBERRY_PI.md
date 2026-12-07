@@ -56,6 +56,9 @@ sudo systemctl restart starfinder
 
 # Controllo alimentazione / undervoltage
 vcgencmd get_throttled
+
+# Suite test CLI diagnostici (PWA, MPU-6050, scatto camera)
+~/StarFinder/tests/run_all.sh
 ```
 
 ---

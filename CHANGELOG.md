@@ -15,6 +15,13 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
 ## [v0.2.2] - 2026-12-04
 
 ### Added
+- **Suite di Test CLI Diagnostici (`tests/`):**
+  - `tests/test_pwa_connection.py`: verifica HTTP (`:80`), HTTPS (`:443`) e telemetria WebSocket (`ws://` / `wss://`).
+  - `tests/test_mpu6050.py`: test lettura I2C (`0x68`) su 5 campioni accelerometro/giroscopio e verifica anti-freeze.
+  - `tests/test_mpu_orientation.py`: test interattivo guidato in 3 step per verificare l'orientamento fisico della schedina MPU-6050 (Altitudine + Azimut).
+  - `tests/test_camera.py`: scatto reale OV5647 in `tests/output/` con verifica risoluzione, dimensione (>10 KB) e luminosità.
+  - `tests/test_camera_live.py`: streaming MJPEG live neutro su porta `8888` con esatta risoluzione, FPS target e FPS reali di StarFinder.
+  - `tests/run_all.sh` (`--interactive` opzionale) e `tests/README.md`; aggiunta `tests/output/` a `.gitignore`.
 - **Supporto HTTPS (:443) & WSS locale per Geolocation GPS e GitHub Pages:**
   - Generazione idempotente del certificato X.509 autofirmato (valido 10 anni, con SAN per `DNS:starfinder.local`, `DNS:localhost`, `IP:127.0.0.1`, `IP:192.168.4.1` e IP locale corrente) in `/etc/starfinder/ssl/{cert.pem,key.pem}` dentro `install.sh`, `update.sh` e `pi-server/setup_pi.sh`.
   - Riavvio automatico di `starfinder.service` in `pi-server/setup_pi.sh` (`daemon-reload` + `enable --now` / `restart`) e verifica automatica di entrambe le porte `80` (HTTP) e `443` (HTTPS) al termine di `update.sh`.

@@ -63,6 +63,13 @@ StarFinder/
 │
 ├── install.sh                  # Script di installazione rapida one-line per Raspberry Pi OS
 ├── update.sh                   # Script di aggiornamento rapido (git, dipendenze, restart systemd)
+├── tests/                      # Suite di test CLI diagnostici (PWA, MPU-6050, Camera, Live MJPEG)
+│   ├── run_all.sh              # Runner automatico con tabella riepilogativa [PASS/FAIL/SKIP]
+│   ├── test_pwa_connection.py  # Verifica HTTP (:80), HTTPS (:443) e WebSocket ws/wss
+│   ├── test_mpu6050.py         # Lettura I2C MPU-6050 (0x68) su 5 campioni
+│   ├── test_mpu_orientation.py # Test guidato orientamento assi Alt/Az sul telescopio
+│   ├── test_camera.py          # Scatto foto reale OV5647 in tests/output/
+│   └── test_camera_live.py     # Streaming MJPEG live (:8888) con parametri reali StarFinder
 ├── README.md                   # Panoramica e guida rapida
 ├── CHANGELOG.md                # Storico rilasci (Keep a Changelog)
 ├── ROADMAP.md                  # Piano evolutivo (v0.2.0 → v1.0.0)
@@ -160,6 +167,26 @@ Lo script scarica automaticamente le novità da GitHub (preservando database ste
 ```bash
 curl -sSL https://raw.githubusercontent.com/debartoloa/StarFinder/main/install.sh | bash
 ```
+
+---
+
+## Test CLI sul Raspberry Pi (`tests/`)
+
+Per verificare rapidamente rete/PWA, MPU-6050 e camera OV5647 direttamente dal terminale del Raspberry Pi:
+
+```bash
+# Suite automatica (PWA 80/443 + WS/WSS, MPU-6050 I2C, scatto camera)
+~/StarFinder/tests/run_all.sh
+
+# Include anche il test interattivo di orientamento fisico MPU-6050
+~/StarFinder/tests/run_all.sh --interactive
+
+# Streaming MJPEG live della camera (:8888) — richiede servizio fermo
+sudo systemctl stop starfinder
+~/StarFinder/pi-server/venv/bin/python ~/StarFinder/tests/test_camera_live.py
+```
+
+> Tutti i dettagli sui singoli script in [tests/README.md](tests/README.md).
 
 ---
 
