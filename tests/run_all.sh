@@ -2,7 +2,7 @@
 set -uo pipefail
 
 # ==============================================================================
-# StarFinder CLI Diagnostic Runner
+# StarFinder CLI Diagnostic Runner (Orchestrazione automatica starfinder.service)
 # Uso:
 #   ./tests/run_all.sh
 #   ./tests/run_all.sh --interactive   (include test_mpu_orientation.py)
@@ -11,6 +11,7 @@ set -uo pipefail
 TESTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${TESTS_DIR}/.." && pwd)"
 VENV_PY="${REPO_ROOT}/pi-server/venv/bin/python"
+SERVICE_NAME="starfinder.service"
 
 if [[ -x "${VENV_PY}" ]]; then
   PYTHON_BIN="${VENV_PY}"
@@ -26,6 +27,52 @@ for arg in "$@"; do
       ;;
   esac
 done
+
+HAS_SERVICE=0
+WAS_ACTIVE="not-installed"
+SERVICE_RESTORED=0
+if command -v systemctl >/dev/null 2>&1 && [[ -d /run/systemd/system ]] && \
+   { [[ -f "/etc/systemd/system/${SERVICE_NAME}" ]] || systemctl list-unit-files 2>/dev/null | grep -q "^${SERVICE_NAME}"; }; then
+  HAS_SERVICE=1
+  WAS_ACTIVE="$(systemctl is-active "${SERVICE_NAME}" 2>/dev/null || echo inactive)"
+fi
+
+restore_service() {
+  if [[ "${HAS_SERVICE}" -eq 1 && "${SERVICE_RESTORED}" -eq 0 ]]; then
+    SERVICE_RESTORED=1
+    if [[ "${WAS_ACTIVE}" == "active" ]]; then
+      echo ""
+      echo "[INFO] Ripristino stato iniziale: riavvio ${SERVICE_NAME}..."
+      sudo systemctl start "${SERVICE_NAME}" >/dev/null 2>&1 || true
+    else
+      sudo systemctl stop "${SERVICE_NAME}" >/dev/null 2>&1 || true
+    fi
+  fi
+}
+
+trap restore_service EXIT
+
+wait_for_ports() {
+  local max_wait=10
+  local i=0
+  while [[ "${i}" -lt "${max_wait}" ]]; do
+    local p80=0
+    local p443=0
+    if command -v curl >/dev/null 2>&1; then
+      curl -fsS --max-time 1 "http://127.0.0.1/api/status" >/dev/null 2>&1 && p80=1 || true
+      curl -kfsS --max-time 1 "https://127.0.0.1/api/status" >/dev/null 2>&1 && p443=1 || true
+    elif command -v ss >/dev/null 2>&1; then
+      ss -tln 2>/dev/null | grep -q ":80 " && p80=1 || true
+      ss -tln 2>/dev/null | grep -q ":443 " && p443=1 || true
+    fi
+    if [[ "${p80}" -eq 1 && "${p443}" -eq 1 ]]; then
+      return 0
+    fi
+    sleep 1
+    i=$((i + 1))
+  done
+  return 1
+}
 
 declare -a NAMES=()
 declare -a STATUSES=()
@@ -49,12 +96,47 @@ run_step() {
   fi
 }
 
+# ------------------------------------------------------------------------------
+# Fase 1: Test di rete / PWA (richiede starfinder.service attivo su :80 e :443)
+# ------------------------------------------------------------------------------
+if [[ "${HAS_SERVICE}" -eq 1 ]]; then
+  echo "[INFO] Stato iniziale ${SERVICE_NAME}: ${WAS_ACTIVE}"
+  if [[ "${WAS_ACTIVE}" != "active" ]]; then
+    echo "[INFO] Fase 1 (PWA): avvio temporaneo di ${SERVICE_NAME}..."
+    sudo systemctl start "${SERVICE_NAME}" || true
+  fi
+  echo "[INFO] Attesa disponibilità porte 80 e 443 (max 10s)..."
+  if wait_for_ports; then
+    echo "[OK]   Porte 80 e 443 pronte."
+  else
+    echo "[WARN] Timeout attesa porte 80/443: proseguo comunque con test_pwa_connection.py."
+  fi
+fi
+
 run_step "PWA HTTP/HTTPS & WebSocket" "${TESTS_DIR}/test_pwa_connection.py"
+
+# ------------------------------------------------------------------------------
+# Fase 2: Test hardware esclusivi (ferma starfinder.service per liberare I2C/CSI)
+# ------------------------------------------------------------------------------
+if [[ "${HAS_SERVICE}" -eq 1 ]]; then
+  echo ""
+  echo "[INFO] Fase 2 (Hardware): arresto ${SERVICE_NAME} per liberare bus I2C e camera CSI..."
+  sudo systemctl stop "${SERVICE_NAME}" || true
+  sleep 1
+fi
+
 run_step "MPU-6050 I2C (0x68)" "${TESTS_DIR}/test_mpu6050.py"
 run_step "Camera CSI OV5647 (Scatto)" "${TESTS_DIR}/test_camera.py"
 
 if [[ "${INTERACTIVE}" -eq 1 ]]; then
   run_step "MPU-6050 Orientamento Guidato" "${TESTS_DIR}/test_mpu_orientation.py"
+fi
+
+# Ripristina subito lo stato iniziale prima di stampare la tabella finale
+restore_service
+FINAL_SERVICE_STATE="not-installed"
+if [[ "${HAS_SERVICE}" -eq 1 ]]; then
+  FINAL_SERVICE_STATE="$(systemctl is-active "${SERVICE_NAME}" 2>/dev/null || echo inactive)"
 fi
 
 echo ""
@@ -68,6 +150,8 @@ for i in "${!NAMES[@]}"; do
     HAS_FAIL=1
   fi
 done
+echo "------------------------------------------------------------------"
+echo "  Stato finale ${SERVICE_NAME}: ${FINAL_SERVICE_STATE} (iniziale: ${WAS_ACTIVE})"
 echo "=================================================================="
 
 exit "${HAS_FAIL}"

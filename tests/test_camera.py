@@ -35,7 +35,14 @@ def _is_service_active() -> bool:
     return rc == 0
 
 
-def _capture_with_rpicam(out_path: Path) -> Tuple[bool, str]:
+def _capture_with_rpicam(out_path: Path) -> Tuple[str, str]:
+    """
+    Returns (status, detail):
+      - ('ok', tool_name)
+      - ('no_camera', reason) -> stop immediately without noisy OpenCV/GStreamer fallbacks
+      - ('error', reason)
+      - ('unavailable', reason)
+    """
     for cmd_name in ("rpicam-still", "libcamera-still"):
         exe = shutil.which(cmd_name)
         if not exe:
@@ -50,11 +57,14 @@ def _capture_with_rpicam(out_path: Path) -> Tuple[bool, str]:
         ]
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
         if res.returncode == 0 and out_path.exists():
-            return True, cmd_name
-        err = (res.stderr or res.stdout or "").strip().splitlines()
-        hint = err[-1] if err else f"exit code {res.returncode}"
-        return False, f"{cmd_name} fallito: {hint}"
-    return False, "rpicam-still/libcamera-still non trovato"
+            return "ok", cmd_name
+        combined = f"{res.stderr or ''}\n{res.stdout or ''}"
+        if "no cameras available" in combined.lower():
+            return "no_camera", f"{cmd_name}: no cameras available"
+        err_lines = [ln.strip() for ln in combined.strip().splitlines() if ln.strip()]
+        hint = err_lines[-1] if err_lines else f"exit code {res.returncode}"
+        return "error", f"{cmd_name} fallito: {hint}"
+    return "unavailable", "rpicam-still/libcamera-still non trovato"
 
 
 def _capture_with_picamera2(out_path: Path) -> Tuple[bool, str]:
@@ -134,12 +144,21 @@ def main() -> int:
 
     errors = []
     backend_used: Optional[str] = None
-    for fn in (_capture_with_rpicam, _capture_with_picamera2, _capture_with_opencv):
-        ok, info = fn(out_path)
-        if ok:
-            backend_used = info
-            break
-        errors.append(info)
+
+    rpi_status, rpi_info = _capture_with_rpicam(out_path)
+    if rpi_status == "ok":
+        backend_used = rpi_info
+    elif rpi_status == "no_camera":
+        print("[SKIP] Nessuna camera CSI collegata.")
+        return 2
+    else:
+        errors.append(rpi_info)
+        for fn in (_capture_with_picamera2, _capture_with_opencv):
+            ok, info = fn(out_path)
+            if ok:
+                backend_used = info
+                break
+            errors.append(info)
 
     if not backend_used:
         print("[SKIP] Nessuna camera fisica rilevata o accessibile.")
