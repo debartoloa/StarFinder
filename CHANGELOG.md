@@ -12,6 +12,18 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
   - Controllo automatico `vcgencmd get_throttled` con avviso esplicito in caso di undervoltage (`0x50000` o bit di undervoltage attivi).
 - Aggiornati `README.md` e `docs/INSTALL_RASPBERRY_PI.md` con diagnostica alimentazione e URL coerenti (`http://<ip>/`, `http://192.168.4.1/`, `http://starfinder.local/`).
 
+## [v0.2.4] - 2026-12-07
+
+### Changed
+- **Pillola di stato rete persistente nell'header PWA (`pwa-client/`):**
+  - Aggiunta nella barra superiore una pillola cliccabile sempre visibile (`CAMPO · Hotspot` in rosso notturno oppure `CASA · <SSID>` in ambra evidenziato) che porta direttamente alla card Rete nella scheda Setup.
+- **Selettore a due schede (Segmented Control) nella scheda Setup:**
+  - Sostituiti i controlli sparsi con il selettore unico **`CAMPO (Hotspot)`** vs **`CASA / AGGIORNA (Wi-Fi)`**.
+  - Nella scheda **CAMPO** è visibile lo stato dell'Access Point `StarFinder` e il pulsante grande **Passa a Modalità Campo (Offline)** quando il Pi è collegato a un Wi-Fi esterno.
+  - Nella scheda **CASA / AGGIORNA** la scansione reti (`/api/wifi/scan`) si apre automaticamente, e il pulsante **Aggiorna StarFinder** viene mostrato attivo solo con Internet disponibile (altrimenti sostituito da *"Collegati a un Wi-Fi per verificare aggiornamenti"*).
+- **Auto-switch di rete al boot (`pi-server/network_manager.py`, `pi-server/ws_server.py`):**
+  - All'avvio del servizio, `ensure_boot_connectivity(wait_seconds=15.0)` attende fino a 15 secondi l'eventuale connessione automatica a una rete Wi-Fi client salvata (es. router di casa); se nessuna rete nota si connette (es. sul campo), attiva automaticamente l'hotspot `StarFinder` (`192.168.4.1`), mantenendo il fallback di sicurezza a 30 secondi sui tentativi manuali di connessione Wi-Fi.
+
 ## [v0.2.3] - 2026-12-07
 
 ### Added

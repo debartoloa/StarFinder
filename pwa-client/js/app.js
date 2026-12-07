@@ -33,7 +33,7 @@ import {
   getDefaultWsUrl,
 } from './storage.js';
 
-export const APP_VERSION = 'v0.2.3';
+export const APP_VERSION = 'v0.2.4';
 
 /**
  * Explicit Finite State Machine (FSM)
@@ -104,6 +104,8 @@ const state = {
     busy: false,
     scannedNetworks: [],
     selectedSsid: '',
+    activeTab: 'campo', // 'campo' | 'casa'
+    userPickedTab: false,
   },
 };
 
@@ -117,6 +119,8 @@ function cacheDom() {
     'btn-header-dimmer',
     'header-brightness-val',
     'fsm-badge',
+    'btn-header-net-pill',
+    'header-net-pill-text',
     'status-banner',
     'status-banner-spinner',
     'status-banner-title',
@@ -195,7 +199,15 @@ function cacheDom() {
     'ws-diag-text',
     'btn-ws-connect',
     'btn-ws-disconnect',
+    'card-network',
     'net-mode-badge',
+    'btn-tab-campo',
+    'btn-tab-casa',
+    'panel-net-campo',
+    'panel-net-casa',
+    'net-campo-title',
+    'net-campo-badge',
+    'net-campo-meta',
     'net-status-title',
     'net-online-badge',
     'net-status-meta',
@@ -208,6 +220,7 @@ function cacheDom() {
     'net-feedback',
     'btn-net-hotspot',
     'btn-sys-update',
+    'sys-update-offline-msg',
   ];
   for (const id of ids) {
     dom[id] = document.getElementById(id);
@@ -1105,33 +1118,110 @@ function setNetworkControlsBusy(busy) {
   }
 }
 
+function setNetworkTab(tab, { userInitiated = false, autoScan = false } = {}) {
+  const target = tab === 'casa' ? 'casa' : 'campo';
+  state.network.activeTab = target;
+  if (userInitiated) state.network.userPickedTab = true;
+
+  const isCampo = target === 'campo';
+  if (dom['btn-tab-campo']) {
+    dom['btn-tab-campo'].classList.toggle('active', isCampo);
+    dom['btn-tab-campo'].setAttribute('aria-selected', String(isCampo));
+  }
+  if (dom['btn-tab-casa']) {
+    dom['btn-tab-casa'].classList.toggle('active', !isCampo);
+    dom['btn-tab-casa'].classList.toggle('is-casa', !isCampo);
+    dom['btn-tab-casa'].setAttribute('aria-selected', String(!isCampo));
+  }
+  if (dom['panel-net-campo']) dom['panel-net-campo'].classList.toggle('hidden', !isCampo);
+  if (dom['panel-net-casa']) dom['panel-net-casa'].classList.toggle('hidden', isCampo);
+
+  if (!isCampo && autoScan && state.network.scannedNetworks.length === 0 && !state.network.busy) {
+    scanWifiNetworks();
+  }
+}
+
 function renderNetworkStatus() {
   const net = state.network;
   if (!dom['net-mode-badge']) return;
 
+  // 1. Persistent Header Status Pill
+  if (dom['btn-header-net-pill'] && dom['header-net-pill-text']) {
+    const pill = dom['btn-header-net-pill'];
+    pill.classList.remove('mode-campo', 'mode-casa', 'mode-offline');
+    if (net.mode === 'client') {
+      pill.classList.add('mode-casa');
+      dom['header-net-pill-text'].textContent = `CASA · ${net.ssid || 'Wi-Fi'}`;
+    } else if (net.mode === 'hotspot') {
+      pill.classList.add('mode-campo');
+      dom['header-net-pill-text'].textContent = 'CAMPO · Hotspot';
+    } else {
+      pill.classList.add('mode-offline');
+      dom['header-net-pill-text'].textContent = net.mode === 'offline' ? 'RETE · Offline' : 'CAMPO · Hotspot';
+    }
+  }
+
+  // Auto-select matching tab on first load before user manually taps a tab
+  if (!net.userPickedTab && (net.mode === 'hotspot' || net.mode === 'client')) {
+    setNetworkTab(net.mode === 'client' ? 'casa' : 'campo', { userInitiated: false, autoScan: false });
+  }
+
+  // 2. Card Header Badge
+  dom['net-mode-badge'].classList.remove('is-amber');
   if (net.mode === 'hotspot') {
-    dom['net-mode-badge'].textContent = 'CAMPO (AP)';
-    dom['net-status-title'].textContent = 'Modalità Campo — Offline';
-    dom['net-status-meta'].textContent =
-      `Hotspot attivo: ${net.ssid || net.apSsid} · IP: ${net.ip || net.apIp} · Pronto per osservazione sotto le stelle.`;
+    dom['net-mode-badge'].textContent = 'CAMPO · AP';
   } else if (net.mode === 'client') {
-    dom['net-mode-badge'].textContent = 'MANUTENZIONE';
-    dom['net-status-title'].textContent = `Modalità Manutenzione — Connesso a ${net.ssid || 'Wi-Fi'}`;
-    dom['net-status-meta'].textContent =
-      `IP: ${net.ip || 'assegnazione...'} · Indirizzo locale: https://starfinder.local/`;
+    dom['net-mode-badge'].textContent = 'CASA · WI-FI';
+    dom['net-mode-badge'].classList.add('is-amber');
   } else if (net.mode === 'offline') {
     dom['net-mode-badge'].textContent = 'OFFLINE';
-    dom['net-status-title'].textContent = 'Rete Wi-Fi non attiva';
-    dom['net-status-meta'].textContent =
-      'Il Raspberry Pi non è connesso a nessuna rete. Puoi avviare una scansione o tornare in Modalità Campo.';
   } else {
     dom['net-mode-badge'].textContent = 'VERIFICA...';
-    dom['net-status-title'].textContent = 'Stato rete Raspberry Pi non verificato';
+  }
+
+  // 3. CAMPO (Hotspot) Panel
+  if (dom['net-campo-title'] && dom['net-campo-badge'] && dom['net-campo-meta']) {
+    if (net.mode === 'hotspot') {
+      dom['net-campo-title'].textContent = `Access Point ${net.ssid || net.apSsid}`;
+      dom['net-campo-badge'].textContent = 'ATTIVO';
+      dom['net-campo-meta'].textContent =
+        `Modalità Campo attiva su ${net.ip || net.apIp}. Nessuna connessione Internet richiesta sotto le stelle.`;
+    } else {
+      dom['net-campo-title'].textContent = `Access Point ${net.apSsid}`;
+      dom['net-campo-badge'].textContent = 'IN STANDBY';
+      dom['net-campo-meta'].textContent =
+        `Il Raspberry Pi è attualmente su "${net.ssid || 'rete esterna'}". Premi il pulsante qui sotto per tornare offline sul campo.`;
+    }
+  }
+  if (dom['btn-net-hotspot']) {
+    dom['btn-net-hotspot'].classList.toggle('hidden', net.mode === 'hotspot');
+  }
+
+  // 4. CASA / AGGIORNA (Wi-Fi) Panel
+  if (net.mode === 'client') {
+    dom['net-status-title'].textContent = `Connesso a ${net.ssid || 'Wi-Fi'}`;
+    dom['net-status-meta'].textContent =
+      `IP: ${net.ip || 'assegnazione...'} · Indirizzo locale: https://starfinder.local/`;
+  } else if (net.mode === 'hotspot') {
+    dom['net-status-title'].textContent = 'Nessun Wi-Fi esterno connesso';
+    dom['net-status-meta'].textContent =
+      'Seleziona una rete Wi-Fi qui sotto per collegare il Raspberry Pi a casa o all\'hotspot dello smartphone.';
+  } else {
+    dom['net-status-title'].textContent = 'Rete Wi-Fi non attiva';
+    dom['net-status-meta'].textContent =
+      'Avvia una scansione per collegare il Raspberry Pi a una rete Wi-Fi oppure attiva la Modalità Campo.';
   }
 
   dom['net-online-badge'].textContent = net.online ? 'INTERNET OK' : 'OFFLINE';
+  dom['net-online-badge'].classList.toggle('is-amber', Boolean(net.online));
+
+  // Show Update button ONLY when Pi has Internet; otherwise show explicit guidance message
   if (dom['btn-sys-update']) {
+    dom['btn-sys-update'].classList.toggle('hidden', !net.online);
     dom['btn-sys-update'].disabled = net.busy || !net.online;
+  }
+  if (dom['sys-update-offline-msg']) {
+    dom['sys-update-offline-msg'].classList.toggle('hidden', Boolean(net.online));
   }
 }
 
@@ -1503,6 +1593,24 @@ function bindEvents() {
   });
 
   // Setup: Connectivity & OTA Maintenance
+  if (dom['btn-header-net-pill']) {
+    dom['btn-header-net-pill'].addEventListener('click', () => {
+      switchView('view-setup');
+      if (dom['card-network']) {
+        dom['card-network'].scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    });
+  }
+  if (dom['btn-tab-campo']) {
+    dom['btn-tab-campo'].addEventListener('click', () => {
+      setNetworkTab('campo', { userInitiated: true, autoScan: false });
+    });
+  }
+  if (dom['btn-tab-casa']) {
+    dom['btn-tab-casa'].addEventListener('click', () => {
+      setNetworkTab('casa', { userInitiated: true, autoScan: true });
+    });
+  }
   if (dom['btn-wifi-scan']) dom['btn-wifi-scan'].addEventListener('click', scanWifiNetworks);
   if (dom['btn-net-refresh']) dom['btn-net-refresh'].addEventListener('click', () => refreshNetworkStatus({ silent: false }));
   if (dom['btn-wifi-connect']) dom['btn-wifi-connect'].addEventListener('click', connectSelectedWifi);

@@ -343,6 +343,72 @@ class NetworkManagerController:
                 return True
         return False
 
+    async def ensure_boot_connectivity(
+        self,
+        wait_seconds: float = 15.0,
+        poll_interval: float = 1.5,
+    ) -> str:
+        """Boot auto-switch: wait up to 15s for a known client Wi-Fi, else start Hotspot."""
+        if not self._has_nmcli or self.simulate:
+            return "simulated"
+
+        deadline = time.monotonic() + max(0.0, wait_seconds)
+        logger.info(
+            "Boot auto-switch: attendo fino a %.0fs eventuale connessione a una rete Wi-Fi salvata...",
+            wait_seconds,
+        )
+
+        has_wifi_device = False
+        while True:
+            # Do not interfere if user manually triggered a switch or update
+            if self.state in (NetworkState.CONNECTING, NetworkState.UPDATING):
+                return "aborted"
+
+            rc, out, _ = await self._run_cmd(
+                ["nmcli", "-t", "-f", "TYPE,STATE,CONNECTION", "dev", "status"],
+                timeout=5.0,
+            )
+            if rc == 0:
+                for line in out.splitlines():
+                    parts = re.split(r"(?<!\\):", line)
+                    if len(parts) >= 3 and parts[0] == "wifi":
+                        has_wifi_device = True
+                        dev_state = parts[1].strip()
+                        con_name = _unescape_nmcli_field(parts[2])
+                        if dev_state == "connected" and con_name:
+                            is_ap = con_name in (self.ap_ssid, "StarFinder", "StarFinder-AP")
+                            if not is_ap:
+                                self.transition_to(NetworkState.CLIENT, f"boot wifi client={con_name}")
+                                self.last_message = f"Connesso automaticamente alla rete Wi-Fi {con_name}."
+                                logger.info("Boot auto-switch: rete Wi-Fi nota '%s' connessa.", con_name)
+                                return "client"
+                            self.transition_to(NetworkState.HOTSPOT, f"boot hotspot={con_name}")
+                            logger.info("Boot auto-switch: hotspot '%s' già attivo.", con_name)
+                            return "hotspot"
+
+            if time.monotonic() >= deadline:
+                break
+            await asyncio.sleep(min(poll_interval, max(0.2, deadline - time.monotonic())))
+
+        if not has_wifi_device:
+            logger.info("Boot auto-switch: nessuna interfaccia Wi-Fi rilevata, salto attivazione hotspot.")
+            return "no_wifi"
+
+        logger.info(
+            "Boot auto-switch: nessuna rete Wi-Fi nota connessa entro %.0fs -> attivo Hotspot %s (%s).",
+            wait_seconds,
+            self.ap_ssid,
+            self.ap_ip,
+        )
+        ok = await self._activate_hotspot_now()
+        if ok:
+            self.last_message = f"Modalità Campo attiva automaticamente ({self.ap_ssid} · {self.ap_ip})."
+            return "hotspot"
+
+        self.last_error = f"Impossibile attivare automaticamente l'hotspot {self.ap_ssid} al boot."
+        self.transition_to(NetworkState.ERROR, "boot hotspot activation failed")
+        return "error"
+
     async def _connect_with_fallback(self, ssid: str, password: str, timeout_s: float = 30.0) -> None:
         # Grace delay so HTTP 200 JSON response flushes to the smartphone before wlan0 drops AP
         await asyncio.sleep(0.8)

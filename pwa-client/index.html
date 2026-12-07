@@ -17,7 +17,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./css/style.css?v=0.2.3">
+  <link rel="stylesheet" href="./css/style.css?v=0.2.4">
 </head>
 <body>
   <!-- Software OLED Brightness Dimmer Overlay (15% - 100%) -->
@@ -26,29 +26,41 @@
   <div id="app-container">
     <!-- Sticky Header (iOS Safe-Area Top) -->
     <header class="app-header">
-      <div class="header-brand">
-        <svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <circle cx="12" cy="12" r="9"></circle>
-          <circle cx="12" cy="12" r="2.5"></circle>
-          <line x1="12" y1="2" x2="12" y2="6"></line>
-          <line x1="12" y1="18" x2="12" y2="22"></line>
-          <line x1="2" y1="12" x2="6" y2="12"></line>
-          <line x1="18" y1="12" x2="22" y2="12"></line>
-        </svg>
-        <div class="brand-text">
-          <h1 class="app-title">StarFinder</h1>
-          <span id="app-version-badge" class="version-badge">v0.2.3</span>
+      <div class="header-top-row">
+        <div class="header-brand">
+          <svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"></circle>
+            <circle cx="12" cy="12" r="2.5"></circle>
+            <line x1="12" y1="2" x2="12" y2="6"></line>
+            <line x1="12" y1="18" x2="12" y2="22"></line>
+            <line x1="2" y1="12" x2="6" y2="12"></line>
+            <line x1="18" y1="12" x2="22" y2="12"></line>
+          </svg>
+          <div class="brand-text">
+            <h1 class="app-title">StarFinder</h1>
+            <span id="app-version-badge" class="version-badge">v0.2.4</span>
+          </div>
+        </div>
+
+        <div class="header-status-group">
+          <button id="btn-header-dimmer" class="icon-pill" type="button" aria-label="Luminosità notturna">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+            </svg>
+            <span id="header-brightness-val">100%</span>
+          </button>
+          <div id="fsm-badge" class="fsm-badge state-idle" role="status" aria-live="polite">IDLE</div>
         </div>
       </div>
 
-      <div class="header-status-group">
-        <button id="btn-header-dimmer" class="icon-pill" type="button" aria-label="Luminosità notturna">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+      <div class="header-net-row">
+        <button id="btn-header-net-pill" class="net-header-pill mode-campo" type="button" aria-label="Stato rete Raspberry Pi — apri impostazioni rete">
+          <span class="net-pill-dot" aria-hidden="true"></span>
+          <span id="header-net-pill-text">CAMPO · Hotspot</span>
+          <svg class="net-pill-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+            <polyline points="9 18 15 12 9 6"></polyline>
           </svg>
-          <span id="header-brightness-val">100%</span>
         </button>
-        <div id="fsm-badge" class="fsm-badge state-idle" role="status" aria-live="polite">IDLE</div>
       </div>
     </header>
 
@@ -417,63 +429,15 @@
           </div>
         </article>
 
-        <!-- Connectivity & OTA Maintenance (Field Hotspot vs Wi-Fi Client) -->
-        <article class="card">
+        <!-- Connectivity & OTA Maintenance (Field Hotspot vs Home Wi-Fi Segmented Control) -->
+        <article id="card-network" class="card">
           <div class="card-header-row">
-            <h3 class="card-title">Connettività &amp; Manutenzione</h3>
+            <h3 class="card-title">Modalità Rete &amp; Aggiornamenti</h3>
             <span id="net-mode-badge" class="mini-badge">VERIFICA...</span>
           </div>
 
-          <div class="net-status-box mt-8">
-            <div class="net-status-top">
-              <strong id="net-status-title">Controllo rete Raspberry Pi...</strong>
-              <span id="net-online-badge" class="mini-badge">OFFLINE</span>
-            </div>
-            <p id="net-status-meta" class="helper-text">Modalità Campo (Hotspot Offline) predefinita sotto le stelle; collega a una rete Wi-Fi per aggiornamenti.</p>
-          </div>
-
-          <div class="btn-grid-2 mt-12">
-            <button id="btn-wifi-scan" class="btn btn-primary" type="button">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                <path d="M5 12.55a11 11 0 0 1 14.08 0"></path>
-                <path d="M1.42 9a16 16 0 0 1 21.16 0"></path>
-                <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
-                <line x1="12" y1="20" x2="12.01" y2="20"></line>
-              </svg>
-              <span>Cerca reti Wi-Fi</span>
-            </button>
-            <button id="btn-net-refresh" class="btn btn-secondary" type="button">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                <polyline points="23 4 23 10 17 10"></polyline>
-                <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
-              </svg>
-              <span>Aggiorna stato</span>
-            </button>
-          </div>
-
-          <div id="wifi-list" class="wifi-list hidden mt-12" role="listbox" aria-label="Reti Wi-Fi disponibili"></div>
-
-          <div class="net-connect-form mt-12">
-            <div class="field-group">
-              <label for="input-wifi-ssid">Rete Wi-Fi (Modalità Manutenzione)</label>
-              <input id="input-wifi-ssid" type="text" class="text-input" placeholder="Seleziona dalla lista o inserisci SSID" autocomplete="off" spellcheck="false">
-            </div>
-            <div class="field-group mt-8">
-              <label for="input-wifi-pass">Password Wi-Fi</label>
-              <input id="input-wifi-pass" type="password" class="text-input" placeholder="Lascia vuoto per rete aperta" autocomplete="off">
-            </div>
-            <button id="btn-wifi-connect" class="btn btn-primary btn-full mt-8" type="button">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                <polyline points="20 6 9 17 4 12"></polyline>
-              </svg>
-              <span>Connetti</span>
-            </button>
-          </div>
-
-          <div id="net-feedback" class="inline-feedback hidden" role="status" aria-live="polite"></div>
-
-          <div class="btn-grid-2 mt-12">
-            <button id="btn-net-hotspot" class="btn btn-secondary" type="button">
+          <div class="net-segmented mt-12" role="tablist" aria-label="Selettore modalità rete">
+            <button id="btn-tab-campo" class="net-seg-btn active" type="button" role="tab" aria-selected="true" aria-controls="panel-net-campo">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                 <circle cx="12" cy="12" r="2"></circle>
                 <path d="M16.24 7.76a6 6 0 0 1 0 8.49"></path>
@@ -481,17 +445,105 @@
                 <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
                 <path d="M4.93 19.07a10 10 0 0 1 0-14.14"></path>
               </svg>
-              <span>Torna a Modalità Campo</span>
+              <span>CAMPO (Hotspot)</span>
             </button>
-            <button id="btn-sys-update" class="btn btn-secondary" type="button" disabled>
+            <button id="btn-tab-casa" class="net-seg-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-net-casa">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-                <polyline points="7 10 12 15 17 10"></polyline>
-                <line x1="12" y1="15" x2="12" y2="3"></line>
+                <path d="M5 12.55a11 11 0 0 1 14.08 0"></path>
+                <path d="M1.42 9a16 16 0 0 1 21.16 0"></path>
+                <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+                <line x1="12" y1="20" x2="12.01" y2="20"></line>
               </svg>
-              <span>Aggiorna Sistema</span>
+              <span>CASA / AGGIORNA (Wi-Fi)</span>
             </button>
           </div>
+
+          <!-- Panel 1: CAMPO (Hotspot Offline) -->
+          <div id="panel-net-campo" class="net-tab-panel mt-12" role="tabpanel" aria-labelledby="btn-tab-campo">
+            <div class="net-status-box">
+              <div class="net-status-top">
+                <strong id="net-campo-title">Access Point StarFinder</strong>
+                <span id="net-campo-badge" class="mini-badge">ATTIVO</span>
+              </div>
+              <p id="net-campo-meta" class="helper-text">Hotspot locale offline su 192.168.4.1 per osservazioni sotto le stelle senza Internet.</p>
+            </div>
+
+            <button id="btn-net-hotspot" class="btn btn-primary btn-full mt-12 hidden" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <circle cx="12" cy="12" r="2"></circle>
+                <path d="M16.24 7.76a6 6 0 0 1 0 8.49"></path>
+                <path d="M7.76 16.24a6 6 0 0 1 0-8.49"></path>
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+                <path d="M4.93 19.07a10 10 0 0 1 0-14.14"></path>
+              </svg>
+              <span>Passa a Modalità Campo (Offline)</span>
+            </button>
+          </div>
+
+          <!-- Panel 2: CASA / AGGIORNA (Client Wi-Fi & OTA) -->
+          <div id="panel-net-casa" class="net-tab-panel mt-12 hidden" role="tabpanel" aria-labelledby="btn-tab-casa">
+            <div class="net-status-box">
+              <div class="net-status-top">
+                <strong id="net-status-title">Nessun Wi-Fi esterno connesso</strong>
+                <span id="net-online-badge" class="mini-badge">OFFLINE</span>
+              </div>
+              <p id="net-status-meta" class="helper-text">Collega il Raspberry Pi al router di casa o all'hotspot dello smartphone per scaricare aggiornamenti.</p>
+            </div>
+
+            <div class="btn-grid-2 mt-12">
+              <button id="btn-wifi-scan" class="btn btn-primary" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M5 12.55a11 11 0 0 1 14.08 0"></path>
+                  <path d="M1.42 9a16 16 0 0 1 21.16 0"></path>
+                  <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+                  <line x1="12" y1="20" x2="12.01" y2="20"></line>
+                </svg>
+                <span>Cerca reti Wi-Fi</span>
+              </button>
+              <button id="btn-net-refresh" class="btn btn-secondary" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <polyline points="23 4 23 10 17 10"></polyline>
+                  <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+                </svg>
+                <span>Aggiorna stato</span>
+              </button>
+            </div>
+
+            <div id="wifi-list" class="wifi-list hidden mt-12" role="listbox" aria-label="Reti Wi-Fi disponibili"></div>
+
+            <div class="net-connect-form mt-12">
+              <div class="field-group">
+                <label for="input-wifi-ssid">Rete Wi-Fi</label>
+                <input id="input-wifi-ssid" type="text" class="text-input" placeholder="Seleziona dalla lista o inserisci SSID" autocomplete="off" spellcheck="false">
+              </div>
+              <div class="field-group mt-8">
+                <label for="input-wifi-pass">Password Wi-Fi</label>
+                <input id="input-wifi-pass" type="password" class="text-input" placeholder="Lascia vuoto per rete aperta" autocomplete="off">
+              </div>
+              <button id="btn-wifi-connect" class="btn btn-primary btn-full mt-8" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <polyline points="20 6 9 17 4 12"></polyline>
+                </svg>
+                <span>Connetti al Wi-Fi</span>
+              </button>
+            </div>
+
+            <div class="net-update-box mt-12">
+              <button id="btn-sys-update" class="btn btn-amber btn-full hidden" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="7 10 12 15 17 10"></polyline>
+                  <line x1="12" y1="15" x2="12" y2="3"></line>
+                </svg>
+                <span>Aggiorna StarFinder</span>
+              </button>
+              <p id="sys-update-offline-msg" class="helper-text net-update-offline">
+                Collegati a un Wi-Fi per verificare aggiornamenti
+              </p>
+            </div>
+          </div>
+
+          <div id="net-feedback" class="inline-feedback hidden" role="status" aria-live="polite"></div>
         </article>
 
         <!-- WebSocket Connection -->
@@ -555,6 +607,6 @@
     </nav>
   </div>
 
-  <script type="module" src="./js/app.js?v=0.2.3"></script>
+  <script type="module" src="./js/app.js?v=0.2.4"></script>
 </body>
 </html>
