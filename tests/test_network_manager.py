@@ -61,11 +61,15 @@ def test_known_wifi_10_limit_and_hotspot_protection() -> None:
 
 def test_visible_known_selection_and_iw_count() -> None:
     known = [
-        {"name": "Casa-WiFi", "uuid": "u1", "timestamp": 1733600100},
+        {"name": "netplan-wlan0-Casa-WiFi", "uuid": "u1", "timestamp": 1733600100},
         {"name": "iPhone-Hotspot", "uuid": "u2", "timestamp": 1733600200},
     ]
     visible_none = parse_nmcli_wifi_list("Vicino-1:80:WPA2\nVicino-2:65:WPA2\n")
     assert select_best_visible_known_network(visible_none, known) is None
+
+    visible_netplan = parse_nmcli_wifi_list("Vicino-1:95:WPA2\nCasa-WiFi:74:WPA2\n")
+    best_np = select_best_visible_known_network(visible_netplan, known)
+    assert best_np is not None and best_np["ssid"] == "Casa-WiFi" and best_np["profile"]["name"] == "netplan-wlan0-Casa-WiFi"
 
     visible_match = parse_nmcli_wifi_list("Vicino-1:95:WPA2\nCasa-WiFi:70:WPA2\niPhone-Hotspot:85:WPA2\n")
     best = select_best_visible_known_network(visible_match, known)

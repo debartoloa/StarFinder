@@ -125,20 +125,37 @@ def select_known_networks_and_prune(
     return ordered[:limit], ordered[limit:]
 
 
+def _infer_ssid_from_con_name(name: str) -> str:
+    """Strip Raspberry Pi OS netplan prefix (e.g. 'netplan-wlan0-WiFi-Sec' -> 'WiFi-Sec')."""
+    return re.sub(r"^netplan-wlan\d+-", "", name).strip() or name
+
+
 def select_best_visible_known_network(
     visible_networks: List[Dict[str, Any]],
     known_profiles: List[Dict[str, Any]],
 ) -> Optional[Dict[str, Any]]:
     """
     Match currently visible SSIDs against the kept known Wi-Fi profiles.
+    Matches both the explicit `ssid` (if present), `name`, and netplan-stripped `name`.
     Returns the best match (highest signal, tie-broken by newest timestamp) or None if none is visible.
     """
-    known_by_name = {str(p["name"]): p for p in known_profiles if p.get("name")}
+    known_by_ssid: Dict[str, Dict[str, Any]] = {}
+    for p in known_profiles:
+        name = str(p.get("name", "")).strip()
+        if not name:
+            continue
+        explicit_ssid = str(p.get("ssid", "")).strip()
+        inferred_ssid = _infer_ssid_from_con_name(name)
+        for key in {k for k in (explicit_ssid, name, inferred_ssid) if k}:
+            prev = known_by_ssid.get(key)
+            if prev is None or int(p.get("timestamp", 0)) > int(prev.get("timestamp", 0)):
+                known_by_ssid[key] = p
+
     candidates: List[Tuple[int, int, Dict[str, Any]]] = []
     for net in visible_networks:
         ssid = str(net.get("ssid", "")).strip()
-        if ssid and ssid in known_by_name:
-            prof = known_by_name[ssid]
+        if ssid and ssid in known_by_ssid:
+            prof = known_by_ssid[ssid]
             candidates.append(
                 (
                     int(net.get("signal", 0)),
