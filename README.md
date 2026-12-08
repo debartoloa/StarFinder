@@ -1,21 +1,21 @@
 # StarFinder (`v0.2.5`)
 
-Sistema open-source di puntamento astronomico **Push-To** basato su **plate solving offline**, progettato per funzionare su hardware compatto a basso costo (**Raspberry Pi 2 Model B** + camera **OV5647 NoIR 60° FOV**) e controllabile da qualsiasi smartphone o tablet tramite una **Progressive Web App (PWA)** ottimizzata per la visione notturna.
+Sistema open-source di puntamento astronomico **Push-To** basato su **plate solving offline**, progettato per funzionare su hardware compatto a basso costo (**Raspberry Pi 2 Model B** + camera **OV5647 NoIR** con supporto multi-ottica **FOV 60° Standard** e **FOV 77° Wide / LED IR smontabili**) e controllabile da qualsiasi smartphone o tablet tramite una **Progressive Web App (PWA)** ottimizzata per la visione notturna.
 
 ---
 
 ## Architettura Ibrida
 
-StarFinder separa nettamente il calcolo ottico a bordo telescopio dall'interfaccia utente su smartphone, comunicando su rete Wi-Fi locale (`StarFinder-AP`) tramite **HTTP + WebSocket JSON** sulla porta `8080`:
+StarFinder separa nettamente il calcolo ottico a bordo telescopio dall'interfaccia utente su smartphone, comunicando su rete Wi-Fi locale (`StarFinder-AP` in Modalità Campo oppure Wi-Fi domestico in Modalità Casa/Aggiorna) tramite **HTTP/WS (`:80`)** e **HTTPS/WSS (`:443`)**:
 
 ```text
-┌─────────────────────────────────────────┐         Wi-Fi (StarFinder-AP)         ┌──────────────────────────────────────────┐
-│     Raspberry Pi 2 Optical Unit         │ ◄────── WebSocket JSON (/ws) ───────► │     Smartphone Night-Vision PWA          │
+┌─────────────────────────────────────────┐       Wi-Fi (Campo AP / Casa)         ┌──────────────────────────────────────────┐
+│     Raspberry Pi 2 Optical Unit         │ ◄─── WebSocket JSON (/ws, :80/:443) ─►│     Smartphone Night-Vision PWA          │
 │                                         │                                       │                                          │
-│ • Camera OV5647 NoIR (4mm F2.0, FOV 60°)│   SET_LOCATION / SET_CAMERA           │ • Tema OLED Pure Black + Night Red       │
-│ • Centroiding & Plate Solving (Tetra3)  │ ────────────────────────────────────► │ • GPS & Tempo Siderale Locale (LST)      │
-│ • Server asyncio + aiohttp (:8080)      │ ◄──────────────────────────────────── │ • Conversione RA/Dec (J2000) ↔ Alt/Az    │
-│ • (v0.2.0) Fusione IMU MPU6050 I2C      │   TELEMETRY (RA, Dec, Roll, Stars)    │ • Catalogo 110 Messier + NGC + Pianeti   │
+│ • Camera OV5647 NoIR (FOV 60° / 77°)    │   SET_LOCATION / SET_CAMERA / API     │ • Tema OLED Pure Black + Night Red       │
+│ • Plate Solving Offline (Tetra3/NumPy)  │ ────────────────────────────────────► │ • GPS (HTTPS) & Tempo Siderale (LST)     │
+│ • Switch FOV 60°/77° a caldo + OTA      │ ◄──────────────────────────────────── │ • Pillola Rete (CAMPO / CASA) + Wi-Fi UI │
+│ • Fusione live IMU MPU-6050 I2C (0x68)  │   TELEMETRY (RA, Dec, Alt, Az, FOV)   │ • Catalogo 110 Messier + NGC + Pianeti   │
 └─────────────────────────────────────────┘                                       │ • Frecce Push-To & Sync 1-Stella         │
                                                                                   └──────────────────────────────────────────┘
 ```
@@ -30,14 +30,15 @@ StarFinder/
 │   ├── camera_capture.py       # Acquisizione grayscale (picamera2 / OpenCV / simulatore sintetico)
 │   ├── config.py               # Configurazione UART LX200 (/dev/serial0) e parametri Autoguida
 │   ├── guider.py               # Autoguida asincrona non-bloccante (FSM + Meade LX200 + Watchdog)
-│   ├── network_manager.py      # Gestione Wi-Fi (Hotspot Campo vs Client), scansione nmcli & OTA
-│   ├── plate_solver.py         # Centroiding & plate solving offline (Tetra3 + fallback NumPy FOV 60°)
-│   ├── ws_server.py            # Server asyncio + aiohttp (PWA statica :80/:8080 + WebSocket /ws + FSM)
+│   ├── imu_mpu6050.py          # Driver live I2C MPU-6050 (0x68, 25 Hz) + filtro complementare Alt/Az
+│   ├── network_manager.py      # Gestione Wi-Fi (Hotspot Campo vs Casa, boot auto-switch 15s, fallback 30s) & OTA
+│   ├── plate_solver.py         # Centroiding & plate solving offline (Tetra3 + fallback NumPy FOV 60° / 77°)
+│   ├── ws_server.py            # Server asyncio + aiohttp (HTTP :80 + HTTPS :443, /ws, REST /api/*, hot-reload FOV)
 │   ├── build_db.py             # Generatore database stellari .npz multi-ottica (FOV 60° & FOV 77°)
 │   ├── test_solve.py           # Suite di test su campi stellari sintetici e immagini reali
 │   ├── test_guider.py          # Suite di verifica FSM autoguida, LX200 UART e watchdog
 │   ├── requirements.txt        # Dipendenze Python leggere
-│   └── setup_pi.sh             # Wrapper retrocompatibile Hotspot Wi-Fi
+│   └── setup_pi.sh             # Setup dipendenze (incl. python3-picamera2), SSL e Hotspot Wi-Fi
 │
 ├── pwa-client/                 # Frontend PWA Vanilla HTML5 / CSS3 / ES6+ JS (zero framework)
 │   ├── index.html              # Interfaccia OLED Pure Black (#000000) + Night Red (#FF1E1E)
@@ -51,7 +52,10 @@ StarFinder/
 │       └── storage.js          # Persistenza locale (posizione, calibrazione, preferenze)
 │
 ├── hardware/
-│   ├── wiring/                 # Distinta base (BOM) e schemi collegamenti GPIO / I2C / CSI
+│   ├── wiring/                 # Distinta base (BOM), pinout Raspberry Pi 2 e schemi GPIO / I2C / CSI / UART
+│   │   ├── img/
+│   │   │   └── raspberry-pi-2-model-b-pinout.jpg  # Diagramma pinout 40-pin e connettori RPi 2 Model B
+│   │   └── README.md           # Guida collegamenti MPU-6050, camera CSI OV5647 e UART Meade LX200
 │   └── enclosure/              # Documentazione quote meccaniche e futuri file CAD/STL (v0.4.0)
 │       ├── stl/                # File pronti per slicing (.stl / .3mf)
 │       ├── cad/                # File sorgente CAD (.scad / .f3d / .step)
@@ -66,7 +70,7 @@ StarFinder/
 ├── update.sh                   # Script di aggiornamento rapido (git, dipendenze, restart systemd)
 ├── tests/                      # Suite di test CLI diagnostici (PWA, MPU-6050, Camera, Live MJPEG)
 │   ├── run_all.sh              # Runner automatico con tabella riepilogativa [PASS/FAIL/SKIP]
-│   ├── test_pwa_connection.py  # Verifica HTTP (:80), HTTPS (:443) e WebSocket ws/wss
+│   ├── test_pwa_connection.py  # Verifica DB FOV 60°/77°, /api/camera/profile, HTTP (:80), HTTPS (:443) e WS/WSS
 │   ├── test_mpu6050.py         # Lettura I2C MPU-6050 (0x68) su 5 campioni
 │   ├── test_mpu_orientation.py # Test guidato orientamento assi Alt/Az sul telescopio
 │   ├── test_camera.py          # Scatto foto reale OV5647 in tests/output/
@@ -84,11 +88,26 @@ StarFinder/
 | Componente | Modello Consigliato | Interfaccia |
 | :--- | :--- | :--- |
 | **SBC** | Raspberry Pi 2 Model B (1 GB RAM) | Micro-USB 5V / 2A |
-| **Camera** | Waveshare RPi Camera (F) OV5647 5MP NoIR (lente 4mm F2.0, FOV ~60°/67°) | CSI-2 15-pin |
-| **Wi-Fi Dongle** | TP-Link TL-WN725N (Nano USB) | USB 2.0 (AP `StarFinder-AP`) |
-| **IMU *(v0.2.0)*** | MPU6050 (modulo GY-521) | I2C1 (`GPIO2` SDA, `GPIO3` SCL, `3.3V`, `GND`) |
+| **Camera (Standard 60°)** | Waveshare RPi Camera (F) OV5647 5MP NoIR (lente 4mm F2.0, **FOV ~60°**) | CSI-2 15-pin |
+| **Camera (Wide 77°)** | Modulo OV5647 NoIR grandangolare con LED IR smontabili (**FOV ~77°**) | CSI-2 15-pin |
+| **Wi-Fi Dongle** | TP-Link TL-WN725N (Nano USB) | USB 2.0 (AP `StarFinder-AP` / Client Wi-Fi) |
+| **IMU (Live I2C)** | MPU-6050 (modulo GY-521, indirizzo `0x68`) | I2C1 (`Pin 03` GPIO2 SDA, `Pin 05` GPIO3 SCL, `3.3V`, `GND`) |
 
-> Schema completo dei pin GPIO, verifica `i2cdetect` e dettagli meccanici in [hardware/wiring/README.md](hardware/wiring/README.md).
+> Schema completo dei pin GPIO con **diagramma pinout del Raspberry Pi 2 Model B** ([`raspberry-pi-2-model-b-pinout.jpg`](hardware/wiring/img/raspberry-pi-2-model-b-pinout.jpg)), collegamenti MPU-6050 / CSI / UART LX200 e verifiche `i2cdetect` in **[hardware/wiring/README.md](hardware/wiring/README.md)**.
+
+---
+
+## Ottiche Camera Multi-FOV (`60°` / `77°`) & Modalità Rete dalla PWA
+
+- **Switch Ottica a Caldo (`Ottica Camera (FOV)` nella scheda Setup):**
+  - Supporta due profili pre-calibrati con database dedicati (`pi-server/data/starfinder_fov60.npz` e `pi-server/data/starfinder_fov77.npz`):
+    - **`60° · OV5647 Standard`** (default)
+    - **`77° · OV5647 Wide (LED smontabili)`**
+  - La selezione dalla PWA (`GET`/`POST /api/camera/profile`) salva la preferenza in `pi-server/data/camera_profile.json` e ricarica a caldo il database nel plate solver aggiornando `fov_deg` nella telemetria WebSocket **senza riavviare il servizio**.
+- **Modalità Rete `CAMPO (Hotspot)` vs `CASA / AGGIORNA (Wi-Fi)`:**
+  - **Pillola persistente nell'header** sempre visibile (`CAMPO · Hotspot` in rosso notturno oppure `CASA · <SSID>` in ambra evidenziato) con accesso diretto alla card Rete.
+  - **Auto-switch al boot (15s) & Fallback di sicurezza (30s):** all'avvio il Pi attende fino a 15 secondi la connessione a un Wi-Fi noto (es. router di casa); sul campo attiva automaticamente l'hotspot `StarFinder-AP` (`192.168.4.1`). Se un tentativo manuale di connessione a un nuovo Wi-Fi fallisce, torna automaticamente in Hotspot entro 30 secondi.
+  - **Aggiornamento OTA da smartphone:** quando il Pi ha accesso a Internet, nella scheda **CASA / AGGIORNA** compare il pulsante **Aggiorna StarFinder** (`POST /api/system/update`).
 
 ---
 
@@ -124,8 +143,8 @@ python -m venv .venv
 
 pip install -r requirements.txt
 
-# 1. Rigenera il database stellare offline (FOV 60°, mag <= 6.0)
-python build_db.py
+# 1. Genera entrambi i database stellari offline (FOV 60° e FOV 77°, mag <= 6.0)
+python build_db.py --profile all
 
 # 2. Esegui la suite di verifica del plate solver
 python test_solve.py
@@ -140,7 +159,7 @@ Apri il browser su **`http://localhost:8080`**. In alternativa, puoi usare il **
 
 ## Installazione su Raspberry Pi (3 Semplici Passi)
 
-Tutto il sistema (dipendenze OS, ESA Tetra3, database stellare FOV 60°, servizio `systemd` sulla porta `80`, Captive Portal e Hotspot Wi-Fi `StarFinder-AP`) si installa con un **unico comando**:
+Tutto il sistema (dipendenze OS, `python3-picamera2`, ESA Tetra3, **entrambi i database stellari `FOV 60°` & `FOV 77°`**, certificato SSL autofirmato, servizio `systemd` sulle porte **`80` (HTTP/WS) e `443` (HTTPS/WSS)**, Captive Portal e Hotspot Wi-Fi `StarFinder-AP`) si installa con un **unico comando**:
 
 1. **Lancia l'installer one-line** sul tuo Raspberry Pi (Bookworm / Trixie 32-bit):
    ```bash
@@ -157,13 +176,13 @@ Tutto il sistema (dipendenze OS, ESA Tetra3, database stellare FOV 60°, servizi
 
 ## Aggiornamento Rapido
 
-Per aggiornare StarFinder all'ultima versione disponibile, collega il Raspberry Pi alla rete di casa (cavo LAN o Wi-Fi) ed esegui:
+Puoi aggiornare StarFinder direttamente dallo smartphone nella scheda **Setup → CASA / AGGIORNA (Wi-Fi) → Aggiorna StarFinder**, oppure via SSH collegando il Raspberry Pi a Internet ed eseguendo:
 
 ```bash
 ~/StarFinder/update.sh
 ```
 
-Lo script scarica automaticamente le novità da GitHub (preservando database stellare `.npz` e virtualenv), aggiorna eventuali dipendenze Python modificate e riavvia `starfinder.service`. In alternativa puoi rilanciare direttamente l'installer one-line:
+Lo script scarica automaticamente le novità da GitHub (preservando i database stellari `.npz`, la preferenza ottica `camera_profile.json` e il virtualenv), genera eventuali database FOV mancanti (`60°` / `77°`), aggiorna le dipendenze Python modificate, verifica `/etc/sudoers.d/starfinder-net` e riavvia `starfinder.service` su porte `80` e `443`. In alternativa puoi rilanciare direttamente l'installer one-line:
 
 ```bash
 curl -sSL https://raw.githubusercontent.com/debartoloa/StarFinder/main/install.sh | bash
