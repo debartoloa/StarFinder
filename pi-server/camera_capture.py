@@ -170,13 +170,14 @@ class CameraCapture:
         self,
         width: int = 640,
         height: int = 480,
-        exposure_ms: float = 600.0,
-        gain: float = 4.0,
+        exposure_ms: float = 800.0,
+        gain: float = 8.0,
         threshold_sigma: float = 6.0,
         simulate: bool = False,
         db_path: Path | str = DEFAULT_DB_PATH,
         image_path: Optional[Path | str] = None,
         fov_deg: float = 60.0,
+        target_fps: float = 1.0,
     ) -> None:
         self.width = int(width)
         self.height = int(height)
@@ -187,6 +188,7 @@ class CameraCapture:
         self.db_path = Path(db_path)
         self.image_path = Path(image_path) if image_path else None
         self.fov_deg = float(fov_deg)
+        self.target_fps = clamp(target_fps, 0.25, 30.0)
 
         self.state = CameraState.INIT
         self.backend = "none"
@@ -295,17 +297,30 @@ class CameraCapture:
     def _apply_picamera_controls(self) -> None:
         if self._picam is None:
             return
+        exp_us = int(round(self.exposure_ms * 1000.0))
+        frame_us = max(exp_us, int(round(1_000_000.0 / max(0.25, self.target_fps))))
         try:
             self._picam.set_controls(
                 {
                     "AeEnable": False,
                     "AwbEnable": False,
-                    "ExposureTime": int(round(self.exposure_ms * 1000.0)),
+                    "ExposureTime": exp_us,
                     "AnalogueGain": float(self.gain),
+                    "FrameDurationLimits": (frame_us, frame_us),
                 }
             )
-        except Exception as exc:
-            logger.warning("Failed to apply picamera2 controls: %s", exc)
+        except Exception:
+            try:
+                self._picam.set_controls(
+                    {
+                        "AeEnable": False,
+                        "AwbEnable": False,
+                        "ExposureTime": exp_us,
+                        "AnalogueGain": float(self.gain),
+                    }
+                )
+            except Exception as exc:
+                logger.warning("Failed to apply picamera2 controls: %s", exc)
 
     def update_settings(
         self,

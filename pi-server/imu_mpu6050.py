@@ -21,8 +21,9 @@ import logging
 import math
 import threading
 import time
+from collections import deque
 from datetime import datetime, timezone
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Deque, Dict, Optional, Tuple
 
 logger = logging.getLogger("starfinder.imu")
 
@@ -36,6 +37,7 @@ REG_WHO_AM_I = 0x75
 
 ACCEL_SCALE_2G = 16384.0  # LSB / g
 GYRO_SCALE_250DPS = 131.0  # LSB / (deg/s)
+DEFAULT_SLEW_THRESHOLD_DPS = 3.0  # deg/s above which stars streak during 800ms exposure
 
 
 def _s16(hi: int, lo: int) -> int:
@@ -147,11 +149,13 @@ class MPU6050Reader:
         address: int = 0x68,
         poll_hz: float = 25.0,
         gyro_deadband_dps: float = 0.35,
+        slew_threshold_dps: float = DEFAULT_SLEW_THRESHOLD_DPS,
     ) -> None:
         self.bus_num = int(bus)
         self.address = int(address)
         self.poll_period = 1.0 / max(5.0, min(100.0, float(poll_hz)))
         self.gyro_deadband_dps = float(gyro_deadband_dps)
+        self.slew_threshold_dps = float(slew_threshold_dps)
 
         self._bus: Any = None
         self._lock = threading.Lock()
@@ -163,11 +167,14 @@ class MPU6050Reader:
         self.last_error: Optional[str] = None
         self.error_count: int = 0
 
-        # Orientation state (degrees)
+        # Orientation & slew state (degrees / deg/s)
         self.pitch_deg: float = 0.0   # Mapped to Altitude [0..90]
         self.roll_deg: float = 0.0
         self.yaw_deg: float = 0.0     # Relative integrated Azimuth
         self.moving: bool = False
+        self.angular_rate_dps: float = 0.0
+        self.slewing: bool = False
+        self._rate_history: Deque[Tuple[float, float]] = deque(maxlen=150)
         self.sample_count: int = 0
         self.last_update_ts: float = 0.0
 
@@ -317,7 +324,11 @@ class MPU6050Reader:
                         self.yaw_deg = (self.yaw_deg + gz_c * dt) % 360.0
 
                     gyro_mag = max(abs(gx_c), abs(gy_c), abs(gz_c))
+                    angular_rate = math.sqrt(gx_c * gx_c + gy_c * gy_c + gz_c * gz_c)
+                    self.angular_rate_dps = angular_rate
                     self.moving = gyro_mag >= self.gyro_deadband_dps
+                    self.slewing = angular_rate > self.slew_threshold_dps
+                    self._rate_history.append((now, angular_rate))
                     self.sample_count += 1
                     self.last_update_ts = now
                     self.last_error = None
@@ -333,6 +344,15 @@ class MPU6050Reader:
             if sleep_s > 0:
                 self._stop_event.wait(timeout=sleep_s)
 
+    def get_peak_angular_rate_since(self, since_ts: float) -> float:
+        """Return peak 3D angular velocity (deg/s) recorded since `since_ts` (monotonic clock)."""
+        with self._lock:
+            peak = self.angular_rate_dps
+            for ts, rate in self._rate_history:
+                if ts >= since_ts and rate > peak:
+                    peak = rate
+            return peak
+
     def get_sample(self) -> Dict[str, Any]:
         with self._lock:
             return {
@@ -342,6 +362,9 @@ class MPU6050Reader:
                 "roll_deg": round(self.roll_deg, 2),
                 "yaw_deg": round(self.yaw_deg, 2),
                 "moving": self.moving,
+                "angular_rate_dps": round(self.angular_rate_dps, 2),
+                "slewing": self.slewing,
+                "slew_threshold_dps": self.slew_threshold_dps,
                 "samples": self.sample_count,
                 "error_count": self.error_count,
                 "last_error": self.last_error,

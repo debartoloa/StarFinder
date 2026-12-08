@@ -92,12 +92,13 @@ class StarFinderServer:
         db_path: Path,
         pwa_dir: Path,
         simulate: bool = False,
-        solve_interval: float = 0.5,
+        solve_interval: float = 1.0,
         uart_port: Optional[str] = None,
         uart_baud: Optional[int] = None,
         ssl_cert: Optional[Path] = None,
         ssl_key: Optional[Path] = None,
         ssl_port: Optional[int] = None,
+        slew_threshold_dps: float = 3.0,
     ) -> None:
         self.db_path = Path(db_path)
         self.data_dir = Path(__file__).resolve().parent / "data"
@@ -121,7 +122,13 @@ class StarFinderServer:
 
         self.camera: Optional[CameraCapture] = None
         self.solver: Optional[PlateSolver] = None
-        self.imu = MPU6050Reader(bus=1, address=0x68, poll_hz=25.0)
+        self.slew_threshold_dps: float = float(slew_threshold_dps)
+        self.imu = MPU6050Reader(
+            bus=1,
+            address=0x68,
+            poll_hz=25.0,
+            slew_threshold_dps=self.slew_threshold_dps,
+        )
         self._imu_anchor: Optional[Dict[str, float]] = None
         self._solve_task: Optional[asyncio.Task] = None
         self._imu_task: Optional[asyncio.Task] = None
@@ -161,9 +168,11 @@ class StarFinderServer:
             "matches": 0,
             "fov_deg": float(CAMERA_PROFILES[self.active_profile_id]["fov_deg"]),
             "camera_profile": self.active_profile_id,
+            "slewing": False,
+            "slew_rate_dps": 0.0,
             "solve_ms": 0,
-            "exposure_ms": 600,
-            "gain": 4.0,
+            "exposure_ms": 800,
+            "gain": 8.0,
             "threshold_sigma": 6.0,
             "mode": "simulate" if simulate else "live",
             "state": self.state.value,
@@ -281,13 +290,14 @@ class StarFinderServer:
                 CameraCapture,
                 640,
                 480,
-                600.0,
-                4.0,
+                800.0,
+                8.0,
                 6.0,
                 self.requested_simulate,
                 self.db_path,
                 None,
                 fov_est,
+                1.0 / max(0.25, self.solve_interval),
             )
 
             self.last_telemetry["fov_deg"] = fov_est
@@ -389,16 +399,43 @@ class StarFinderServer:
         self.transition_to(ServerState.IDLE, "shutdown complete")
 
     def _run_one_cycle_sync(self) -> Dict[str, Any]:
-        """Execute one synchronous capture + plate-solve cycle in a worker thread."""
+        """Execute one synchronous capture + plate-solve cycle in a worker thread with gyro slew rejection."""
         with self._solve_lock:
             assert self.camera is not None and self.solver is not None
             t0 = time.perf_counter()
+            t_cap_start = time.monotonic()
             frame = self.camera.capture_frame()
+            cam_cfg = self.camera.get_settings()
+            prof_fov = float(CAMERA_PROFILES[self.active_profile_id]["fov_deg"])
+
+            # Anti-motion-blur gyro check: skip plate solving if scope slewed > 3.0 deg/s during exposure
+            peak_rate = self.imu.get_peak_angular_rate_since(t_cap_start) if self.imu.present else 0.0
+            if self.imu.present and peak_rate > self.slew_threshold_dps:
+                return {
+                    "type": "TELEMETRY",
+                    "solved": bool(self.last_telemetry.get("solved", False)),
+                    "ra": self.last_telemetry.get("ra"),
+                    "dec": self.last_telemetry.get("dec"),
+                    "roll": self.last_telemetry.get("roll"),
+                    "stars": 0,
+                    "matches": 0,
+                    "fov": None,
+                    "fov_deg": prof_fov,
+                    "camera_profile": self.active_profile_id,
+                    "slewing": True,
+                    "slew_rate_dps": round(peak_rate, 2),
+                    "solve_ms": 0,
+                    "exposure_ms": int(round(cam_cfg["exposure_ms"])),
+                    "gain": cam_cfg["gain"],
+                    "threshold_sigma": cam_cfg["threshold_sigma"],
+                    "mode": self.mode,
+                    "state": self.state.value,
+                    "version": APP_VERSION,
+                }
+
             res = self.solver.solve_image(frame, threshold_sigma=self.camera.threshold_sigma)
             total_ms = int(round((time.perf_counter() - t0) * 1000.0))
 
-            cam_cfg = self.camera.get_settings()
-            prof_fov = float(CAMERA_PROFILES[self.active_profile_id]["fov_deg"])
             solved_fov = res.get("FOV")
             fov_deg = round(float(solved_fov), 2) if solved_fov is not None else prof_fov
             payload: Dict[str, Any] = {
@@ -412,6 +449,8 @@ class StarFinderServer:
                 "fov": solved_fov,
                 "fov_deg": fov_deg,
                 "camera_profile": self.active_profile_id,
+                "slewing": False,
+                "slew_rate_dps": round(peak_rate, 2),
                 "solve_ms": int(round(float(res["T_extract"]) + float(res["T_solve"]))) or total_ms,
                 "exposure_ms": int(round(cam_cfg["exposure_ms"])),
                 "gain": cam_cfg["gain"],
@@ -432,7 +471,15 @@ class StarFinderServer:
         imu = self.imu.get_sample()
         payload["imu"] = imu
         if not imu["present"]:
+            payload.setdefault("slewing", False)
+            payload.setdefault("slew_rate_dps", 0.0)
             return payload
+
+        payload["slewing"] = bool(payload.get("slewing") or imu.get("slewing", False))
+        payload["slew_rate_dps"] = round(
+            max(float(payload.get("slew_rate_dps") or 0.0), float(imu.get("angular_rate_dps") or 0.0)),
+            2,
+        )
 
         lat = float(self.observer_location["lat"])
         lon = float(self.observer_location["lon"])
@@ -517,7 +564,10 @@ class StarFinderServer:
 
             try:
                 telemetry = await asyncio.to_thread(self._run_one_cycle_sync)
-                telemetry = self._apply_imu_fusion(telemetry, from_plate_solve=True)
+                telemetry = self._apply_imu_fusion(
+                    telemetry,
+                    from_plate_solve=not bool(telemetry.get("slewing", False)),
+                )
                 consecutive_errors = 0
                 self.last_telemetry = telemetry
                 await self.broadcast(telemetry)
@@ -940,8 +990,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--interval",
         type=float,
-        default=0.5,
-        help="Target solve cycle interval in seconds (default: 0.5)",
+        default=1.0,
+        help="Target night solve cycle interval in seconds (default: 1.0 = 1.0 FPS)",
     )
     parser.add_argument(
         "--uart-port",

@@ -12,6 +12,14 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
   - Controllo automatico `vcgencmd get_throttled` con avviso esplicito in caso di undervoltage (`0x50000` o bit di undervoltage attivi).
 - Aggiornati `README.md` e `docs/INSTALL_RASPBERRY_PI.md` con diagnostica alimentazione e URL coerenti (`http://<ip>/`, `http://192.168.4.1/`, `http://starfinder.local/`).
 
+## [v0.2.7] - 2026-12-08
+
+### Added
+- **Architettura Doppio Loop Notturno & Filtro Anti-Mosso Giroscopico (`pi-server/imu_mpu6050.py`, `pi-server/camera_capture.py`, `pi-server/ws_server.py`):**
+  - **Cadenza notturna fissa a `1.0 FPS`:** aggiornati i parametri predefiniti della camera OV5647 a `exposure_ms = 800.0`, `AnalogueGain = 8.0`, `FrameDurationLimits = (1_000_000, 1_000_000)` µs e `solve_interval = 1.0 s`.
+  - **Filtro anti-mosso (`> 3.0 °/s`):** `MPU6050Reader` calcola la velocità angolare 3D a 25 Hz (`angular_rate_dps`, buffer `get_peak_angular_rate_since()`); se durante lo scatto il telescopio supera `3.0 °/s`, `ws_server.py` salta il plate solving su stelle strisciate, imposta `"slewing": true` e `"slew_rate_dps"` nella telemetria WebSocket e mantiene fluida la posizione via IMU in parallelo a 10 Hz.
+  - **Test CLI `tests/test_dual_loop.py`** (integrato in `tests/run_all.sh`) per verificare i default notturni e il blocco del plate solving durante lo slew.
+
 ## [v0.2.6] - 2026-12-08
 
 ### Added
