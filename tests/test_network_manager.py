@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""
+StarFinder CLI Test — Gestore Rete Automatico (10 Reti Wi-Fi Note & Hotspot).
+
+Verifica in modo 100% sicuro (senza MAI disconnettere la sessione SSH attiva):
+1. Memoria e pruning delle ultime 10 reti Wi-Fi note (proteggendo sempre i profili Hotspot).
+2. Selezione della migliore rete nota visibile e conteggio client connessi (`iw station dump`).
+3. Logica del supervisore a 3 fasi (Boot 15s, Hotspot con/senza client 3 min, Client loss 20s) su mock.
+4. Stato live dell'endpoint `/api/network/status` (modalità, SSID, `known_networks_count <= 10`, supervisore attivo).
+
+Uso:
+    python tests/test_network_manager.py
+    python tests/test_network_manager.py --unit-only
+    python tests/test_network_manager.py --host 127.0.0.1 --port 80
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import sys
+import urllib.request
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT / "pi-server"))
+
+from network_manager import (  # noqa: E402
+    MAX_KNOWN_WIFI,
+    NetworkManagerController,
+    NetworkState,
+    count_iw_stations,
+    parse_nmcli_saved_wifi,
+    parse_nmcli_wifi_list,
+    select_best_visible_known_network,
+    select_known_networks_and_prune,
+)
+
+
+def test_known_wifi_10_limit_and_hotspot_protection() -> None:
+    lines = [
+        "StarFinder-Hotspot:802-11-wireless:1700000001:uuid-ap-1",
+        "StarFinder-AP:802-11-wireless:1700000002:uuid-ap-2",
+        "Wired connection 1:802-3-ethernet:1733600999:uuid-eth-1",
+    ]
+    for i in range(1, 13):
+        lines.append(f"WiFi-{i:02d}:802-11-wireless:{1733000000 + i * 100}:uuid-{i:02d}")
+
+    parsed = parse_nmcli_saved_wifi("\n".join(lines))
+    assert len(parsed) == 12, f"Attesi 12 profili client, trovati {len(parsed)}"
+    assert all(p["name"] not in ("StarFinder-Hotspot", "StarFinder-AP") for p in parsed)
+
+    kept, to_delete = select_known_networks_and_prune(parsed, max_known=MAX_KNOWN_WIFI)
+    assert len(kept) == 10, f"Attesi 10 profili mantenuti, trovati {len(kept)}"
+    assert len(to_delete) == 2, f"Attesi 2 profili da rimuovere, trovati {len(to_delete)}"
+    assert kept[0]["name"] == "WiFi-12"
+    assert [p["name"] for p in to_delete] == ["WiFi-02", "WiFi-01"]
+    print("[OK] Memoria 10 reti Wi-Fi note & protezione profili Hotspot verificata.")
+
+
+def test_visible_known_selection_and_iw_count() -> None:
+    known = [
+        {"name": "Casa-WiFi", "uuid": "u1", "timestamp": 1733600100},
+        {"name": "iPhone-Hotspot", "uuid": "u2", "timestamp": 1733600200},
+    ]
+    visible_none = parse_nmcli_wifi_list("Vicino-1:80:WPA2\nVicino-2:65:WPA2\n")
+    assert select_best_visible_known_network(visible_none, known) is None
+
+    visible_match = parse_nmcli_wifi_list("Vicino-1:95:WPA2\nCasa-WiFi:70:WPA2\niPhone-Hotspot:85:WPA2\n")
+    best = select_best_visible_known_network(visible_match, known)
+    assert best is not None and best["ssid"] == "iPhone-Hotspot" and best["signal"] == 85
+
+    iw_empty = ""
+    iw_two = (
+        "Station aa:bb:cc:dd:ee:01 (on wlan0)\n\tinactive time:\t120 ms\n"
+        "Station aa:bb:cc:dd:ee:02 (on wlan0)\n\tinactive time:\t40 ms\n"
+    )
+    assert count_iw_stations(iw_empty) == 0
+    assert count_iw_stations(iw_two) == 2
+    print("[OK] Selezione rete nota visibile e conteggio client Hotspot (`iw`) verificati.")
+
+
+async def test_supervisor_phases_mocked() -> None:
+    # Phase 2A: Hotspot with connected client must NEVER switch even after idle threshold
+    nm = NetworkManagerController(REPO_ROOT, simulate=False)
+    nm._has_nmcli = True
+    nm._has_iw = True
+    switched = []
+
+    async def fake_cmd_with_client(args, timeout=10.0, use_sudo=False):
+        if args[:3] == ["nmcli", "-t", "-f"] and "dev" in args:
+            return (0, "wifi:connected:StarFinder-AP", "")
+        if args[:2] == ["iw", "dev"]:
+            return (0, "Station aa:bb:cc:dd:ee:01 (on wlan0)\n", "")
+        if args[:3] == ["nmcli", "connection", "up"]:
+            switched.append(args[3])
+            return (0, "ok", "")
+        return (0, "", "")
+
+    nm._run_cmd = fake_cmd_with_client
+    task = asyncio.create_task(
+        nm.run_network_supervisor(
+            boot_wait_s=0.05,
+            hotspot_idle_scan_s=0.08,
+            client_loss_fallback_s=0.1,
+            poll_interval_s=0.03,
+        )
+    )
+    await asyncio.sleep(0.22)
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
+    assert switched == [], f"L'Hotspot non doveva spegnersi con client connessi: {switched}"
+
+    # Phase 2B: Hotspot idle with 0 clients AND known SSID visible -> switches to known Client
+    nm2 = NetworkManagerController(REPO_ROOT, simulate=False)
+    nm2._has_nmcli = True
+    nm2._has_iw = True
+    connected_to = []
+
+    async def fake_cmd_idle_known(args, timeout=10.0, use_sudo=False):
+        if args[:3] == ["nmcli", "-t", "-f"] and "dev" in args:
+            if connected_to:
+                return (0, f"wifi:connected:{connected_to[-1]}", "")
+            return (0, "wifi:connected:StarFinder-AP", "")
+        if args[:2] == ["iw", "dev"]:
+            return (0, "", "")
+        if args[:3] == ["nmcli", "-t", "-f"] and "connection" in args:
+            return (0, "Casa-WiFi:802-11-wireless:1733600100:uuid-casa\n", "")
+        if "list" in args and "--rescan" in args:
+            return (0, "Casa-WiFi:82:WPA2\n", "")
+        if args[:3] == ["nmcli", "connection", "up"]:
+            connected_to.append(args[3])
+            return (0, "ok", "")
+        return (0, "", "")
+
+    nm2._run_cmd = fake_cmd_idle_known
+    task2 = asyncio.create_task(
+        nm2.run_network_supervisor(
+            boot_wait_s=0.05,
+            hotspot_idle_scan_s=0.06,
+            client_loss_fallback_s=0.1,
+            poll_interval_s=0.03,
+        )
+    )
+    await asyncio.sleep(0.25)
+    task2.cancel()
+    try:
+        await task2
+    except asyncio.CancelledError:
+        pass
+    assert connected_to == ["Casa-WiFi"], f"Atteso passaggio a Casa-WiFi, ottenuto: {connected_to}"
+
+    # Phase 3: Client signal loss -> fallback to Hotspot after timeout
+    nm3 = NetworkManagerController(REPO_ROOT, simulate=False)
+    nm3._has_nmcli = True
+    nm3._has_iw = True
+    tick = {"n": 0}
+    restored_ap = []
+
+    async def fake_cmd_client_drop(args, timeout=10.0, use_sudo=False):
+        if args[:3] == ["nmcli", "-t", "-f"] and "dev" in args:
+            tick["n"] += 1
+            if tick["n"] == 1:
+                return (0, "wifi:connected:Casa-WiFi", "")
+            if restored_ap:
+                return (0, f"wifi:connected:{restored_ap[-1]}", "")
+            return (0, "wifi:disconnected:", "")
+        if args[:3] == ["nmcli", "connection", "up"]:
+            restored_ap.append(args[3])
+            return (0, "ok", "")
+        return (0, "", "")
+
+    nm3._run_cmd = fake_cmd_client_drop
+    task3 = asyncio.create_task(
+        nm3.run_network_supervisor(
+            boot_wait_s=0.05,
+            hotspot_idle_scan_s=1.0,
+            client_loss_fallback_s=0.08,
+            poll_interval_s=0.03,
+        )
+    )
+    await asyncio.sleep(0.25)
+    task3.cancel()
+    try:
+        await task3
+    except asyncio.CancelledError:
+        pass
+    assert len(restored_ap) == 1, f"Atteso fallback Hotspot dopo caduta Client, ottenuto: {restored_ap}"
+    print("[OK] Supervisore 3 fasi (protezione client AP, auto-switch nota, fallback 20s) verificato.")
+
+
+def check_live_network_status(host: str, port: int) -> None:
+    url = f"http://{host}:{port}/api/network/status"
+    with urllib.request.urlopen(url, timeout=4) as resp:
+        assert resp.status == 200, f"HTTP {resp.status}"
+        data = json.loads(resp.read().decode("utf-8"))
+    assert data.get("ok") is True, data
+    assert data.get("mode") in ("hotspot", "client", "offline"), data
+    known_count = int(data.get("known_networks_count", -1))
+    known_max = int(data.get("known_networks_max", 0))
+    assert 0 <= known_count <= MAX_KNOWN_WIFI and known_max == MAX_KNOWN_WIFI, data
+    assert data.get("supervisor_active") is True, data
+    print(
+        f"[OK] Live {url} : mode={data['mode']} ssid={data.get('ssid')!r} "
+        f"known={known_count}/{known_max} hotspot_clients={data.get('hotspot_clients')} "
+        f"supervisor={data.get('supervisor_active')}"
+    )
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Test CLI gestore rete StarFinder (sicuro su SSH).")
+    parser.add_argument("--host", default="127.0.0.1", help="Host server locale (default: 127.0.0.1)")
+    parser.add_argument("--port", type=int, default=80, help="Porta HTTP server locale (default: 80)")
+    parser.add_argument("--unit-only", action="store_true", help="Esegue solo i test unitari/mock senza interrogare il server live")
+    args = parser.parse_args()
+
+    print("=== StarFinder CLI Test: Gestore Rete Automatico (10 Wi-Fi & Hotspot) ===")
+    try:
+        test_known_wifi_10_limit_and_hotspot_protection()
+        test_visible_known_selection_and_iw_count()
+        asyncio.run(test_supervisor_phases_mocked())
+        if not args.unit_only:
+            check_live_network_status(args.host, args.port)
+    except Exception as exc:
+        print(f"[FAIL] Test gestore rete fallito: {exc}", file=sys.stderr)
+        return 1
+
+    print("[OK] Tutti i controlli del gestore rete superati senza interrompere la connessione attiva.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

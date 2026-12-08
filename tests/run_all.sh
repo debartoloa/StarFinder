@@ -114,6 +114,7 @@ if [[ "${HAS_SERVICE}" -eq 1 ]]; then
 fi
 
 run_step "PWA HTTP/HTTPS & WebSocket" "${TESTS_DIR}/test_pwa_connection.py"
+run_step "Gestore Rete (10 Wi-Fi & Hotspot)" "${TESTS_DIR}/test_network_manager.py"
 
 # ------------------------------------------------------------------------------
 # Fase 2: Test hardware esclusivi (ferma starfinder.service per liberare I2C/CSI)

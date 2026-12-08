@@ -12,6 +12,19 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
   - Controllo automatico `vcgencmd get_throttled` con avviso esplicito in caso di undervoltage (`0x50000` o bit di undervoltage attivi).
 - Aggiornati `README.md` e `docs/INSTALL_RASPBERRY_PI.md` con diagnostica alimentazione e URL coerenti (`http://<ip>/`, `http://192.168.4.1/`, `http://starfinder.local/`).
 
+## [v0.2.6] - 2026-12-08
+
+### Added
+- **Supervisore di Rete Resiliente a 3 Fasi & Memoria 10 Reti Wi-Fi Note (`pi-server/network_manager.py`, `pi-server/ws_server.py`):**
+  - **Memoria 10 Reti Wi-Fi (`MAX_KNOWN_WIFI = 10`):** imposta `connection.autoconnect yes` sui profili client salvati ed elimina automaticamente i profili Wi-Fi client più vecchi oltre il decimo, proteggendo sempre `StarFinder-Hotspot` / `StarFinder-AP` / `StarFinder`.
+  - **Fase 1 (Boot 15s):** attende fino a 15 secondi l'aggancio a una rete nota; in assenza di reti note attiva subito l'Hotspot (`192.168.4.1`).
+  - **Fase 2 (Hotspot senza spegnimenti ciechi):** verifica i client connessi tramite `iw dev wlan0 station dump`; con client connessi (`> 0`) non interrompe mai l'Hotspot. Solo dopo **3 minuti** senza client scansiona le reti e passa a Client **esclusivamente** se una delle 10 reti note è visibile.
+  - **Fase 3 (Caduta segnale Client 20s):** se la connessione Wi-Fi Client cade e non si ripristina entro 20 secondi, riattiva automaticamente l'Hotspot.
+  - **`GET /api/network/status`:** espone ora anche `known_networks_count`, `known_networks_max` (`10`), `known_networks`, `hotspot_clients` e `supervisor_active`.
+- **Test CLI Gestore Rete (`tests/test_network_manager.py` integrato in `tests/run_all.sh`):**
+  - Verifica unitaria/mock della logica delle 10 reti note e delle 3 fasi del supervisore + controllo live di `/api/network/status`, 100% sicuro su sessioni SSH attive.
+- **Test Camera Live (`tests/test_camera_live.py`):** aggiunto flag `--fps` (`0.5–30`, default `10.0`), adattamento automatico `ExposureTime` quando `fps > 2`, selettore FPS live nella pagina web ed endpoint `POST /api/fps`.
+
 ## [v0.2.5] - 2026-12-08
 
 ### Added

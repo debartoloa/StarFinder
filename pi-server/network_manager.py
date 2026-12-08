@@ -22,9 +22,12 @@ import socket
 import time
 from enum import Enum
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 logger = logging.getLogger("starfinder.network")
+
+MAX_KNOWN_WIFI = 10
+PROTECTED_AP_NAMES = ("StarFinder-Hotspot", "StarFinder-AP", "StarFinder")
 
 
 class NetworkState(str, Enum):
@@ -79,6 +82,81 @@ def parse_nmcli_wifi_list(output: str) -> List[Dict[str, Any]]:
     return sorted(best_by_ssid.values(), key=lambda x: (-x["signal"], x["ssid"].lower()))
 
 
+def parse_nmcli_saved_wifi(
+    output: str,
+    protected_names: Iterable[str] = PROTECTED_AP_NAMES,
+) -> List[Dict[str, Any]]:
+    """
+    Parse output of `nmcli -t -f NAME,TYPE,TIMESTAMP,UUID connection show`.
+    Keeps only `802-11-wireless` client profiles (excluding protected Hotspot profiles)
+    and sorts them by most recently used (`timestamp` descending).
+    """
+    protected: Set[str] = {str(n).strip() for n in protected_names if n}
+    profiles: List[Dict[str, Any]] = []
+    for line in output.splitlines():
+        if not line.strip():
+            continue
+        parts = re.split(r"(?<!\\):", line)
+        if len(parts) < 4:
+            continue
+        name = _unescape_nmcli_field(parts[0])
+        con_type = _unescape_nmcli_field(parts[1])
+        ts_raw = _unescape_nmcli_field(parts[2])
+        uuid = _unescape_nmcli_field(parts[3])
+        if con_type != "802-11-wireless" or not name or name in protected:
+            continue
+        try:
+            timestamp = int(ts_raw) if ts_raw else 0
+        except ValueError:
+            timestamp = 0
+        profiles.append({"name": name, "uuid": uuid, "timestamp": timestamp})
+
+    profiles.sort(key=lambda p: (-p["timestamp"], p["name"].lower()))
+    return profiles
+
+
+def select_known_networks_and_prune(
+    profiles: List[Dict[str, Any]],
+    max_known: int = MAX_KNOWN_WIFI,
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Keep the `max_known` most recent client Wi-Fi profiles and return the excess ones to prune."""
+    ordered = sorted(profiles, key=lambda p: (-int(p.get("timestamp", 0)), str(p.get("name", "")).lower()))
+    limit = max(1, int(max_known))
+    return ordered[:limit], ordered[limit:]
+
+
+def select_best_visible_known_network(
+    visible_networks: List[Dict[str, Any]],
+    known_profiles: List[Dict[str, Any]],
+) -> Optional[Dict[str, Any]]:
+    """
+    Match currently visible SSIDs against the kept known Wi-Fi profiles.
+    Returns the best match (highest signal, tie-broken by newest timestamp) or None if none is visible.
+    """
+    known_by_name = {str(p["name"]): p for p in known_profiles if p.get("name")}
+    candidates: List[Tuple[int, int, Dict[str, Any]]] = []
+    for net in visible_networks:
+        ssid = str(net.get("ssid", "")).strip()
+        if ssid and ssid in known_by_name:
+            prof = known_by_name[ssid]
+            candidates.append(
+                (
+                    int(net.get("signal", 0)),
+                    int(prof.get("timestamp", 0)),
+                    {"ssid": ssid, "signal": int(net.get("signal", 0)), "profile": prof},
+                )
+            )
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: (-item[0], -item[1], item[2]["ssid"].lower()))
+    return candidates[0][2]
+
+
+def count_iw_stations(output: str) -> int:
+    """Count connected Wi-Fi stations from `iw dev <iface> station dump` output."""
+    return sum(1 for line in output.splitlines() if line.lstrip().startswith("Station "))
+
+
 class NetworkManagerController:
     """Async NetworkManager + OTA controller with 30s hotspot safety fallback."""
 
@@ -99,11 +177,21 @@ class NetworkManagerController:
         self.last_message: Optional[str] = None
         self._bg_task: Optional[asyncio.Task] = None
         self._has_nmcli: bool = shutil.which("nmcli") is not None
+        self._has_iw: bool = shutil.which("iw") is not None
+        self.supervisor_active: bool = False
+        self.last_hotspot_clients: int = 0
 
         # Simulated state for desktop testing
         self._sim_mode: str = "hotspot"
         self._sim_ssid: str = self.ap_ssid
         self._sim_ip: str = self.ap_ip
+        self._sim_known_profiles: List[Dict[str, Any]] = [
+            {"name": "Casa-WiFi-5G", "uuid": "sim-uuid-1", "timestamp": 1733600000},
+            {"name": "iPhone-Hotspot", "uuid": "sim-uuid-2", "timestamp": 1733500000},
+        ]
+
+    def _protected_ap_names(self) -> Set[str]:
+        return {self.ap_ssid, *PROTECTED_AP_NAMES}
 
     def transition_to(self, next_state: NetworkState, reason: str = "") -> None:
         if self.state != next_state:
@@ -171,8 +259,81 @@ class NetworkManagerController:
             except Exception:
                 return self.ap_ip
 
+    async def get_known_wifi_profiles(self) -> List[Dict[str, Any]]:
+        """Return up to MAX_KNOWN_WIFI (10) saved client Wi-Fi profiles sorted by last use."""
+        if not self._has_nmcli or self.simulate:
+            kept, _ = select_known_networks_and_prune(self._sim_known_profiles, MAX_KNOWN_WIFI)
+            return kept
+
+        rc, out, _ = await self._run_cmd(
+            ["nmcli", "-t", "-f", "NAME,TYPE,TIMESTAMP,UUID", "connection", "show"],
+            timeout=5.0,
+        )
+        if rc != 0:
+            return []
+        parsed = parse_nmcli_saved_wifi(out, protected_names=self._protected_ap_names())
+        kept, _ = select_known_networks_and_prune(parsed, MAX_KNOWN_WIFI)
+        return kept
+
+    async def enforce_known_wifi_limit(self, max_known: int = MAX_KNOWN_WIFI) -> Dict[str, Any]:
+        """
+        Ensure saved client Wi-Fi profiles have `connection.autoconnect yes`
+        and prune any client profiles older than the `max_known` (10) most recent.
+        Never touches protected StarFinder Hotspot profiles.
+        """
+        if not self._has_nmcli or self.simulate:
+            kept, pruned = select_known_networks_and_prune(self._sim_known_profiles, max_known)
+            self._sim_known_profiles = kept
+            return {"kept": len(kept), "pruned": [p["name"] for p in pruned]}
+
+        rc, out, _ = await self._run_cmd(
+            ["nmcli", "-t", "-f", "NAME,TYPE,TIMESTAMP,UUID", "connection", "show"],
+            timeout=5.0,
+        )
+        if rc != 0:
+            return {"kept": 0, "pruned": []}
+
+        parsed = parse_nmcli_saved_wifi(out, protected_names=self._protected_ap_names())
+        kept, to_delete = select_known_networks_and_prune(parsed, max_known=max_known)
+
+        for prof in kept:
+            if prof.get("uuid"):
+                await self._run_cmd(
+                    ["nmcli", "connection", "modify", prof["uuid"], "connection.autoconnect", "yes"],
+                    timeout=5.0,
+                    use_sudo=True,
+                )
+
+        pruned_names: List[str] = []
+        for prof in to_delete:
+            if prof["name"] in self._protected_ap_names():
+                continue
+            target = prof.get("uuid") or prof["name"]
+            rc_del, _, _ = await self._run_cmd(
+                ["nmcli", "connection", "delete", target],
+                timeout=8.0,
+                use_sudo=True,
+            )
+            if rc_del == 0:
+                pruned_names.append(prof["name"])
+                logger.info("Known Wi-Fi limit (%d): rimosso profilo più vecchio '%s'.", max_known, prof["name"])
+
+        return {"kept": len(kept), "pruned": pruned_names}
+
+    async def count_hotspot_clients(self, iface: str = "wlan0") -> int:
+        """Count stations connected to the local Hotspot using `iw dev wlan0 station dump`."""
+        if not self._has_iw or self.simulate:
+            return 0
+        rc, out, _ = await self._run_cmd(["iw", "dev", iface, "station", "dump"], timeout=4.0, use_sudo=False)
+        if rc != 0:
+            return 0
+        count = count_iw_stations(out)
+        self.last_hotspot_clients = count
+        return count
+
     async def get_status(self) -> Dict[str, Any]:
         online = await self.check_internet(timeout=1.5)
+        known_profiles = await self.get_known_wifi_profiles()
 
         if not self._has_nmcli or self.simulate:
             ip = self._sim_ip if self._sim_mode == "hotspot" else self._detect_local_ip_sync()
@@ -185,6 +346,11 @@ class NetworkManagerController:
                 "state": self.state.value,
                 "ap_ssid": self.ap_ssid,
                 "ap_ip": self.ap_ip,
+                "known_networks_count": len(known_profiles),
+                "known_networks_max": MAX_KNOWN_WIFI,
+                "known_networks": [p["name"] for p in known_profiles],
+                "hotspot_clients": 0,
+                "supervisor_active": self.supervisor_active,
                 "available": self._has_nmcli,
                 "simulated": not self._has_nmcli or self.simulate,
                 "message": self.last_message,
@@ -239,6 +405,8 @@ class NetworkManagerController:
         if self.state not in (NetworkState.CONNECTING, NetworkState.UPDATING, NetworkState.RECOVERY):
             self.transition_to(NetworkState.HOTSPOT if mode == "hotspot" else NetworkState.CLIENT)
 
+        hotspot_clients = await self.count_hotspot_clients() if mode == "hotspot" else 0
+
         return {
             "ok": True,
             "mode": mode,
@@ -248,6 +416,11 @@ class NetworkManagerController:
             "state": self.state.value,
             "ap_ssid": self.ap_ssid,
             "ap_ip": self.ap_ip,
+            "known_networks_count": len(known_profiles),
+            "known_networks_max": MAX_KNOWN_WIFI,
+            "known_networks": [p["name"] for p in known_profiles],
+            "hotspot_clients": hotspot_clients,
+            "supervisor_active": self.supervisor_active,
             "available": True,
             "simulated": False,
             "message": self.last_message,
@@ -336,12 +509,175 @@ class NetworkManagerController:
         }
 
     async def _activate_hotspot_now(self) -> bool:
-        for con_name in (self.ap_ssid, "StarFinder-AP", "StarFinder"):
+        for con_name in (self.ap_ssid, "StarFinder-Hotspot", "StarFinder-AP", "StarFinder"):
             rc, _, _ = await self._run_cmd(["nmcli", "connection", "up", con_name], timeout=15.0, use_sudo=True)
             if rc == 0:
                 self.transition_to(NetworkState.HOTSPOT, f"hotspot {con_name} active")
                 return True
         return False
+
+    async def _get_wifi_dev_state(self) -> Tuple[bool, str, str]:
+        """Return (has_wifi_dev, state, connection_name) from nmcli dev status."""
+        rc, out, _ = await self._run_cmd(
+            ["nmcli", "-t", "-f", "TYPE,STATE,CONNECTION", "dev", "status"],
+            timeout=5.0,
+        )
+        if rc != 0:
+            return False, "unknown", ""
+        for line in out.splitlines():
+            parts = re.split(r"(?<!\\):", line)
+            if len(parts) >= 3 and parts[0] == "wifi":
+                return True, parts[1].strip(), _unescape_nmcli_field(parts[2])
+        return False, "none", ""
+
+    async def run_network_supervisor(
+        self,
+        boot_wait_s: float = 15.0,
+        hotspot_idle_scan_s: float = 180.0,
+        client_loss_fallback_s: float = 20.0,
+        poll_interval_s: float = 5.0,
+    ) -> None:
+        """
+        Resilient 3-phase background network supervisor:
+          - Phase 1 (Boot, 15s): Wait for auto-connect to one of the 10 known Wi-Fi networks, else start Hotspot.
+          - Phase 2 (Hotspot active): Never drop Hotspot if stations > 0; after 3 min idle (0 clients),
+            scan Wi-Fi and switch to Client ONLY if one of the 10 known SSIDs is actually visible.
+          - Phase 3 (Client signal loss): If Client Wi-Fi drops and does not recover within 20s,
+            automatically re-activate StarFinder Hotspot.
+        """
+        self.supervisor_active = True
+        try:
+            boot_outcome = await self.ensure_boot_connectivity(wait_seconds=boot_wait_s)
+            if boot_outcome == "client":
+                await self.enforce_known_wifi_limit()
+
+            if not self._has_nmcli or self.simulate:
+                # Keep supervisor flag active in simulated mode without touching host network
+                while True:
+                    await asyncio.sleep(30.0)
+
+            hotspot_idle_since: Optional[float] = None
+            client_lost_since: Optional[float] = None
+            was_wifi_client = boot_outcome == "client"
+
+            while True:
+                await asyncio.sleep(poll_interval_s)
+
+                # Never interfere with manual user Wi-Fi switch or OTA update
+                if self.state in (NetworkState.CONNECTING, NetworkState.UPDATING):
+                    hotspot_idle_since = None
+                    client_lost_since = None
+                    continue
+
+                has_wifi, dev_state, con_name = await self._get_wifi_dev_state()
+                if not has_wifi:
+                    continue
+
+                is_connected = dev_state == "connected" and bool(con_name)
+                is_ap = is_connected and con_name in self._protected_ap_names()
+                is_client = is_connected and not is_ap
+                now = time.monotonic()
+
+                if is_client:
+                    was_wifi_client = True
+                    hotspot_idle_since = None
+                    client_lost_since = None
+                    if self.state != NetworkState.CLIENT:
+                        self.transition_to(NetworkState.CLIENT, f"supervisor detected client={con_name}")
+                    continue
+
+                if is_ap:
+                    was_wifi_client = False
+                    client_lost_since = None
+                    if self.state != NetworkState.HOTSPOT:
+                        self.transition_to(NetworkState.HOTSPOT, f"supervisor detected hotspot={con_name}")
+
+                    # Phase 2: Never interrupt Hotspot if any client is connected
+                    clients = await self.count_hotspot_clients()
+                    if clients > 0:
+                        hotspot_idle_since = None
+                        continue
+
+                    if hotspot_idle_since is None:
+                        hotspot_idle_since = now
+                        continue
+
+                    if now - hotspot_idle_since >= hotspot_idle_scan_s:
+                        hotspot_idle_since = now
+                        known = await self.get_known_wifi_profiles()
+                        if not known:
+                            continue
+                        rc_scan, scan_out, _ = await self._run_cmd(
+                            ["nmcli", "-t", "-f", "SSID,SIGNAL,SECURITY", "device", "wifi", "list", "--rescan", "yes"],
+                            timeout=20.0,
+                            use_sudo=True,
+                        )
+                        if rc_scan != 0:
+                            continue
+                        visible = parse_nmcli_wifi_list(scan_out)
+                        match = select_best_visible_known_network(visible, known)
+                        if match is None:
+                            logger.info(
+                                "Supervisor Phase 2: 0 client da %.0fs, nessuna delle %d reti note visibile -> mantengo Hotspot.",
+                                hotspot_idle_scan_s,
+                                len(known),
+                            )
+                            continue
+
+                        target_ssid = match["ssid"]
+                        target_profile = match["profile"]["name"]
+                        logger.info(
+                            "Supervisor Phase 2: rilevata rete nota '%s' (segnale %d%%) dopo %.0fs senza client -> passo a Client.",
+                            target_ssid,
+                            match["signal"],
+                            hotspot_idle_scan_s,
+                        )
+                        self.transition_to(NetworkState.CONNECTING, f"supervisor auto-client={target_ssid}")
+                        rc_up, _, err_up = await self._run_cmd(
+                            ["nmcli", "connection", "up", target_profile],
+                            timeout=30.0,
+                            use_sudo=True,
+                        )
+                        if rc_up == 0:
+                            was_wifi_client = True
+                            self.last_error = None
+                            self.last_message = f"Connesso automaticamente alla rete nota {target_ssid}."
+                            self.transition_to(NetworkState.CLIENT, f"auto-connected to {target_ssid}")
+                            await self.enforce_known_wifi_limit()
+                        else:
+                            logger.warning(
+                                "Supervisor Phase 2: aggancio a '%s' fallito (%s) -> ripristino Hotspot.",
+                                target_ssid,
+                                err_up or "errore nmcli",
+                            )
+                            self.transition_to(NetworkState.RECOVERY, "auto-client failed")
+                            await self._activate_hotspot_now()
+                    continue
+
+                # Phase 3: Client signal loss -> wait up to 20s for recovery, then re-activate Hotspot
+                hotspot_idle_since = None
+                if was_wifi_client:
+                    if client_lost_since is None:
+                        client_lost_since = now
+                        logger.warning(
+                            "Supervisor Phase 3: segnale Wi-Fi Client perso (stato=%s), attendo %.0fs prima di riattivare Hotspot...",
+                            dev_state,
+                            client_loss_fallback_s,
+                        )
+                    elif now - client_lost_since >= client_loss_fallback_s:
+                        logger.warning(
+                            "Supervisor Phase 3: segnale Client assente da %.0fs -> riattivo Hotspot %s.",
+                            client_loss_fallback_s,
+                            self.ap_ssid,
+                        )
+                        client_lost_since = None
+                        was_wifi_client = False
+                        self.transition_to(NetworkState.RECOVERY, "client signal lost 20s")
+                        await self._activate_hotspot_now()
+        except asyncio.CancelledError:
+            raise
+        finally:
+            self.supervisor_active = False
 
     async def ensure_boot_connectivity(
         self,
@@ -376,7 +712,7 @@ class NetworkManagerController:
                         dev_state = parts[1].strip()
                         con_name = _unescape_nmcli_field(parts[2])
                         if dev_state == "connected" and con_name:
-                            is_ap = con_name in (self.ap_ssid, "StarFinder", "StarFinder-AP")
+                            is_ap = con_name in self._protected_ap_names()
                             if not is_ap:
                                 self.transition_to(NetworkState.CLIENT, f"boot wifi client={con_name}")
                                 self.last_message = f"Connesso automaticamente alla rete Wi-Fi {con_name}."
@@ -436,6 +772,7 @@ class NetworkManagerController:
                     self.last_error = None
                     self.last_message = f"Connesso a {ssid}."
                     self.transition_to(NetworkState.CLIENT, f"connected to {ssid}")
+                    await self.enforce_known_wifi_limit()
                     return
 
             reason = err or out or f"connessione fallita o timeout ({timeout_s:.0f}s)"

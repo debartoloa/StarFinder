@@ -1,16 +1,16 @@
 /**
  * StarFinder — Service Worker (Network-First with Offline Cache Fallback)
- * Aligned with APP_VERSION = 'v0.2.5'
+ * Aligned with APP_VERSION = 'v0.2.6'
  */
 
-const CACHE_NAME = 'starfinder-v0.2.5';
+const CACHE_NAME = 'starfinder-v0.2.6';
 
 const CORE_ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  './css/style.css?v=0.2.5',
-  './js/app.js?v=0.2.5',
+  './css/style.css?v=0.2.6',
+  './js/app.js?v=0.2.6',
   './js/astro_math.js',
   './js/catalog.js',
   './js/storage.js',

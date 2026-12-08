@@ -125,7 +125,7 @@ class StarFinderServer:
         self._imu_anchor: Optional[Dict[str, float]] = None
         self._solve_task: Optional[asyncio.Task] = None
         self._imu_task: Optional[asyncio.Task] = None
-        self._boot_net_task: Optional[asyncio.Task] = None
+        self._net_supervisor_task: Optional[asyncio.Task] = None
         self._stop_event = asyncio.Event()
 
         uart_cfg = UARTConfig.from_env()
@@ -352,14 +352,19 @@ class StarFinderServer:
         self._solve_task = asyncio.create_task(self._solve_loop(), name="starfinder-solve-loop")
         if self.imu.present:
             self._imu_task = asyncio.create_task(self._imu_loop(), name="starfinder-imu-loop")
-        self._boot_net_task = asyncio.create_task(
-            self.network.ensure_boot_connectivity(wait_seconds=15.0),
-            name="starfinder-boot-network",
+        self._net_supervisor_task = asyncio.create_task(
+            self.network.run_network_supervisor(
+                boot_wait_s=15.0,
+                hotspot_idle_scan_s=180.0,
+                client_loss_fallback_s=20.0,
+                poll_interval_s=5.0,
+            ),
+            name="starfinder-net-supervisor",
         )
 
     async def stop_background_loop(self, _app: web.Application) -> None:
         self._stop_event.set()
-        for task_attr in ("_boot_net_task", "_imu_task", "_solve_task"):
+        for task_attr in ("_net_supervisor_task", "_imu_task", "_solve_task"):
             task = getattr(self, task_attr)
             if task is not None:
                 task.cancel()

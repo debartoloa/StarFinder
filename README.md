@@ -1,4 +1,4 @@
-# StarFinder (`v0.2.5`)
+# StarFinder (`v0.2.6`)
 
 Sistema open-source di puntamento astronomico **Push-To** basato su **plate solving offline**, progettato per funzionare su hardware compatto a basso costo (**Raspberry Pi 2 Model B** + camera **OV5647 NoIR** con supporto multi-ottica **FOV 60° Standard** e **FOV 77° Wide / LED IR smontabili**) e controllabile da qualsiasi smartphone o tablet tramite una **Progressive Web App (PWA)** ottimizzata per la visione notturna.
 
@@ -43,7 +43,7 @@ StarFinder/
 ├── pwa-client/                 # Frontend PWA Vanilla HTML5 / CSS3 / ES6+ JS (zero framework)
 │   ├── index.html              # Interfaccia OLED Pure Black (#000000) + Night Red (#FF1E1E)
 │   ├── manifest.json           # Manifest PWA store-ready (standalone, icone & screenshot)
-│   ├── sw.js                   # Service Worker Network-First (starfinder-v0.2.5)
+│   ├── sw.js                   # Service Worker Network-First (starfinder-v0.2.6)
 │   ├── css/style.css           # Stili Night Vision, dimmer globale e safe-area iOS Standalone
 │   └── js/
 │       ├── app.js              # Controller UI, FSM, WebSocket client, Wake Lock & Simulatore interno
@@ -71,6 +71,7 @@ StarFinder/
 ├── tests/                      # Suite di test CLI diagnostici (PWA, MPU-6050, Camera, Live MJPEG)
 │   ├── run_all.sh              # Runner automatico con tabella riepilogativa [PASS/FAIL/SKIP]
 │   ├── test_pwa_connection.py  # Verifica DB FOV 60°/77°, /api/camera/profile, HTTP (:80), HTTPS (:443) e WS/WSS
+│   ├── test_network_manager.py # Verifica memoria 10 reti Wi-Fi, supervisore 3 fasi e /api/network/status (sicuro su SSH)
 │   ├── test_mpu6050.py         # Lettura I2C MPU-6050 (0x68) su 5 campioni
 │   ├── test_mpu_orientation.py # Test guidato orientamento assi Alt/Az sul telescopio
 │   ├── test_camera.py          # Scatto foto reale OV5647 in tests/output/
