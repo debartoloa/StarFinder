@@ -24,12 +24,38 @@ import sys
 import time
 import urllib.request
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
-APP_VERSION = "v0.2.4"
-DEFAULT_OUTPUT = Path(__file__).resolve().parent / "data" / "starfinder_fov60.npz"
+APP_VERSION = "v0.2.5"
+DEFAULT_DATA_DIR = Path(__file__).resolve().parent / "data"
+DEFAULT_OUTPUT = DEFAULT_DATA_DIR / "starfinder_fov60.npz"
+
+CAMERA_PROFILES: Dict[str, Dict[str, object]] = {
+    "fov60": {
+        "id": "fov60",
+        "label": "OV5647 Standard (~60°)",
+        "short_label": "60° · OV5647 Standard",
+        "fov_deg": 60.0,
+        "fov_min_deg": 50.0,
+        "fov_max_deg": 65.0,
+        "fov_max_error": 6.0,
+        "max_sep_deg": 42.0,
+        "db_filename": "starfinder_fov60.npz",
+    },
+    "fov77": {
+        "id": "fov77",
+        "label": "OV5647 Wide / LED IR (~77°)",
+        "short_label": "77° · OV5647 Wide (LED smontabili)",
+        "fov_deg": 77.0,
+        "fov_min_deg": 66.0,
+        "fov_max_deg": 88.0,
+        "fov_max_error": 8.0,
+        "max_sep_deg": 55.0,
+        "db_filename": "starfinder_fov77.npz",
+    },
+}
 
 HIPPARCOS_URLS = [
     "https://cdsarc.cds.unistra.fr/ftp/cats/I/239/hip_main.dat",
@@ -679,11 +705,15 @@ def ensure_hipparcos_catalog(tetra3_pkg_dir: Path) -> Optional[Path]:
     return None
 
 
-def try_build_tetra3_db(output_path: Path) -> bool:
+def try_build_tetra3_db(
+    output_path: Path,
+    min_fov: float = 50.0,
+    max_fov: float = 65.0,
+) -> bool:
     """
-    Build a native Tetra3 database at `output_path` tuned for Waveshare OV5647 (60° FOV)
+    Build a native Tetra3 database at `output_path` tuned for Waveshare OV5647
     on Raspberry Pi 2 Model B (1 GB RAM):
-      - max_fov=65, min_fov=50
+      - min_fov..max_fov
       - star_max_magnitude=6.0
       - pattern_max_error=0.005
     """
@@ -703,12 +733,14 @@ def try_build_tetra3_db(output_path: Path) -> bool:
         t0 = time.perf_counter()
         t3 = tetra3.Tetra3()
         logger.info(
-            "Building native Tetra3 database (min_fov=50, max_fov=65, mag<=6.0, err=0.005) -> %s",
+            "Building native Tetra3 database (min_fov=%.1f, max_fov=%.1f, mag<=6.0, err=0.005) -> %s",
+            min_fov,
+            max_fov,
             output_path,
         )
         t3.generate_database(
-            max_fov=65,
-            min_fov=50,
+            max_fov=max_fov,
+            min_fov=min_fov,
             save_as=str(output_path),
             star_catalog="hip_main",
             star_max_magnitude=6.0,
@@ -731,15 +763,23 @@ def try_build_tetra3_db(output_path: Path) -> bool:
 def build_database(
     output_path: Path = DEFAULT_OUTPUT,
     use_tetra3: bool = True,
+    fov_nominal_deg: float = 60.0,
+    fov_min_deg: float = 50.0,
+    fov_max_deg: float = 65.0,
+    max_sep_deg: float = 42.0,
 ) -> Path:
     """
-    Build and save the StarFinder 60° FOV offline star database (`data/starfinder_fov60.npz`).
+    Build and save a StarFinder offline star database (.npz) for the requested FOV.
     Uses native Tetra3 + Hipparcos when installed, with automatic pure-NumPy fallback.
     """
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
-    if use_tetra3 and try_build_tetra3_db(output_path):
+    if use_tetra3 and try_build_tetra3_db(
+        output_path,
+        min_fov=float(fov_min_deg),
+        max_fov=float(fov_max_deg),
+    ):
         return output_path
 
     t0 = time.perf_counter()
@@ -747,17 +787,18 @@ def build_database(
     unit_vecs = radec_to_unit_vectors(ra_deg, dec_deg)
 
     logger.info(
-        "Catalog prepared: %d unique J2000 bright stars (Vmag %.2f to %.2f)",
+        "Catalog prepared: %d unique J2000 bright stars (Vmag %.2f to %.2f, FOV=%.1f°)",
         len(hips),
         float(vmag.min()),
         float(vmag.max()),
+        float(fov_nominal_deg),
     )
 
     index = build_triangle_pattern_index(
         unit_vecs=unit_vecs,
         vmag=vmag,
         min_sep_deg=3.0,
-        max_sep_deg=42.0,
+        max_sep_deg=float(max_sep_deg),
         max_neighbors=11,
         min_sin_angle=0.18,
         hash_bins=100,
@@ -767,9 +808,9 @@ def build_database(
         output_path,
         db_format=np.str_("starfinder_tri_v1"),
         app_version=np.str_(APP_VERSION),
-        fov_nominal_deg=np.float32(60.0),
-        fov_min_deg=np.float32(50.0),
-        fov_max_deg=np.float32(65.0),
+        fov_nominal_deg=np.float32(fov_nominal_deg),
+        fov_min_deg=np.float32(fov_min_deg),
+        fov_max_deg=np.float32(fov_max_deg),
         mag_limit=np.float32(6.0),
         star_hip=hips,
         star_name=names,
@@ -799,15 +840,42 @@ def build_database(
     return output_path
 
 
+def build_database_for_profile(
+    profile_id: str,
+    data_dir: Optional[Path] = None,
+    use_tetra3: bool = True,
+) -> Path:
+    """Build the star database matching a CAMERA_PROFILES key ('fov60' or 'fov77')."""
+    if profile_id not in CAMERA_PROFILES:
+        raise ValueError(f"Unknown camera profile: {profile_id!r}. Valid: {sorted(CAMERA_PROFILES)}")
+    prof = CAMERA_PROFILES[profile_id]
+    target_dir = Path(data_dir) if data_dir is not None else DEFAULT_DATA_DIR
+    out_path = target_dir / str(prof["db_filename"])
+    return build_database(
+        output_path=out_path,
+        use_tetra3=use_tetra3,
+        fov_nominal_deg=float(prof["fov_deg"]),
+        fov_min_deg=float(prof["fov_min_deg"]),
+        fov_max_deg=float(prof["fov_max_deg"]),
+        max_sep_deg=float(prof["max_sep_deg"]),
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Build StarFinder 60° FOV offline star database (data/starfinder_fov60.npz)."
+        description="Build StarFinder offline star database(s) for 60° and/or 77° FOV."
+    )
+    parser.add_argument(
+        "--profile",
+        choices=["fov60", "fov77", "all"],
+        default="fov60",
+        help="Camera optics profile to build (default: fov60; use 'all' for both 60° and 77°)",
     )
     parser.add_argument(
         "--output",
         type=Path,
-        default=DEFAULT_OUTPUT,
-        help=f"Output .npz path (default: {DEFAULT_OUTPUT})",
+        default=None,
+        help=f"Custom output .npz path (overrides --profile filename; default: {DEFAULT_OUTPUT})",
     )
     parser.add_argument(
         "--numpy-only",
@@ -815,7 +883,24 @@ def main() -> int:
         help="Skip Tetra3 and force building the compact pure-NumPy triangle database.",
     )
     args = parser.parse_args()
-    build_database(output_path=args.output, use_tetra3=not args.numpy_only)
+    use_tetra3 = not args.numpy_only
+
+    if args.output is not None:
+        prof_key = "fov77" if args.profile == "fov77" else "fov60"
+        prof = CAMERA_PROFILES[prof_key]
+        build_database(
+            output_path=args.output,
+            use_tetra3=use_tetra3,
+            fov_nominal_deg=float(prof["fov_deg"]),
+            fov_min_deg=float(prof["fov_min_deg"]),
+            fov_max_deg=float(prof["fov_max_deg"]),
+            max_sep_deg=float(prof["max_sep_deg"]),
+        )
+    elif args.profile == "all":
+        for pid in ("fov60", "fov77"):
+            build_database_for_profile(pid, use_tetra3=use_tetra3)
+    else:
+        build_database_for_profile(args.profile, use_tetra3=use_tetra3)
     return 0
 
 

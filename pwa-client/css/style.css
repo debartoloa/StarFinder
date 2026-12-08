@@ -995,6 +995,58 @@ input[type="range"] {
   color: var(--red-primary);
 }
 
+/* Camera Optics (FOV) Selector */
+.optics-section {
+  margin-top: 4px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.optics-segmented {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.optics-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 3px;
+  min-height: 54px;
+  padding: 9px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--surface-2);
+  color: var(--red-secondary);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.optics-btn strong {
+  font-size: 0.8rem;
+  line-height: 1.25;
+  color: inherit;
+}
+
+.optics-btn span {
+  font-size: 0.72rem;
+  opacity: 0.85;
+}
+
+.optics-btn.active {
+  border: 2px solid var(--red-primary);
+  background-color: var(--surface-3);
+  color: var(--red-primary);
+}
+
+.optics-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 /* Connectivity & Maintenance (Field Hotspot vs Wi-Fi Client Segmented Control) */
 .net-segmented {
   display: grid;

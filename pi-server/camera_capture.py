@@ -176,6 +176,7 @@ class CameraCapture:
         simulate: bool = False,
         db_path: Path | str = DEFAULT_DB_PATH,
         image_path: Optional[Path | str] = None,
+        fov_deg: float = 60.0,
     ) -> None:
         self.width = int(width)
         self.height = int(height)
@@ -185,6 +186,7 @@ class CameraCapture:
         self.simulate = bool(simulate)
         self.db_path = Path(db_path)
         self.image_path = Path(image_path) if image_path else None
+        self.fov_deg = float(fov_deg)
 
         self.state = CameraState.INIT
         self.backend = "none"
@@ -280,7 +282,7 @@ class CameraCapture:
     def _init_simulator(self, reason: str) -> None:
         try:
             self._renderer = SyntheticSkyRenderer(
-                db_path=self.db_path, width=self.width, height=self.height, fov_deg=60.0
+                db_path=self.db_path, width=self.width, height=self.height, fov_deg=self.fov_deg
             )
             self.backend = "simulator"
             self.simulate = True

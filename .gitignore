@@ -12,6 +12,7 @@ env/
 *.npz
 hip_main.dat
 *.dat.tmp
+pi-server/data/camera_profile.json
 
 # OS & Editor
 .DS_Store

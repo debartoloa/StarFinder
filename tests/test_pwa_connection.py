@@ -12,9 +12,42 @@ from __future__ import annotations
 import argparse
 import asyncio
 import time
+from pathlib import Path
 from typing import Any, Dict, Tuple
 
 import aiohttp
+
+
+def check_star_databases() -> Tuple[bool, str]:
+    data_dir = Path(__file__).resolve().parent.parent / "pi-server" / "data"
+    fov60 = data_dir / "starfinder_fov60.npz"
+    fov77 = data_dir / "starfinder_fov77.npz"
+    missing = [p.name for p in (fov60, fov77) if not p.is_file()]
+    if missing:
+        return False, f"Database stellari mancanti in {data_dir}: {', '.join(missing)}"
+    return (
+        True,
+        f"Database presenti: {fov60.name} ({fov60.stat().st_size // 1024} KB), "
+        f"{fov77.name} ({fov77.stat().st_size // 1024} KB)",
+    )
+
+
+async def check_camera_profile_api(session: aiohttp.ClientSession, url: str, verify_ssl: bool) -> Tuple[bool, str]:
+    t0 = time.perf_counter()
+    try:
+        async with session.get(url, ssl=verify_ssl, timeout=aiohttp.ClientTimeout(total=4)) as resp:
+            ms = (time.perf_counter() - t0) * 1000.0
+            if resp.status != 200:
+                return False, f"HTTP {resp.status} ({ms:.0f} ms)"
+            data = await resp.json()
+            ids = {p.get("id") for p in data.get("profiles", []) if isinstance(p, dict)}
+            active = data.get("active_profile")
+            fov_deg = data.get("fov_deg")
+            if not data.get("ok") or active not in ("fov60", "fov77") or not {"fov60", "fov77"}.issubset(ids):
+                return False, f"Risposta /api/camera/profile incompleta: {data}"
+            return True, f"active={active} (FOV {fov_deg}°) · profili={sorted(ids)} ({ms:.0f} ms)"
+    except Exception as exc:
+        return False, f"Errore /api/camera/profile: {exc}"
 
 
 async def check_http_page(session: aiohttp.ClientSession, url: str, verify_ssl: bool) -> Tuple[bool, str]:
@@ -63,12 +96,23 @@ async def run_checks(host: str, http_port: int, https_port: int, skip_https: boo
     print("=== StarFinder CLI Test: Connessione PWA & WebSocket ===")
     failures = 0
 
+    ok_db, msg_db = check_star_databases()
+    print(f"[{'OK' if ok_db else 'FAIL'}] DBs   (pi-server/data) : {msg_db}")
+    if not ok_db:
+        failures += 1
+
     async with aiohttp.ClientSession() as session:
         http_url = f"http://{host}:{http_port}/"
         ws_url = f"ws://{host}:{http_port}/ws"
+        cam_url = f"http://{host}:{http_port}/api/camera/profile"
 
         ok, msg = await check_http_page(session, http_url, verify_ssl=True)
         print(f"[{'OK' if ok else 'FAIL'}] HTTP  ({http_url}) : {msg}")
+        if not ok:
+            failures += 1
+
+        ok, msg = await check_camera_profile_api(session, cam_url, verify_ssl=True)
+        print(f"[{'OK' if ok else 'FAIL'}] CAM   ({cam_url}) : {msg}")
         if not ok:
             failures += 1
 

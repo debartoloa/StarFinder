@@ -17,7 +17,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./css/style.css?v=0.2.4">
+  <link rel="stylesheet" href="./css/style.css?v=0.2.5">
 </head>
 <body>
   <!-- Software OLED Brightness Dimmer Overlay (15% - 100%) -->
@@ -38,7 +38,7 @@
           </svg>
           <div class="brand-text">
             <h1 class="app-title">StarFinder</h1>
-            <span id="app-version-badge" class="version-badge">v0.2.4</span>
+            <span id="app-version-badge" class="version-badge">v0.2.5</span>
           </div>
         </div>
 
@@ -334,14 +334,32 @@
           </div>
         </article>
 
-        <!-- Camera Parameters -->
+        <!-- Camera Parameters & Optics FOV -->
         <article class="card">
           <div class="card-header-row">
             <h3 class="card-title">Camera &amp; Plate Solver (Pi)</h3>
             <span id="camera-sync-badge" class="mini-badge">PRONTO</span>
           </div>
 
-          <div class="slider-group">
+          <div class="optics-section">
+            <div class="slider-label-row">
+              <label>Ottica Camera (FOV)</label>
+              <span id="optics-fov-badge" class="mini-badge">60°</span>
+            </div>
+            <div class="optics-segmented" role="group" aria-label="Selettore ottica camera FOV">
+              <button id="btn-optics-fov60" class="optics-btn active" type="button" data-profile="fov60" aria-pressed="true">
+                <strong>60° · OV5647 Standard</strong>
+                <span>Obiettivo stock 4mm</span>
+              </button>
+              <button id="btn-optics-fov77" class="optics-btn" type="button" data-profile="fov77" aria-pressed="false">
+                <strong>77° · OV5647 Wide (LED smontabili)</strong>
+                <span>Grandangolo ~77°</span>
+              </button>
+            </div>
+            <div id="optics-feedback" class="inline-feedback hidden" role="status" aria-live="polite"></div>
+          </div>
+
+          <div class="slider-group mt-12">
             <div class="slider-label-row">
               <label for="slider-exposure">Esposizione</label>
               <strong id="val-exposure">600 ms</strong>
@@ -607,6 +625,6 @@
     </nav>
   </div>
 
-  <script type="module" src="./js/app.js?v=0.2.4"></script>
+  <script type="module" src="./js/app.js?v=0.2.5"></script>
 </body>
 </html>

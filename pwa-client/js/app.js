@@ -33,7 +33,7 @@ import {
   getDefaultWsUrl,
 } from './storage.js';
 
-export const APP_VERSION = 'v0.2.4';
+export const APP_VERSION = 'v0.2.5';
 
 /**
  * Explicit Finite State Machine (FSM)
@@ -107,6 +107,13 @@ const state = {
     activeTab: 'campo', // 'campo' | 'casa'
     userPickedTab: false,
   },
+
+  // Multi-Optics Camera Profile (FOV 60° vs 77°)
+  cameraProfile: {
+    active: 'fov60',
+    fovDeg: 60,
+    busy: false,
+  },
 };
 
 // Cached DOM elements
@@ -177,6 +184,10 @@ function cacheDom() {
     'btn-sim-inject-offset',
     'btn-sim-jump-near',
     'camera-sync-badge',
+    'optics-fov-badge',
+    'btn-optics-fov60',
+    'btn-optics-fov77',
+    'optics-feedback',
     'slider-exposure',
     'val-exposure',
     'slider-gain',
@@ -647,9 +658,20 @@ function handleTelemetryMessage(msg) {
     solve_ms: Number.isFinite(msg.solve_ms) ? msg.solve_ms : 0,
     exposure_ms: Number.isFinite(msg.exposure_ms) ? msg.exposure_ms : state.config.camera.exposure_ms,
     gain: Number.isFinite(msg.gain) ? msg.gain : state.config.camera.gain,
+    fov_deg: Number.isFinite(msg.fov_deg) ? msg.fov_deg : null,
+    camera_profile: msg.camera_profile || null,
     mode: msg.mode || (state.fsm === AppState.SIMULATING ? 'sim' : 'live'),
     receivedAt: Date.now(),
   };
+  if (!state.cameraProfile.busy && (msg.camera_profile === 'fov60' || msg.camera_profile === 'fov77')) {
+    state.cameraProfile.active = msg.camera_profile;
+    if (Number.isFinite(msg.fov_deg)) {
+      state.cameraProfile.fovDeg = msg.fov_deg;
+    } else {
+      state.cameraProfile.fovDeg = msg.camera_profile === 'fov77' ? 77 : 60;
+    }
+    renderCameraProfile();
+  }
   renderPushToHud();
 }
 
@@ -1422,6 +1444,94 @@ async function triggerSystemUpdate() {
 }
 
 /* ==========================================================================
+   Multi-Optics Camera Profile (60° Standard vs 77° Wide LED IR)
+   ========================================================================== */
+
+function setOpticsFeedback(message, isError = false) {
+  const fb = dom['optics-feedback'];
+  if (!fb) return;
+  if (!message) {
+    fb.classList.add('hidden');
+    fb.classList.remove('is-error');
+    fb.textContent = '';
+    return;
+  }
+  fb.textContent = message;
+  fb.classList.remove('hidden');
+  fb.classList.toggle('is-error', Boolean(isError));
+}
+
+function renderCameraProfile() {
+  const { active, fovDeg, busy } = state.cameraProfile;
+  const is60 = active !== 'fov77';
+  if (dom['optics-fov-badge']) {
+    dom['optics-fov-badge'].textContent = `${Math.round(Number(fovDeg) || (is60 ? 60 : 77))}°`;
+  }
+  if (dom['btn-optics-fov60']) {
+    dom['btn-optics-fov60'].classList.toggle('active', is60);
+    dom['btn-optics-fov60'].setAttribute('aria-pressed', String(is60));
+    dom['btn-optics-fov60'].disabled = busy;
+  }
+  if (dom['btn-optics-fov77']) {
+    dom['btn-optics-fov77'].classList.toggle('active', !is60);
+    dom['btn-optics-fov77'].setAttribute('aria-pressed', String(!is60));
+    dom['btn-optics-fov77'].disabled = busy;
+  }
+}
+
+async function refreshCameraProfile({ silent = false } = {}) {
+  if (!dom['btn-optics-fov60']) return;
+  try {
+    const data = await apiFetchJson('/api/camera/profile', { method: 'GET' }, 8000);
+    if (data.active_profile === 'fov60' || data.active_profile === 'fov77') {
+      state.cameraProfile.active = data.active_profile;
+      state.cameraProfile.fovDeg = Number(data.fov_deg) || (data.active_profile === 'fov77' ? 77 : 60);
+      renderCameraProfile();
+      if (!silent) {
+        setOpticsFeedback(`Ottica attiva: ${data.label} (FOV ${state.cameraProfile.fovDeg}°).`);
+      }
+    }
+  } catch (err) {
+    if (!silent) {
+      setOpticsFeedback(`Impossibile leggere il profilo ottica: ${err.message}`, true);
+    }
+  }
+}
+
+async function selectCameraProfile(profileId) {
+  if (state.cameraProfile.busy) return;
+  const targetFov = profileId === 'fov77' ? 77 : 60;
+  state.cameraProfile.busy = true;
+  renderCameraProfile();
+  if (dom['camera-sync-badge']) dom['camera-sync-badge'].textContent = 'CARICO DB...';
+  setOpticsFeedback(`Caricamento database stellare FOV ${targetFov}° sul Raspberry Pi in corso...`);
+
+  try {
+    const data = await apiFetchJson(
+      '/api/camera/profile',
+      {
+        method: 'POST',
+        body: JSON.stringify({ profile: profileId }),
+      },
+      30000
+    );
+    state.cameraProfile.active = data.active_profile || profileId;
+    state.cameraProfile.fovDeg = Number(data.fov_deg) || targetFov;
+    if (dom['camera-sync-badge']) dom['camera-sync-badge'].textContent = `FOV ${state.cameraProfile.fovDeg}°`;
+    setOpticsFeedback(
+      `Ottica impostata: ${data.short_label || data.label} — Plate Solver attivo a FOV ${state.cameraProfile.fovDeg}°.`,
+      false
+    );
+  } catch (err) {
+    if (dom['camera-sync-badge']) dom['camera-sync-badge'].textContent = 'ERRORE';
+    setOpticsFeedback(`Cambio ottica non riuscito: ${err.message}`, true);
+  } finally {
+    state.cameraProfile.busy = false;
+    renderCameraProfile();
+  }
+}
+
+/* ==========================================================================
    Navigation & UI Event Bindings
    ========================================================================== */
 
@@ -1441,6 +1551,7 @@ function switchView(viewId) {
     renderCatalogList();
   } else if (viewId === 'view-setup') {
     refreshNetworkStatus({ silent: true });
+    refreshCameraProfile({ silent: true });
   }
 }
 
@@ -1533,6 +1644,13 @@ function bindEvents() {
     emitSimulatedTelemetry();
     switchView('view-pushto');
   });
+
+  if (dom['btn-optics-fov60']) {
+    dom['btn-optics-fov60'].addEventListener('click', () => selectCameraProfile('fov60'));
+  }
+  if (dom['btn-optics-fov77']) {
+    dom['btn-optics-fov77'].addEventListener('click', () => selectCameraProfile('fov77'));
+  }
 
   // Setup: Camera Sliders (debounced WebSocket SET_CAMERA)
   const onCameraSlider = () => {
@@ -1684,6 +1802,7 @@ function init() {
     connectWebSocket();
   }
   refreshNetworkStatus({ silent: true });
+  refreshCameraProfile({ silent: true });
 }
 
 document.addEventListener('DOMContentLoaded', init);

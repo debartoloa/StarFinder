@@ -14,7 +14,8 @@ REPO_URL="https://github.com/debartoloa/StarFinder.git"
 INSTALL_DIR="${HOME}/StarFinder"
 PI_SERVER_DIR="${INSTALL_DIR}/pi-server"
 VENV_DIR="${PI_SERVER_DIR}/venv"
-DB_FILE="${PI_SERVER_DIR}/data/starfinder_fov60.npz"
+DB_FILE_FOV60="${PI_SERVER_DIR}/data/starfinder_fov60.npz"
+DB_FILE_FOV77="${PI_SERVER_DIR}/data/starfinder_fov77.npz"
 SWAP_FILE="/var/swap_build"
 SWAP_CREATED=0
 SERVICE_NAME="starfinder.service"
@@ -153,11 +154,11 @@ info "Installazione ESA Tetra3 (plate solver) nel virtualenv..."
 ok "Ambiente Python e Tetra3 installati."
 
 # ------------------------------------------------------------------------------
-# 4. Generazione Idempotente & Anti-OOM del Database Stellare FOV 60°
+# 4. Generazione Idempotente & Anti-OOM dei Database Stellari FOV 60° & 77°
 # ------------------------------------------------------------------------------
-info "4/7 — Verifica database stellare FOV 60° (${DB_FILE})..."
-if [[ -f "${DB_FILE}" ]]; then
-  ok "Database stellare già presente (${DB_FILE}): salto rigenerazione."
+info "4/7 — Verifica database stellari FOV 60° & 77°..."
+if [[ -f "${DB_FILE_FOV60}" && -f "${DB_FILE_FOV77}" ]]; then
+  ok "Database stellari già presenti (FOV 60° & FOV 77°): salto rigenerazione."
 else
   TOTAL_RAM_MB="$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 2048)"
   info "RAM di sistema rilevata: ${TOTAL_RAM_MB} MB."
@@ -174,12 +175,19 @@ else
     ok "Swap temporaneo da 1 GB attivo."
   fi
 
-  info "Generazione database stellare tarato su OV5647 (min_fov=50, max_fov=65, mag<=6.0)..."
-  "${VENV_DIR}/bin/python" "${PI_SERVER_DIR}/build_db.py" --output "${DB_FILE}"
+  if [[ ! -f "${DB_FILE_FOV60}" ]]; then
+    info "Generazione database stellare OV5647 Standard (FOV 60°, mag<=6.0)..."
+    "${VENV_DIR}/bin/python" "${PI_SERVER_DIR}/build_db.py" --profile fov60
+    ok "Database stellare FOV 60° generato: ${DB_FILE_FOV60}"
+  fi
+  if [[ ! -f "${DB_FILE_FOV77}" ]]; then
+    info "Generazione database stellare OV5647 Wide / LED IR (FOV 77°, mag<=6.0)..."
+    "${VENV_DIR}/bin/python" "${PI_SERVER_DIR}/build_db.py" --profile fov77
+    ok "Database stellare FOV 77° generato: ${DB_FILE_FOV77}"
+  fi
 
   # Rimuove immediatamente lo swap temporaneo subito dopo la build
   cleanup_temp_swap
-  ok "Database stellare generato: ${DB_FILE}"
 fi
 
 # ------------------------------------------------------------------------------

@@ -12,6 +12,15 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
   - Controllo automatico `vcgencmd get_throttled` con avviso esplicito in caso di undervoltage (`0x50000` o bit di undervoltage attivi).
 - Aggiornati `README.md` e `docs/INSTALL_RASPBERRY_PI.md` con diagnostica alimentazione e URL coerenti (`http://<ip>/`, `http://192.168.4.1/`, `http://starfinder.local/`).
 
+## [v0.2.5] - 2026-12-08
+
+### Added
+- **Supporto Multi-Ottica OV5647 (`FOV 60°` Standard vs `FOV 77°` Wide / LED IR smontabili):**
+  - **`pi-server/build_db.py`:** aggiunti profili `CAMERA_PROFILES` (`fov60` e `fov77`), flag `--profile {fov60,fov77,all}` e generazione dedicata di `pi-server/data/starfinder_fov60.npz` e `pi-server/data/starfinder_fov77.npz` (con generazione automatica di entrambi in `install.sh` e `update.sh`).
+  - **Backend `pi-server/ws_server.py`:** persistenza del profilo attivo in `pi-server/data/camera_profile.json` (default `fov60`), endpoint `GET /api/camera/profile` e `POST /api/camera/profile` con ricaricamento a caldo del database `.npz` in `PlateSolver` (protetto da lock thread-safe) e aggiornamento immediato di `fov_deg` e `camera_profile` nella telemetria WebSocket e in `/api/status`.
+  - **PWA Setup (`pwa-client/`):** selettore **Ottica Camera (FOV)** (`60° · OV5647 Standard` vs `77° · OV5647 Wide (LED smontabili)`) con stato di caricamento esplicito e conferma del FOV attivo; Service Worker aggiornato a `starfinder-v0.2.5`.
+  - **Test CLI (`tests/test_pwa_connection.py`):** aggiunta verifica automatica della presenza di `starfinder_fov60.npz` e `starfinder_fov77.npz` e della risposta valida di `GET /api/camera/profile`.
+
 ## [v0.2.4] - 2026-12-07
 
 ### Changed

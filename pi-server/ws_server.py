@@ -20,6 +20,7 @@ import os
 import signal
 import ssl
 import sys
+import threading
 import time
 from datetime import datetime, timezone
 from enum import Enum
@@ -28,7 +29,13 @@ from typing import Any, Dict, Optional, Set, Tuple
 
 from aiohttp import WSMsgType, web
 
-from build_db import APP_VERSION, DEFAULT_OUTPUT as DEFAULT_DB_PATH, build_database
+from build_db import (
+    APP_VERSION,
+    CAMERA_PROFILES,
+    DEFAULT_OUTPUT as DEFAULT_DB_PATH,
+    build_database,
+    build_database_for_profile,
+)
 from camera_capture import CameraCapture
 from config import GuiderConfig, UARTConfig
 from guider import Autoguider
@@ -93,6 +100,13 @@ class StarFinderServer:
         ssl_port: Optional[int] = None,
     ) -> None:
         self.db_path = Path(db_path)
+        self.data_dir = Path(__file__).resolve().parent / "data"
+        self.profile_config_path = self.data_dir / "camera_profile.json"
+        self._custom_db_override = self.db_path.resolve() != DEFAULT_DB_PATH.resolve()
+        self.active_profile_id: str = self._load_saved_profile_id()
+        self._solve_lock = threading.Lock()
+        self._profile_switch_lock = asyncio.Lock()
+
         self.pwa_dir = Path(pwa_dir).resolve()
         self.requested_simulate = bool(simulate)
         self.solve_interval = max(0.15, float(solve_interval))
@@ -145,6 +159,8 @@ class StarFinderServer:
             "roll": None,
             "stars": 0,
             "matches": 0,
+            "fov_deg": float(CAMERA_PROFILES[self.active_profile_id]["fov_deg"]),
+            "camera_profile": self.active_profile_id,
             "solve_ms": 0,
             "exposure_ms": 600,
             "gain": 4.0,
@@ -153,6 +169,54 @@ class StarFinderServer:
             "state": self.state.value,
             "error": "Initializing StarFinder...",
             "version": APP_VERSION,
+        }
+
+    def _load_saved_profile_id(self) -> str:
+        try:
+            if self.profile_config_path.is_file():
+                data = json.loads(self.profile_config_path.read_text(encoding="utf-8"))
+                pid = str(data.get("profile", "")).strip()
+                if pid in CAMERA_PROFILES:
+                    return pid
+        except Exception as exc:
+            logger.warning("Could not read %s (%s); defaulting to fov60.", self.profile_config_path, exc)
+        return "fov60"
+
+    def _save_profile_id(self, profile_id: str) -> None:
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        prof = CAMERA_PROFILES[profile_id]
+        payload = {
+            "profile": profile_id,
+            "fov_deg": float(prof["fov_deg"]),
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+        self.profile_config_path.write_text(
+            json.dumps(payload, indent=2) + "\n", encoding="utf-8"
+        )
+
+    def get_camera_profile_info(self) -> Dict[str, Any]:
+        prof = CAMERA_PROFILES[self.active_profile_id]
+        profiles_list = []
+        for pid in ("fov60", "fov77"):
+            p = CAMERA_PROFILES[pid]
+            db_file = self.data_dir / str(p["db_filename"])
+            profiles_list.append(
+                {
+                    "id": pid,
+                    "label": str(p["label"]),
+                    "short_label": str(p["short_label"]),
+                    "fov_deg": float(p["fov_deg"]),
+                    "db_filename": str(p["db_filename"]),
+                    "db_exists": db_file.is_file(),
+                }
+            )
+        return {
+            "ok": True,
+            "active_profile": self.active_profile_id,
+            "fov_deg": float(prof["fov_deg"]),
+            "label": str(prof["label"]),
+            "short_label": str(prof["short_label"]),
+            "profiles": profiles_list,
         }
 
     def transition_to(self, next_state: ServerState, reason: str = "") -> bool:
@@ -182,15 +246,33 @@ class StarFinderServer:
     async def initialize(self) -> None:
         self.transition_to(ServerState.INITIALIZING, "loading star DB and camera")
         try:
+            prof = CAMERA_PROFILES[self.active_profile_id]
+            if not self._custom_db_override:
+                self.db_path = self.data_dir / str(prof["db_filename"])
+
             if not self.db_path.exists():
-                logger.info("Star DB missing at %s; building automatically...", self.db_path)
-                await asyncio.to_thread(build_database, self.db_path)
+                logger.info(
+                    "Star DB missing at %s (profile=%s); building automatically...",
+                    self.db_path,
+                    self.active_profile_id,
+                )
+                if self._custom_db_override:
+                    await asyncio.to_thread(build_database, self.db_path)
+                else:
+                    await asyncio.to_thread(
+                        build_database_for_profile,
+                        self.active_profile_id,
+                        self.data_dir,
+                    )
+
+            fov_est = float(prof["fov_deg"])
+            fov_err = float(prof["fov_max_error"])
 
             self.solver = await asyncio.to_thread(
                 PlateSolver,
                 self.db_path,
-                60.0,
-                6.0,
+                fov_est,
+                fov_err,
                 0.005,
                 1000.0,
                 True,  # enable quaternion smoothing for steady Push-To readout
@@ -204,8 +286,12 @@ class StarFinderServer:
                 6.0,
                 self.requested_simulate,
                 self.db_path,
+                None,
+                fov_est,
             )
 
+            self.last_telemetry["fov_deg"] = fov_est
+            self.last_telemetry["camera_profile"] = self.active_profile_id
             self.last_error = None
             if self.camera.backend == "simulator":
                 self.transition_to(ServerState.SIMULATING, f"backend={self.camera.backend}")
@@ -215,6 +301,48 @@ class StarFinderServer:
             self.last_error = f"Initialization failed: {exc}"
             logger.exception("Server initialization failed")
             self.transition_to(ServerState.ERROR, self.last_error)
+
+    async def set_camera_profile(self, profile_id: str) -> Dict[str, Any]:
+        """Persist profile choice and hot-reload the matching star database in PlateSolver."""
+        pid = (profile_id or "").strip()
+        if pid not in CAMERA_PROFILES:
+            raise ValueError(f"Profilo ottica non valido: {pid!r}. Valori ammessi: fov60, fov77.")
+
+        async with self._profile_switch_lock:
+            prof = CAMERA_PROFILES[pid]
+            target_db = self.data_dir / str(prof["db_filename"])
+            if not target_db.exists():
+                logger.info("Building missing star DB %s for profile=%s...", target_db, pid)
+                await asyncio.to_thread(build_database_for_profile, pid, self.data_dir)
+
+            fov_est = float(prof["fov_deg"])
+            fov_err = float(prof["fov_max_error"])
+            new_solver = await asyncio.to_thread(
+                PlateSolver,
+                target_db,
+                fov_est,
+                fov_err,
+                0.005,
+                1000.0,
+                True,
+            )
+
+            with self._solve_lock:
+                self.solver = new_solver
+                self.db_path = target_db
+                self.active_profile_id = pid
+                self._custom_db_override = False
+                if self.camera is not None and self.camera._renderer is not None:
+                    self.camera.fov_deg = fov_est
+                    self.camera._renderer.fov_deg = fov_est
+
+            await asyncio.to_thread(self._save_profile_id, pid)
+
+            self.last_telemetry["fov_deg"] = fov_est
+            self.last_telemetry["camera_profile"] = pid
+            await self.broadcast(self.last_telemetry)
+            logger.info("Hot-switched camera profile -> %s (FOV=%.1f°, DB=%s)", pid, fov_est, target_db.name)
+            return self.get_camera_profile_info()
 
     async def start_background_loop(self, _app: web.Application) -> None:
         await self.initialize()
@@ -257,33 +385,39 @@ class StarFinderServer:
 
     def _run_one_cycle_sync(self) -> Dict[str, Any]:
         """Execute one synchronous capture + plate-solve cycle in a worker thread."""
-        assert self.camera is not None and self.solver is not None
-        t0 = time.perf_counter()
-        frame = self.camera.capture_frame()
-        res = self.solver.solve_image(frame, threshold_sigma=self.camera.threshold_sigma)
-        total_ms = int(round((time.perf_counter() - t0) * 1000.0))
+        with self._solve_lock:
+            assert self.camera is not None and self.solver is not None
+            t0 = time.perf_counter()
+            frame = self.camera.capture_frame()
+            res = self.solver.solve_image(frame, threshold_sigma=self.camera.threshold_sigma)
+            total_ms = int(round((time.perf_counter() - t0) * 1000.0))
 
-        cam_cfg = self.camera.get_settings()
-        payload: Dict[str, Any] = {
-            "type": "TELEMETRY",
-            "solved": bool(res["solved"]),
-            "ra": round(float(res["RA"]), 4) if res["RA"] is not None else None,
-            "dec": round(float(res["Dec"]), 4) if res["Dec"] is not None else None,
-            "roll": round(float(res["Roll"]), 2) if res["Roll"] is not None else None,
-            "stars": int(res["Stars"]),
-            "matches": int(res["Matches"]),
-            "fov": res["FOV"],
-            "solve_ms": int(round(float(res["T_extract"]) + float(res["T_solve"]))) or total_ms,
-            "exposure_ms": int(round(cam_cfg["exposure_ms"])),
-            "gain": cam_cfg["gain"],
-            "threshold_sigma": cam_cfg["threshold_sigma"],
-            "mode": self.mode,
-            "state": self.state.value,
-            "version": APP_VERSION,
-        }
-        if res.get("error"):
-            payload["error"] = str(res["error"])
-        return payload
+            cam_cfg = self.camera.get_settings()
+            prof_fov = float(CAMERA_PROFILES[self.active_profile_id]["fov_deg"])
+            solved_fov = res.get("FOV")
+            fov_deg = round(float(solved_fov), 2) if solved_fov is not None else prof_fov
+            payload: Dict[str, Any] = {
+                "type": "TELEMETRY",
+                "solved": bool(res["solved"]),
+                "ra": round(float(res["RA"]), 4) if res["RA"] is not None else None,
+                "dec": round(float(res["Dec"]), 4) if res["Dec"] is not None else None,
+                "roll": round(float(res["Roll"]), 2) if res["Roll"] is not None else None,
+                "stars": int(res["Stars"]),
+                "matches": int(res["Matches"]),
+                "fov": solved_fov,
+                "fov_deg": fov_deg,
+                "camera_profile": self.active_profile_id,
+                "solve_ms": int(round(float(res["T_extract"]) + float(res["T_solve"]))) or total_ms,
+                "exposure_ms": int(round(cam_cfg["exposure_ms"])),
+                "gain": cam_cfg["gain"],
+                "threshold_sigma": cam_cfg["threshold_sigma"],
+                "mode": self.mode,
+                "state": self.state.value,
+                "version": APP_VERSION,
+            }
+            if res.get("error"):
+                payload["error"] = str(res["error"])
+            return payload
 
     def _apply_imu_fusion(self, payload: Dict[str, Any], from_plate_solve: bool) -> Dict[str, Any]:
         """
@@ -601,6 +735,7 @@ class StarFinderServer:
                 "clients": len(self.clients),
                 "observer": self.observer_location,
                 "telemetry": self.last_telemetry,
+                "camera_profile": self.get_camera_profile_info(),
                 "imu": self.imu.get_sample(),
                 "guide": self.guider.get_status(),
                 "https": {
@@ -611,6 +746,23 @@ class StarFinderServer:
                 "error": self.last_error,
             }
         )
+
+    async def handle_camera_profile_get(self, _request: web.Request) -> web.Response:
+        return web.json_response(self.get_camera_profile_info())
+
+    async def handle_camera_profile_post(self, request: web.Request) -> web.Response:
+        try:
+            data = await request.json()
+            if not isinstance(data, dict):
+                raise ValueError("Il corpo JSON deve essere un oggetto.")
+            profile_id = str(data.get("profile", "")).strip()
+            info = await self.set_camera_profile(profile_id)
+            return web.json_response(info)
+        except ValueError as exc:
+            return web.json_response({"ok": False, "error": str(exc)}, status=400)
+        except Exception as exc:
+            logger.exception("Camera profile switch failed")
+            return web.json_response({"ok": False, "error": f"Errore cambio ottica: {exc}"}, status=500)
 
     async def handle_guide_status(self, _request: web.Request) -> web.Response:
         return web.json_response(self.guider.get_status())
@@ -729,6 +881,8 @@ class StarFinderServer:
 
         app.router.add_get("/ws", self.handle_ws)
         app.router.add_get("/api/status", self.handle_api_status)
+        app.router.add_get("/api/camera/profile", self.handle_camera_profile_get)
+        app.router.add_post("/api/camera/profile", self.handle_camera_profile_post)
         app.router.add_get("/api/guide/status", self.handle_guide_status)
         app.router.add_post("/api/guide/command", self.handle_guide_command)
         app.router.add_get("/api/network/status", self.handle_network_status)
