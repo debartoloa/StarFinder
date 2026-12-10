@@ -115,7 +115,7 @@ StarFinder/
 
 ## Hardware & 3D Enclosure
 
-La cartella [hardware/enclosure/](hardware/enclosure/) raccoglie le quote meccaniche di riferimento per il contenitore stampato in **PETG nero opaco** con attacco diretto a slitta cercatore **Vixen / Synta** (`25×24 mm` PCB camera OV5647, `85×56 mm` Raspberry Pi 2 Model B, paraluce M12 anti-riflesso). I file sorgenti OpenSCAD e gli STL pronti per la stampa saranno rilasciati nella milestone `v0.4.0`.
+La cartella [hardware/enclosure/](hardware/enclosure/) raccoglie i file pronti per lo slicing in [`stl/`](hardware/enclosure/stl/) (`star_finder_box_base.3mf`, `star_finder_box_cap.3mf`, `star_finder_cam_box.3mf`, `star_finder_cam_cap.3mf`, slitta maschio `VIXEN_M.3mf` e base femmina `VIXEN_F.3mf`) e le quote meccaniche di riferimento per la stampa in **PETG nero opaco** (`25×24 mm` PCB camera OV5647, `85×56 mm` Raspberry Pi 2 Model B, attacco cercatore **Vixen / Synta**).
 
 ---
 

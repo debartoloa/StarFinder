@@ -11,7 +11,10 @@ hardware/enclosure/
 └── README.md   # Quote meccaniche di riferimento e parametri di stampa
 ```
 
-> Nota: i file `.stl`, `.3mf` e `.scad` verranno rilasciati nella milestone **`v0.4.0`** (vedi [ROADMAP.md](../../ROADMAP.md)).
+> File pronti per lo slicing (`.3mf`) disponibili in [`stl/`](./stl/):
+> - **Box principale (Raspberry Pi 2 + MPU-6050):** [`star_finder_box_base.3mf`](./stl/star_finder_box_base.3mf) · [`star_finder_box_cap.3mf`](./stl/star_finder_box_cap.3mf)
+> - **Alloggiamento Camera OV5647:** [`star_finder_cam_box.3mf`](./stl/star_finder_cam_box.3mf) · [`star_finder_cam_cap.3mf`](./stl/star_finder_cam_cap.3mf)
+> - **Attacco Vixen / Coda di Rondine:** [`VIXEN_M.3mf`](./stl/VIXEN_M.3mf) (slitta Vixen Maschio) · [`VIXEN_F.3mf`](./stl/VIXEN_F.3mf) (base a coda di rondine Femmina)
 
 ---
 
