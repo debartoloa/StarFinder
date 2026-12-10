@@ -15,6 +15,7 @@ from __future__ import annotations
 import inspect
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -25,7 +26,8 @@ sys.path.insert(0, str(REPO_ROOT / "pi-server"))
 
 from build_db import DEFAULT_OUTPUT as DEFAULT_DB_PATH  # noqa: E402
 from camera_capture import CameraCapture  # noqa: E402
-from imu_mpu6050 import DEFAULT_SLEW_THRESHOLD_DPS, MPU6050Reader  # noqa: E402
+from imu_mpu6050 import DEFAULT_SLEW_THRESHOLD_DPS, MPU6050Reader, altaz_to_radec  # noqa: E402
+from plate_solver import PlateSolver  # noqa: E402
 from ws_server import StarFinderServer  # noqa: E402
 
 
@@ -109,11 +111,57 @@ def test_imu_peak_rate_and_slew_filter() -> None:
     print(f"[OK] Telescopio fermo: slew={payload_still['slew_rate_dps']}°/s -> plate solving eseguito, slewing=False.")
 
 
+def test_false_positive_filters() -> None:
+    srv = StarFinderServer(
+        db_path=DEFAULT_DB_PATH,
+        pwa_dir=REPO_ROOT / "pwa-client",
+        simulate=True,
+    )
+    solver = PlateSolver(db_path=DEFAULT_DB_PATH)
+    assert solver.min_inliers >= 6, f"Atteso min_inliers >= 6, trovato {solver.min_inliers}"
+
+    # Setup IMU at Alt=40.0°, stationary
+    imu = MPU6050Reader(slew_threshold_dps=3.0)
+    imu.present = True
+    imu.source = "mpu6050"
+    imu.pitch_deg = 40.0
+    imu.moving = False
+    srv.imu = imu
+
+    lat = float(srv.observer_location["lat"])
+    lon = float(srv.observer_location["lon"])
+    now = datetime.now(timezone.utc)
+
+    # 1. Valid solve at Alt=42.0° (within 15° of accel 40.0°) -> ACCEPTED
+    ra_ok, dec_ok = altaz_to_radec(42.0, 180.0, lat, lon, now)
+    ok1, reason1 = srv._validate_plate_solve({"solved": True, "ra": ra_ok, "dec": dec_ok})
+    assert ok1 and reason1 is None, (ok1, reason1)
+    srv._last_valid_solve = (ra_ok, dec_ok)
+
+    # 2. Below horizon (Alt=-12.0° < -5°) -> REJECTED
+    ra_sub, dec_sub = altaz_to_radec(-12.0, 180.0, lat, lon, now)
+    ok2, reason2 = srv._validate_plate_solve({"solved": True, "ra": ra_sub, "dec": dec_sub})
+    assert not ok2 and "orizzonte" in str(reason2), (ok2, reason2)
+
+    # 3. Gravity mismatch (Alt=70.0° vs accel 40.0°, diff=30° > 15°) -> REJECTED
+    ra_grav, dec_grav = altaz_to_radec(70.0, 180.0, lat, lon, now)
+    ok3, reason3 = srv._validate_plate_solve({"solved": True, "ra": ra_grav, "dec": dec_grav})
+    assert not ok3 and "accelerometro" in str(reason3), (ok3, reason3)
+
+    # 4. Teleport > 10° while stationary (Alt=42.0°, Az=210.0° -> ~22° jump) -> REJECTED
+    ra_tele, dec_tele = altaz_to_radec(42.0, 210.0, lat, lon, now)
+    ok4, reason4 = srv._validate_plate_solve({"solved": True, "ra": ra_tele, "dec": dec_tele})
+    assert not ok4 and "Teletrasporto" in str(reason4), (ok4, reason4)
+
+    print("[OK] Filtri anti-falsi-positivi verificati: min_inliers>=6, orizzonte, gravità (15°) e anti-teletrasporto (10°).")
+
+
 def main() -> int:
     print("=== StarFinder CLI Test: Doppio Loop Notturno & Filtro Anti-Mosso ===")
     try:
         test_night_defaults()
         test_imu_peak_rate_and_slew_filter()
+        test_false_positive_filters()
     except Exception as exc:
         print(f"[FAIL] Verifica doppio loop / anti-mosso fallita: {exc}", file=sys.stderr)
         return 1

@@ -442,12 +442,14 @@ class PlateSolver:
         match_max_error: float = 0.005,
         solve_timeout: float = 1000.0,
         enable_smoothing: bool = False,
+        min_inliers: int = 6,
     ) -> None:
         self.db_path = Path(db_path)
         self.fov_estimate = float(fov_estimate)
         self.fov_max_error = float(fov_max_error)
         self.match_max_error = float(match_max_error)
         self.solve_timeout = float(solve_timeout)  # milliseconds
+        self.min_inliers = max(4, int(min_inliers))
         self.smoother = AttitudeSmoother() if enable_smoothing else None
 
         self._backend = "numpy"
@@ -531,7 +533,7 @@ class PlateSolver:
         h, w = image.shape[:2]
         n_stars = len(centroids_xy)
 
-        if n_stars < 4:
+        if n_stars < self.min_inliers:
             return {
                 "solved": False,
                 "RA": None,
@@ -543,7 +545,7 @@ class PlateSolver:
                 "Stars": n_stars,
                 "T_extract": round(t_extract_ms, 2),
                 "T_solve": 0.0,
-                "error": f"Too few stars detected ({n_stars} < 4); adjust exposure/gain/threshold",
+                "error": f"Too few stars detected ({n_stars} < {self.min_inliers} required); adjust exposure/gain/threshold",
                 "extract_stats": ext_stats,
             }
 
@@ -580,7 +582,9 @@ class PlateSolver:
         )
         t_solve_ms = (time.perf_counter() - t0) * 1000.0
 
-        solved = res.get("RA") is not None
+        matches = int(res.get("Matches") or 0)
+        raw_solved = res.get("RA") is not None
+        solved = raw_solved and matches >= self.min_inliers
         ra = float(res["RA"]) if solved else None
         dec = float(res["Dec"]) if solved else None
         roll = float(res["Roll"]) % 360.0 if solved else None
@@ -588,18 +592,24 @@ class PlateSolver:
         if solved and self.smoother is not None:
             ra, dec, roll = self.smoother.update(ra, dec, roll)
 
+        err_msg = None
+        if not raw_solved:
+            err_msg = "Tetra3 failed to match star pattern"
+        elif not solved:
+            err_msg = f"Low confidence Tetra3 match ({matches} < {self.min_inliers} inliers)"
+
         return {
             "solved": solved,
             "RA": ra,
             "Dec": dec,
             "Roll": roll,
-            "Matches": int(res.get("Matches") or 0),
+            "Matches": matches,
             "RMSE": float(res["RMSE"]) if res.get("RMSE") is not None else None,
             "FOV": float(res["FOV"]) if res.get("FOV") is not None else None,
             "Stars": n_stars,
             "T_extract": round(t_extract_ms, 2),
             "T_solve": round(t_solve_ms, 2),
-            "error": None if solved else "Tetra3 failed to match star pattern",
+            "error": err_msg,
             "extract_stats": ext_stats,
         }
 
@@ -838,13 +848,16 @@ class PlateSolver:
                 break
 
         t_solve_ms = (time.perf_counter() - t0) * 1000.0
-        solved = best_R is not None and best_matches >= 4 and best_rmse < 0.6
+        solved = best_R is not None and best_matches >= self.min_inliers and best_rmse < 0.6
 
         if not solved:
             reason = (
                 f"Solve timeout ({self.solve_timeout:.0f} ms)"
                 if timed_out
-                else f"No valid 60° FOV match found (stars={n_stars}, best_matches={best_matches})"
+                else (
+                    f"No valid {self.fov_estimate:.0f}° FOV match found "
+                    f"(stars={n_stars}, best_matches={best_matches}/{self.min_inliers})"
+                )
             )
             return {
                 "solved": False,

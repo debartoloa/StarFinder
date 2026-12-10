@@ -41,7 +41,7 @@ from config import GuiderConfig, UARTConfig
 from guider import Autoguider
 from imu_mpu6050 import MPU6050Reader, altaz_to_radec, radec_to_altaz
 from network_manager import NetworkManagerController
-from plate_solver import PlateSolver
+from plate_solver import PlateSolver, angular_separation_deg
 
 logging.basicConfig(
     level=logging.INFO,
@@ -130,6 +130,8 @@ class StarFinderServer:
             slew_threshold_dps=self.slew_threshold_dps,
         )
         self._imu_anchor: Optional[Dict[str, float]] = None
+        self._last_valid_solve: Optional[Tuple[float, float]] = None
+        self.false_match_count: int = 0
         self._solve_task: Optional[asyncio.Task] = None
         self._imu_task: Optional[asyncio.Task] = None
         self._net_supervisor_task: Optional[asyncio.Task] = None
@@ -170,6 +172,7 @@ class StarFinderServer:
             "camera_profile": self.active_profile_id,
             "slewing": False,
             "slew_rate_dps": 0.0,
+            "false_matches": 0,
             "solve_ms": 0,
             "exposure_ms": 800,
             "gain": 8.0,
@@ -463,6 +466,48 @@ class StarFinderServer:
                 payload["error"] = str(res["error"])
             return payload
 
+    def _validate_plate_solve(self, payload: Dict[str, Any]) -> Tuple[bool, Optional[str]]:
+        """
+        Validate a plate-solve solution against physical constraints:
+          1. Horizon & Gravity Accelerometer sanity check (Alt >= -5° and |Alt_solver - Alt_accel| <= 15°).
+          2. Anti-teleport check (> 10° jump while IMU reports stationary telescope).
+        """
+        if not payload.get("solved") or payload.get("ra") is None or payload.get("dec") is None:
+            return False, None
+
+        ra = float(payload["ra"])
+        dec = float(payload["dec"])
+        lat = float(self.observer_location["lat"])
+        lon = float(self.observer_location["lon"])
+        now = datetime.now(timezone.utc)
+        solve_alt, _ = radec_to_altaz(ra, dec, lat, lon, now)
+
+        if solve_alt < -5.0:
+            return (
+                False,
+                f"Falso positivo scartato: Alt solver {solve_alt:.1f}° sotto l'orizzonte (<-5°).",
+            )
+
+        imu = self.imu.get_sample()
+        if imu["present"]:
+            imu_alt = float(imu["pitch_deg"])
+            if abs(solve_alt - imu_alt) > 15.0:
+                return (
+                    False,
+                    f"Falso positivo scartato: Alt solver {solve_alt:.1f}° vs accelerometro {imu_alt:.1f}° (diff > 15°).",
+                )
+
+            if self._last_valid_solve is not None and not imu["moving"]:
+                prev_ra, prev_dec = self._last_valid_solve
+                jump_deg = angular_separation_deg(prev_ra, prev_dec, ra, dec)
+                if jump_deg > 10.0:
+                    return (
+                        False,
+                        f"Teletrasporto scartato: salto {jump_deg:.1f}° (>10°) con telescopio fermo.",
+                    )
+
+        return True, None
+
     def _apply_imu_fusion(self, payload: Dict[str, Any], from_plate_solve: bool) -> Dict[str, Any]:
         """
         Fuse real-time MPU-6050 orientation with the latest plate-solve anchor.
@@ -564,9 +609,28 @@ class StarFinderServer:
 
             try:
                 telemetry = await asyncio.to_thread(self._run_one_cycle_sync)
+                telemetry["false_matches"] = self.false_match_count
+                from_plate_solve = False
+
+                if telemetry.get("solved") and not telemetry.get("slewing"):
+                    valid_solve, reject_reason = self._validate_plate_solve(telemetry)
+                    if valid_solve:
+                        self._last_valid_solve = (float(telemetry["ra"]), float(telemetry["dec"]))
+                        from_plate_solve = True
+                    else:
+                        self.false_match_count += 1
+                        logger.warning("%s (false_matches=%d)", reject_reason, self.false_match_count)
+                        telemetry["solved"] = False
+                        telemetry["ra"] = None
+                        telemetry["dec"] = None
+                        telemetry["roll"] = None
+                        telemetry["false_matches"] = self.false_match_count
+                        telemetry["rejected_reason"] = reject_reason
+                        telemetry["error"] = reject_reason
+
                 telemetry = self._apply_imu_fusion(
                     telemetry,
-                    from_plate_solve=not bool(telemetry.get("slewing", False)),
+                    from_plate_solve=from_plate_solve,
                 )
                 consecutive_errors = 0
                 self.last_telemetry = telemetry
@@ -790,6 +854,7 @@ class StarFinderServer:
                 "clients": len(self.clients),
                 "observer": self.observer_location,
                 "telemetry": self.last_telemetry,
+                "false_matches": self.false_match_count,
                 "camera_profile": self.get_camera_profile_info(),
                 "imu": self.imu.get_sample(),
                 "guide": self.guider.get_status(),
