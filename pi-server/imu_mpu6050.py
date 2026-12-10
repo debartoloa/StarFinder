@@ -17,15 +17,19 @@ Features:
 
 from __future__ import annotations
 
+import json
 import logging
 import math
 import threading
 import time
 from collections import deque
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Deque, Dict, Optional, Tuple
 
 logger = logging.getLogger("starfinder.imu")
+
+DEFAULT_MOUNT_CONFIG_PATH = Path(__file__).resolve().parent / "data" / "imu_mount.json"
 
 # MPU-6050 Register Map
 REG_PWR_MGMT_1 = 0x6B
@@ -150,12 +154,14 @@ class MPU6050Reader:
         poll_hz: float = 25.0,
         gyro_deadband_dps: float = 0.35,
         slew_threshold_dps: float = DEFAULT_SLEW_THRESHOLD_DPS,
+        mount_config_path: Optional[Path] = None,
     ) -> None:
         self.bus_num = int(bus)
         self.address = int(address)
         self.poll_period = 1.0 / max(5.0, min(100.0, float(poll_hz)))
         self.gyro_deadband_dps = float(gyro_deadband_dps)
         self.slew_threshold_dps = float(slew_threshold_dps)
+        self.mount_config_path = Path(mount_config_path) if mount_config_path else DEFAULT_MOUNT_CONFIG_PATH
 
         self._bus: Any = None
         self._lock = threading.Lock()
@@ -167,10 +173,16 @@ class MPU6050Reader:
         self.last_error: Optional[str] = None
         self.error_count: int = 0
 
+        # Mount calibration (pitch_offset_deg + yaw_sign)
+        self.pitch_offset_deg: float = 0.0
+        self.yaw_sign: int = 1
+        self._load_mount_config()
+
         # Orientation & slew state (degrees / deg/s)
-        self.pitch_deg: float = 0.0   # Mapped to Altitude [0..90]
+        self._raw_pitch_deg: float = 0.0
+        self.pitch_deg: float = 0.0   # Calibrated Altitude (raw_pitch - pitch_offset)
         self.roll_deg: float = 0.0
-        self.yaw_deg: float = 0.0     # Relative integrated Azimuth
+        self.yaw_deg: float = 0.0     # Gravity-projected Azimuth [0..360)
         self.moving: bool = False
         self.angular_rate_dps: float = 0.0
         self.slewing: bool = False
@@ -269,9 +281,43 @@ class MPU6050Reader:
         ax_avg = ax_sum / n
         ay_avg = ay_sum / n
         az_avg = az_sum / n
-        self.pitch_deg = math.degrees(math.atan2(ax_avg, math.hypot(ay_avg, az_avg)))
+        self._raw_pitch_deg = math.degrees(math.atan2(ax_avg, math.hypot(ay_avg, az_avg)))
+        self.pitch_deg = self._raw_pitch_deg - self.pitch_offset_deg
         self.roll_deg = math.degrees(math.atan2(ay_avg, az_avg))
         self._last_sample_t = time.monotonic()
+
+    def _load_mount_config(self) -> None:
+        try:
+            if self.mount_config_path.is_file():
+                data = json.loads(self.mount_config_path.read_text(encoding="utf-8"))
+                self.pitch_offset_deg = float(data.get("pitch_offset_deg", 0.0))
+                sign = int(data.get("yaw_sign", 1))
+                self.yaw_sign = -1 if sign < 0 else 1
+        except Exception as exc:
+            logger.warning("Could not load %s (%s); using defaults.", self.mount_config_path, exc)
+
+    def _save_mount_config(self) -> None:
+        self.mount_config_path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "pitch_offset_deg": round(self.pitch_offset_deg, 3),
+            "yaw_sign": int(self.yaw_sign),
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+        self.mount_config_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+
+    def calibrate_level(self, save: bool = True) -> Dict[str, Any]:
+        """Zero out mechanical pitch offset when the telescope tube is horizontally leveled."""
+        with self._lock:
+            self.pitch_offset_deg = float(self._raw_pitch_deg)
+            self.pitch_deg = 0.0
+        if save:
+            self._save_mount_config()
+        logger.info("IMU level calibrated: pitch_offset_deg=%.2f°", self.pitch_offset_deg)
+        return {
+            "ok": True,
+            "pitch_offset_deg": round(self.pitch_offset_deg, 3),
+            "yaw_sign": int(self.yaw_sign),
+        }
 
     def start(self) -> bool:
         if not self.present and not self.open():
@@ -313,15 +359,29 @@ class MPU6050Reader:
                 accel_pitch = math.degrees(math.atan2(ax, math.hypot(ay, az)))
                 accel_roll = math.degrees(math.atan2(ay, az))
 
-                # Complementary filter (96% gyro, 4% accelerometer) for fast, drift-free tilt
+                # Gravity unit vector g_hat for arbitrary 3D sensor orientation
+                a_norm = math.sqrt(ax * ax + ay * ay + az * az)
+                if a_norm > 0.1:
+                    gh_x, gh_y, gh_z = ax / a_norm, ay / a_norm, az / a_norm
+                else:
+                    gh_x, gh_y, gh_z = 0.0, 0.0, 1.0
+
+                # Azimuth angular rate: clockwise from above = -(omega . g_hat) * yaw_sign
+                omega_az = self.yaw_sign * (-(gx_c * gh_x + gy_c * gh_y + gz_c * gh_z))
+
+                # Complementary filter (96% gyro, 4% accelerometer) with wrap-around for inverted roll (~±180°)
                 alpha = 0.96
                 with self._lock:
-                    self.pitch_deg = alpha * (self.pitch_deg - gy_c * dt) + (1.0 - alpha) * accel_pitch
-                    self.roll_deg = alpha * (self.roll_deg + gx_c * dt) + (1.0 - alpha) * accel_roll
+                    self._raw_pitch_deg = alpha * (self._raw_pitch_deg - gy_c * dt) + (1.0 - alpha) * accel_pitch
+                    self.pitch_deg = self._raw_pitch_deg - self.pitch_offset_deg
 
-                    # Deadband on Z gyro to avoid stationary yaw drift
-                    if abs(gz_c) >= self.gyro_deadband_dps:
-                        self.yaw_deg = (self.yaw_deg + gz_c * dt) % 360.0
+                    roll_pred = self.roll_deg + gx_c * dt
+                    roll_err = ((accel_roll - roll_pred + 540.0) % 360.0) - 180.0
+                    self.roll_deg = ((roll_pred + (1.0 - alpha) * roll_err + 180.0) % 360.0) - 180.0
+
+                    # Deadband on gravity-projected Azimuth rate to avoid stationary yaw drift
+                    if abs(omega_az) >= self.gyro_deadband_dps:
+                        self.yaw_deg = (self.yaw_deg + omega_az * dt) % 360.0
 
                     gyro_mag = max(abs(gx_c), abs(gy_c), abs(gz_c))
                     angular_rate = math.sqrt(gx_c * gx_c + gy_c * gy_c + gz_c * gz_c)

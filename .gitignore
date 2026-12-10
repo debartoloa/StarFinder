@@ -13,6 +13,7 @@ env/
 hip_main.dat
 *.dat.tmp
 pi-server/data/camera_profile.json
+pi-server/data/imu_mount.json
 
 # OS & Editor
 .DS_Store

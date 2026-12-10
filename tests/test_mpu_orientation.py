@@ -125,26 +125,41 @@ def main() -> int:
             print(f"[FAIL - ASSE ORTOGONALE] Nessuna variazione utile su Altitudine (picco {max_pos_dalt:+.2f}°, ΔRoll max {max_abs_droll:.2f}°).")
             print("       Soluzione: la schedina è montata di traverso; ruotala fisicamente di 90°.")
 
-        # Step 3: Verifica asse Azimut (3s)
+        # Step 3: Verifica asse Azimut (5s con proiezione gravità + integrali assi grezzi)
         base_yaw = imu.get_sample()["yaw_deg"]
         _prompt_continue(
-            "\n[Step 3/3] Ruota ora il telescopio verso DESTRA (senso orario) per 3 secondi.",
+            "\n[Step 3/3] Ruota ora il telescopio verso DESTRA (senso orario) per 5 secondi.",
             args.non_interactive,
         )
-        print("Misurazione variazione Azimut in corso (3s)...")
+        print("Misurazione variazione Azimut (proiezione gravità) in corso (5s)...")
         peak_pos_daz = 0.0
         peak_neg_daz = 0.0
-        t_end = time.monotonic() + 3.0
+        int_gx = 0.0
+        int_gy = 0.0
+        int_gz = 0.0
+        t_prev = time.monotonic()
+        t_end = t_prev + 5.0
         while time.monotonic() < t_end:
+            _, _, _, gx, gy, gz = imu._read_raw_burst()
+            now = time.monotonic()
+            dt = max(0.001, min(0.2, now - t_prev))
+            t_prev = now
+            int_gx += (gx - imu._gx_bias) * dt
+            int_gy += (gy - imu._gy_bias) * dt
+            int_gz += (gz - imu._gz_bias) * dt
+
             s = imu.get_sample()
             d_az = _wrapped_delta_deg(s["yaw_deg"], base_yaw)
             if d_az > peak_pos_daz:
                 peak_pos_daz = d_az
             if d_az < peak_neg_daz:
                 peak_neg_daz = d_az
-            print(f"\r  ΔAz attuale: {d_az:+6.2f}°   ", end="", flush=True)
-            time.sleep(0.08)
+            print(f"\r  ΔAz attuale (proiezione g): {d_az:+6.2f}°   ", end="", flush=True)
+            time.sleep(0.05)
         print()
+        print(
+            f"     Integrali assi grezzi (5s): ∫gx={int_gx:+.1f}° | ∫gy={int_gy:+.1f}° | ∫gz={int_gz:+.1f}°"
+        )
 
         az_ok = False
         if peak_pos_daz > 10.0:
@@ -152,7 +167,7 @@ def main() -> int:
             print(f"[PASS] Asse Azimut corretto (ΔAz picco = {peak_pos_daz:+.2f}° > +10°).")
         elif peak_neg_daz < -10.0:
             print(f"[FAIL - ASSE Z INVERTITO] Azimut ruotato in senso opposto (ΔAz = {peak_neg_daz:+.2f}° < -10°).")
-            print("       Soluzione: la schedina potrebbe essere capovolta (faccia in giù) oppure inverti il segno di gz.")
+            print("       Soluzione: imposta yaw_sign=-1 in pi-server/data/imu_mount.json.")
         else:
             print(f"[FAIL] Rotazione Azimut insufficiente (picco {peak_pos_daz:+.2f}° < 10°).")
 
