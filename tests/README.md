@@ -37,6 +37,12 @@ Per includere anche il test interattivo di orientamento fisico della schedina MP
 ~/StarFinder/tests/run_all.sh --interactive
 ```
 
+Per eseguire la **verifica fisica dettagliata sui singoli assi (Altitudine ≥ 45°, Azimut ≥ 90° e deriva a fermo)** sul telescopio Dobson (gestisce automaticamente arresto e riavvio di `starfinder.service`):
+
+```bash
+~/StarFinder/tests/run_all.sh --axes
+```
+
 ---
 
 ## 2. Singoli Test Diagnostici
@@ -56,6 +62,17 @@ Verifica che alzo del telescopio (`+Alt`) e rotazione oraria (`+Az`) corrisponda
 ```bash
 sudo systemctl stop starfinder
 ~/StarFinder/pi-server/venv/bin/python ~/StarFinder/tests/test_mpu_orientation.py
+```
+
+### Verifica Fisica Singoli Assi MPU-6050 su Dobson (`test_imu_axes.py`)
+Test interattivo a step reali:
+1. Pre-check stabilità, rumore e bias giroscopico (2s a fermo).
+2. Movimento verticale **Altitudine ≥ 45°** con diagnosi automatica di inversione di segno o scambio Pitch/Roll.
+3. Rotazione orizzontale **Azimut ≥ 90° (1/4 di giro orario)** a ~50 Hz con verifica segno, scala `FS_SEL` e deriva a fermo (`< 0.5 °/s`):
+```bash
+~/StarFinder/tests/run_all.sh --axes
+# oppure direttamente:
+~/StarFinder/pi-server/venv/bin/python ~/StarFinder/tests/test_imu_axes.py --stop-service
 ```
 
 ### Scatto Foto Reale Camera CSI OV5647

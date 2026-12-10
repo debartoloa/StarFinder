@@ -6,6 +6,7 @@ set -uo pipefail
 # Uso:
 #   ./tests/run_all.sh
 #   ./tests/run_all.sh --interactive   (include test_mpu_orientation.py)
+#   ./tests/run_all.sh --axes          (include test_imu_axes.py — verifica fisica assi Dobson)
 # ==============================================================================
 
 TESTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -20,10 +21,14 @@ else
 fi
 
 INTERACTIVE=0
+AXES=0
 for arg in "$@"; do
   case "${arg}" in
     --interactive|--orientation)
       INTERACTIVE=1
+      ;;
+    --axes)
+      AXES=1
       ;;
   esac
 done
@@ -132,6 +137,10 @@ run_step "Camera CSI OV5647 (Scatto)" "${TESTS_DIR}/test_camera.py"
 
 if [[ "${INTERACTIVE}" -eq 1 ]]; then
   run_step "MPU-6050 Orientamento Guidato" "${TESTS_DIR}/test_mpu_orientation.py"
+fi
+
+if [[ "${AXES}" -eq 1 ]]; then
+  run_step "MPU-6050 Verifica Assi (Dobson)" "${TESTS_DIR}/test_imu_axes.py"
 fi
 
 # Ripristina subito lo stato iniziale prima di stampare la tabella finale
