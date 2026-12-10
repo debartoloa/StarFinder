@@ -12,6 +12,17 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
   - Controllo automatico `vcgencmd get_throttled` con avviso esplicito in caso di undervoltage (`0x50000` o bit di undervoltage attivi).
 - Aggiornati `README.md` e `docs/INSTALL_RASPBERRY_PI.md` con diagnostica alimentazione e URL coerenti (`http://<ip>/`, `http://192.168.4.1/`, `http://starfinder.local/`).
 
+## [v0.2.8] - 2026-12-10
+
+### Added
+- **Auto-attivazione trasparente del `venv` in `tests/` (`tests/_venv_bootstrap.py`):**
+  - Ogni script `tests/test_*.py` importa `_venv_bootstrap` all'avvio: se lanciato con il `python3` di sistema (`sys.prefix == sys.base_prefix`) e `pi-server/venv/bin/python3` è presente, riavvia automaticamente se stesso tramite `os.execv()` preservando tutti gli argomenti CLI (`sys.argv`).
+- **Screen Wake Lock API potenziata (`pwa-client/`):**
+  - Aggiunto pulsante/indicatore rapido `Schermo: ON/OFF/TAP` (`#btn-header-wakelock`) sempre visibile nell'header PWA, acquisizione automatica anche al primo tap/gesto dell'utente (`bindFirstTapWakeLock`) per iOS Safari / Android Chrome e riacquisizione automatica al rientro su `visibilitychange`.
+- **Nuove Icone Night-Vision HD per PWA & Home Screen (`pwa-client/`):**
+  - Aggiunti `favicon.svg`, `icon-192.png` (192×192), `icon-512.png` (512×512), `icon-512-maskable.png` (512×512 adaptive safe-zone) e `apple-touch-icon.png` (180×180), collegati in `manifest.json`, `index.html` e `sw.js` (`starfinder-v0.2.8`).
+- **Test CLI `tests/test_pwa_assets_and_bootstrap.py`** (integrato in `tests/run_all.sh`) per verificare bootstrap `venv`, `manifest.json`, dimensioni icone e Wake Lock.
+
 ## [v0.2.7] - 2026-12-08
 
 ### Added

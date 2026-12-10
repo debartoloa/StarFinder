@@ -33,7 +33,7 @@ import {
   getDefaultWsUrl,
 } from './storage.js';
 
-export const APP_VERSION = 'v0.2.7';
+export const APP_VERSION = 'v0.2.8';
 
 /**
  * Explicit Finite State Machine (FSM)
@@ -128,6 +128,8 @@ function cacheDom() {
     'fsm-badge',
     'btn-header-net-pill',
     'header-net-pill-text',
+    'btn-header-wakelock',
+    'header-wakelock-val',
     'status-banner',
     'status-banner-spinner',
     'status-banner-title',
@@ -335,25 +337,64 @@ function applyBrightness(pct) {
   state.config.brightness = clamped;
 }
 
+function updateWakeLockUi(mode, detail = '') {
+  const pill = dom['btn-header-wakelock'];
+  const pillVal = dom['header-wakelock-val'];
+  const statusEl = dom['wakelock-status'];
+
+  if (pill && pillVal) {
+    pill.classList.remove('is-active', 'is-inactive');
+    if (mode === 'active') {
+      pill.classList.add('is-active');
+      pillVal.textContent = 'Schermo: ON';
+    } else if (mode === 'unsupported') {
+      pill.classList.add('is-inactive');
+      pillVal.textContent = 'Schermo: N/D';
+    } else if (mode === 'pending') {
+      pill.classList.add('is-inactive');
+      pillVal.textContent = 'Schermo: TAP';
+    } else {
+      pill.classList.add('is-inactive');
+      pillVal.textContent = 'Schermo: OFF';
+    }
+  }
+
+  if (statusEl && detail) {
+    statusEl.textContent = detail;
+  }
+}
+
 async function requestWakeLock() {
   if (!state.config.wakeLockEnabled) {
-    dom['wakelock-status'].textContent = 'Stato Wake Lock: disattivato dall\'utente.';
-    return;
+    updateWakeLockUi('off', 'Stato Wake Lock: disattivato dall\'utente.');
+    return false;
   }
   if (!('wakeLock' in navigator)) {
-    dom['wakelock-status'].textContent = 'Stato Wake Lock: non supportato da questo browser.';
-    return;
+    updateWakeLockUi('unsupported', 'Stato Wake Lock: non supportato da questo browser.');
+    return false;
+  }
+  if (state.wakeLockSentinel && !state.wakeLockSentinel.released) {
+    updateWakeLockUi('active', 'Stato Wake Lock: ATTIVO (schermo sempre acceso).');
+    return true;
   }
   try {
     state.wakeLockSentinel = await navigator.wakeLock.request('screen');
-    dom['wakelock-status'].textContent = 'Stato Wake Lock: ATTIVO (schermo sempre acceso).';
+    updateWakeLockUi('active', 'Stato Wake Lock: ATTIVO (schermo sempre acceso).');
     state.wakeLockSentinel.addEventListener('release', () => {
-      if (state.config.wakeLockEnabled && document.visibilityState === 'visible') {
-        dom['wakelock-status'].textContent = 'Stato Wake Lock: rilasciato dal sistema.';
+      state.wakeLockSentinel = null;
+      if (!state.config.wakeLockEnabled) {
+        updateWakeLockUi('off', 'Stato Wake Lock: disattivato.');
+      } else if (document.visibilityState === 'visible') {
+        updateWakeLockUi('pending', 'Stato Wake Lock: rilasciato dal sistema (riattivazione al tocco).');
       }
     });
+    return true;
   } catch (err) {
-    dom['wakelock-status'].textContent = `Stato Wake Lock: non acquisito (${err.name || 'permesso negato'}).`;
+    updateWakeLockUi(
+      'pending',
+      `Stato Wake Lock: in attesa del primo tocco (${err.name || 'permesso richiesto'}).`
+    );
+    return false;
   }
 }
 
@@ -366,7 +407,21 @@ async function releaseWakeLock() {
     }
     state.wakeLockSentinel = null;
   }
-  dom['wakelock-status'].textContent = 'Stato Wake Lock: disattivato.';
+  updateWakeLockUi('off', 'Stato Wake Lock: disattivato.');
+}
+
+function bindFirstTapWakeLock() {
+  const onFirstGesture = () => {
+    if (
+      state.config.wakeLockEnabled &&
+      document.visibilityState === 'visible' &&
+      (!state.wakeLockSentinel || state.wakeLockSentinel.released)
+    ) {
+      requestWakeLock();
+    }
+  };
+  document.addEventListener('pointerdown', onFirstGesture, { passive: true });
+  document.addEventListener('keydown', onFirstGesture, { passive: true });
 }
 
 /* ==========================================================================
@@ -1686,7 +1741,17 @@ function bindEvents() {
     saveBrightness(Number(e.target.value));
   });
 
-  // Setup: Wake Lock
+  // Setup: Wake Lock (Setup toggle + Header quick toggle + first tap & visibilitychange)
+  if (dom['btn-header-wakelock']) {
+    dom['btn-header-wakelock'].addEventListener('click', () => {
+      const next = !state.config.wakeLockEnabled;
+      state.config.wakeLockEnabled = next;
+      if (dom['toggle-wakelock']) dom['toggle-wakelock'].checked = next;
+      saveConfig(state.config);
+      if (next) requestWakeLock();
+      else releaseWakeLock();
+    });
+  }
   dom['toggle-wakelock'].addEventListener('change', (e) => {
     state.config.wakeLockEnabled = e.target.checked;
     saveConfig(state.config);
@@ -1698,6 +1763,7 @@ function bindEvents() {
       requestWakeLock();
     }
   });
+  bindFirstTapWakeLock();
 
   // Setup: WebSocket Controls
   dom['btn-ws-connect'].addEventListener('click', () => {

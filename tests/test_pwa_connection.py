@@ -9,6 +9,7 @@ Uso:
 
 from __future__ import annotations
 
+import _venv_bootstrap  # noqa: F401
 import argparse
 import asyncio
 import time

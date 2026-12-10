@@ -90,7 +90,26 @@ body {
 .header-net-row {
   display: flex;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wakelock-pill {
+  min-height: 30px;
+  padding: 4px 9px;
+  font-size: 0.72rem;
+  flex-shrink: 0;
+}
+
+.wakelock-pill.is-active {
+  border-color: var(--red-primary);
+  background-color: var(--surface-2);
+  color: var(--red-primary);
+}
+
+.wakelock-pill.is-inactive {
+  border-color: var(--border-subtle);
+  color: var(--red-secondary);
 }
 
 .net-header-pill {

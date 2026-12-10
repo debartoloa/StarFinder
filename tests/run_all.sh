@@ -119,6 +119,7 @@ if [[ "${HAS_SERVICE}" -eq 1 ]]; then
 fi
 
 run_step "PWA HTTP/HTTPS & WebSocket" "${TESTS_DIR}/test_pwa_connection.py"
+run_step "Bootstrap Venv & Asset PWA" "${TESTS_DIR}/test_pwa_assets_and_bootstrap.py"
 run_step "Gestore Rete (10 Wi-Fi & Hotspot)" "${TESTS_DIR}/test_network_manager.py"
 run_step "Doppio Loop Notturno & Anti-Mosso" "${TESTS_DIR}/test_dual_loop.py"
 

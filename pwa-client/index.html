@@ -15,9 +15,10 @@
   <meta name="apple-mobile-web-app-title" content="StarFinder">
 
   <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
-  <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./css/style.css?v=0.2.7">
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
+  <link rel="stylesheet" href="./css/style.css?v=0.2.8">
 </head>
 <body>
   <!-- Software OLED Brightness Dimmer Overlay (15% - 100%) -->
@@ -38,7 +39,7 @@
           </svg>
           <div class="brand-text">
             <h1 class="app-title">StarFinder</h1>
-            <span id="app-version-badge" class="version-badge">v0.2.7</span>
+            <span id="app-version-badge" class="version-badge">v0.2.8</span>
           </div>
         </div>
 
@@ -60,6 +61,14 @@
           <svg class="net-pill-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
             <polyline points="9 18 15 12 9 6"></polyline>
           </svg>
+        </button>
+        <button id="btn-header-wakelock" class="icon-pill wakelock-pill" type="button" aria-label="Mantieni schermo attivo (Wake Lock)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect>
+            <line x1="8" y1="21" x2="16" y2="21"></line>
+            <line x1="12" y1="17" x2="12" y2="21"></line>
+          </svg>
+          <span id="header-wakelock-val">Schermo: ON</span>
         </button>
       </div>
     </header>
@@ -625,6 +634,6 @@
     </nav>
   </div>
 
-  <script type="module" src="./js/app.js?v=0.2.7"></script>
+  <script type="module" src="./js/app.js?v=0.2.8"></script>
 </body>
 </html>

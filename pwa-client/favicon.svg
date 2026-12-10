@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="bgGlow" cx="50%" cy="50%" r="55%">
+      <stop offset="0%" stop-color="#1b0404"/>
+      <stop offset="55%" stop-color="#0b0202"/>
+      <stop offset="100%" stop-color="#050507"/>
+    </radialGradient>
+    <radialGradient id="starCore" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ff6b6b"/>
+      <stop offset="45%" stop-color="#ff1e1e"/>
+      <stop offset="100%" stop-color="#990000"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Deep night/anthracite background -->
+  <rect width="512" height="512" rx="96" fill="url(#bgGlow)"/>
+  <rect x="14" y="14" width="484" height="484" rx="84" fill="none" stroke="#4d0808" stroke-width="4"/>
+
+  <!-- Outer finder reticle ring -->
+  <circle cx="256" cy="256" r="176" fill="none" stroke="#b31212" stroke-width="10"/>
+  <circle cx="256" cy="256" r="118" fill="none" stroke="#ff1e1e" stroke-width="6" stroke-dasharray="18 14"/>
+  <circle cx="256" cy="256" r="56" fill="none" stroke="#660a0a" stroke-width="4"/>
+
+  <!-- Reticle cardinal crosshairs -->
+  <g stroke="#ff1e1e" stroke-width="12" stroke-linecap="round">
+    <line x1="256" y1="48" x2="256" y2="112"/>
+    <line x1="256" y1="400" x2="256" y2="464"/>
+    <line x1="48" y1="256" x2="112" y2="256"/>
+    <line x1="400" y1="256" x2="464" y2="256"/>
+  </g>
+
+  <!-- Minor degree ticks -->
+  <g stroke="#990000" stroke-width="5" stroke-linecap="round">
+    <line x1="131" y1="131" x2="152" y2="152"/>
+    <line x1="381" y1="131" x2="360" y2="152"/>
+    <line x1="131" y1="381" x2="152" y2="360"/>
+    <line x1="381" y1="381" x2="360" y2="360"/>
+  </g>
+
+  <!-- Subtle background stars -->
+  <circle cx="104" cy="118" r="4" fill="#b31212"/>
+  <circle cx="412" cy="134" r="3.5" fill="#990000"/>
+  <circle cx="118" cy="396" r="3.5" fill="#990000"/>
+  <circle cx="398" cy="382" r="4.5" fill="#cc1414"/>
+
+  <!-- Stylized 4-point guiding star at center -->
+  <path d="M256 174 L274 238 L338 256 L274 274 L256 338 L238 274 L174 256 L238 238 Z" fill="url(#starCore)"/>
+  <circle cx="256" cy="256" r="14" fill="#ff9e9e"/>
+</svg>

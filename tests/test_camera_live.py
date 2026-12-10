@@ -13,6 +13,7 @@ NOTA: Eseguire con `starfinder.service` fermo:
 
 from __future__ import annotations
 
+import _venv_bootstrap  # noqa: F401
 import argparse
 import asyncio
 import inspect

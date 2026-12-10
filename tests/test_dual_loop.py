@@ -12,6 +12,7 @@ Verifica senza interferire con la sessione SSH o hardware:
 
 from __future__ import annotations
 
+import _venv_bootstrap  # noqa: F401
 import inspect
 import sys
 import time
