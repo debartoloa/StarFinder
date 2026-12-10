@@ -33,7 +33,7 @@ import {
   getDefaultWsUrl,
 } from './storage.js';
 
-export const APP_VERSION = 'v0.2.8';
+export const APP_VERSION = 'v0.2.9';
 
 /**
  * Explicit Finite State Machine (FSM)
@@ -113,6 +113,15 @@ const state = {
     active: 'fov60',
     fovDeg: 60,
     busy: false,
+  },
+
+  // Live Camera Preview & Plate Solver Debug tab
+  live: {
+    previewRequested: false,
+    frozen: false,
+    showOverlay: true,
+    lastFrame: null,
+    lastDebug: null,
   },
 };
 
@@ -212,6 +221,26 @@ function cacheDom() {
     'ws-diag-text',
     'btn-ws-connect',
     'btn-ws-disconnect',
+    'live-status-badge',
+    'live-preview-img',
+    'live-overlay-canvas',
+    'live-placeholder',
+    'live-placeholder-text',
+    'btn-live-freeze',
+    'live-freeze-label',
+    'btn-live-overlay-toggle',
+    'live-overlay-label',
+    'live-outcome-badge',
+    'live-step-extract',
+    'live-step-match',
+    'live-step-imu',
+    'live-step-outcome',
+    'live-reason-text',
+    'live-cam-badge',
+    'live-slider-exposure',
+    'live-val-exposure',
+    'live-slider-gain',
+    'live-val-gain',
     'card-network',
     'net-mode-badge',
     'btn-tab-campo',
@@ -510,6 +539,9 @@ function connectWebSocket() {
     transitionTo(AppState.LIVE, { detail: `Connesso a ${url}` });
     sendLocationPacket();
     sendCameraPacket();
+    if (state.activeView === 'view-live') {
+      setLivePreviewEnabled(true);
+    }
   };
 
   ws.onmessage = (event) => {
@@ -726,6 +758,9 @@ function handleTelemetryMessage(msg) {
       state.cameraProfile.fovDeg = msg.camera_profile === 'fov77' ? 77 : 60;
     }
     renderCameraProfile();
+  }
+  if (msg.preview_frame || msg.solver_debug) {
+    handleLivePreviewTelemetry(msg);
   }
   renderPushToHud();
 }
@@ -1587,10 +1622,175 @@ async function selectCameraProfile(profileId) {
 }
 
 /* ==========================================================================
+   Live Camera Preview & Plate Solver Debug Overlay (Tab 3: Live)
+   ========================================================================== */
+
+function setLivePreviewEnabled(enabled) {
+  const want = Boolean(enabled);
+  state.live.previewRequested = want;
+  const sent = sendWsJson({ type: 'set_preview', enabled: want });
+  if (want) {
+    if (state.fsm === AppState.SIMULATING) {
+      if (dom['live-status-badge']) dom['live-status-badge'].textContent = 'SIMULATORE';
+      if (dom['live-placeholder']) dom['live-placeholder'].classList.remove('hidden');
+      if (dom['live-placeholder-text']) {
+        dom['live-placeholder-text'].textContent =
+          'Simulatore interno attivo nel browser: collegati al Raspberry Pi (anche in --simulate) per ricevere il flusso camera OV5647 e il debug del plate solver.';
+      }
+    } else if (!sent) {
+      if (dom['live-status-badge']) dom['live-status-badge'].textContent = 'OFFLINE';
+      if (dom['live-placeholder']) dom['live-placeholder'].classList.remove('hidden');
+      if (dom['live-placeholder-text']) {
+        dom['live-placeholder-text'].textContent =
+          'Raspberry Pi non connesso via WebSocket: impossibile avviare il flusso Live.';
+      }
+    } else if (!state.live.lastFrame) {
+      if (dom['live-status-badge']) dom['live-status-badge'].textContent = 'ATTESA FRAME...';
+      if (dom['live-placeholder']) dom['live-placeholder'].classList.remove('hidden');
+      if (dom['live-placeholder-text']) {
+        dom['live-placeholder-text'].textContent = 'In attesa del primo fotogramma dalla camera OV5647...';
+      }
+    }
+  }
+}
+
+function drawLiveOverlay(debug) {
+  const canvas = dom['live-overlay-canvas'];
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+
+  if (!state.live.showOverlay) return;
+
+  // Optical center reticle
+  const cx = w * 0.5;
+  const cy = h * 0.5;
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255, 30, 30, 0.45)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(cx - 14, cy);
+  ctx.lineTo(cx + 14, cy);
+  ctx.moveTo(cx, cy - 14);
+  ctx.lineTo(cx, cy + 14);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+  ctx.stroke();
+
+  if (!debug) {
+    ctx.restore();
+    return;
+  }
+
+  const detected = Array.isArray(debug.detected_stars) ? debug.detected_stars : [];
+  const matched = Array.isArray(debug.matched_stars) ? debug.matched_stars : [];
+  const asterisms = Array.isArray(debug.matched_asterisms) ? debug.matched_asterisms : [];
+  const matchedIdx = new Set(matched.map((s) => s.det_idx).filter((idx) => Number.isInteger(idx)));
+
+  // 1. Detected (unmatched) stars: subtle dashed circles
+  ctx.setLineDash([3, 3]);
+  ctx.strokeStyle = 'rgba(255, 70, 70, 0.55)';
+  ctx.lineWidth = 1.2;
+  for (let i = 0; i < detected.length; i += 1) {
+    if (matchedIdx.has(i)) continue;
+    const sx = detected[i].x * w;
+    const sy = detected[i].y * h;
+    ctx.beginPath();
+    ctx.arc(sx, sy, 6, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+
+  // 2. Matched asterism triangles
+  ctx.strokeStyle = 'rgba(255, 30, 30, 0.85)';
+  ctx.lineWidth = 1.6;
+  for (const tri of asterisms) {
+    if (!Array.isArray(tri) || tri.length < 3) continue;
+    ctx.beginPath();
+    ctx.moveTo(tri[0].x * w, tri[0].y * h);
+    for (let k = 1; k < tri.length; k += 1) {
+      ctx.lineTo(tri[k].x * w, tri[k].y * h);
+    }
+    ctx.closePath();
+    ctx.stroke();
+  }
+
+  // 3. Confirmed inlier stars: bright solid rings + catalog name
+  ctx.strokeStyle = '#ff2a2a';
+  ctx.fillStyle = '#ff6b6b';
+  ctx.lineWidth = 2;
+  ctx.font = 'bold 11px monospace';
+  for (let i = 0; i < matched.length; i += 1) {
+    const m = matched[i];
+    const sx = m.x * w;
+    const sy = m.y * h;
+    ctx.beginPath();
+    ctx.arc(sx, sy, 9, 0, Math.PI * 2);
+    ctx.stroke();
+    if (m.name && i < 8) {
+      ctx.fillText(String(m.name), Math.min(w - 60, sx + 11), Math.max(12, sy - 6));
+    }
+  }
+  ctx.restore();
+}
+
+function handleLivePreviewTelemetry(msg) {
+  if (state.live.frozen) return;
+
+  if (msg.preview_frame) {
+    state.live.lastFrame = msg.preview_frame;
+    if (dom['live-preview-img']) {
+      dom['live-preview-img'].src = msg.preview_frame;
+      dom['live-preview-img'].classList.remove('hidden');
+    }
+    if (dom['live-placeholder']) {
+      dom['live-placeholder'].classList.add('hidden');
+    }
+    if (dom['live-status-badge']) {
+      dom['live-status-badge'].textContent = msg.mode === 'simulate' ? 'LIVE (SIM)' : 'LIVE';
+    }
+  }
+
+  const dbg = msg.solver_debug || null;
+  state.live.lastDebug = dbg;
+  drawLiveOverlay(dbg);
+
+  if (dbg && dbg.reasoning_steps) {
+    const rs = dbg.reasoning_steps;
+    if (dom['live-outcome-badge']) dom['live-outcome-badge'].textContent = rs.status || '--';
+    if (dom['live-step-extract']) {
+      dom['live-step-extract'].textContent = `${rs.detected_count ?? 0} stelle (${rs.extract_ms ?? 0} ms)`;
+    }
+    if (dom['live-step-match']) {
+      dom['live-step-match'].textContent =
+        `${rs.inliers ?? 0}/${rs.min_inliers ?? 6} inliers (${rs.candidates_tested ?? 0} cand. · ${rs.solve_ms ?? 0} ms)`;
+    }
+    if (dom['live-step-imu']) {
+      const rate = Number.isFinite(msg.slew_rate_dps) ? `${msg.slew_rate_dps.toFixed(1)} °/s` : '0.0 °/s';
+      dom['live-step-imu'].textContent = msg.slewing ? `SLEWING (${rate})` : `OK (${rate})`;
+    }
+    if (dom['live-step-outcome']) {
+      const rmseTxt = Number.isFinite(rs.rmse_arcmin) ? ` · RMSE ${rs.rmse_arcmin}'` : '';
+      dom['live-step-outcome'].textContent = `${rs.status || '--'}${rmseTxt}`;
+    }
+    if (dom['live-reason-text']) {
+      const expTxt = Number.isFinite(msg.exposure_ms) ? `Exp ${msg.exposure_ms}ms · Gain ${msg.gain}×` : '';
+      dom['live-reason-text'].textContent = `${rs.reason || 'In attesa...'}${expTxt ? ` (${expTxt})` : ''}`;
+    }
+  }
+}
+
+/* ==========================================================================
    Navigation & UI Event Bindings
    ========================================================================== */
 
 function switchView(viewId) {
+  const prevView = state.activeView;
   state.activeView = viewId;
   document.querySelectorAll('.view').forEach((sec) => {
     sec.classList.toggle('active', sec.id === viewId);
@@ -1601,7 +1801,13 @@ function switchView(viewId) {
     if (active) btn.setAttribute('aria-current', 'page');
     else btn.removeAttribute('aria-current');
   });
-  if (viewId === 'view-catalog') {
+
+  if (prevView === 'view-live' && viewId !== 'view-live') {
+    setLivePreviewEnabled(false);
+  }
+  if (viewId === 'view-live') {
+    setLivePreviewEnabled(true);
+  } else if (viewId === 'view-catalog') {
     refreshCatalogData();
     renderCatalogList();
   } else if (viewId === 'view-setup') {
@@ -1800,6 +2006,57 @@ function bindEvents() {
   if (dom['btn-wifi-connect']) dom['btn-wifi-connect'].addEventListener('click', connectSelectedWifi);
   if (dom['btn-net-hotspot']) dom['btn-net-hotspot'].addEventListener('click', switchToHotspotMode);
   if (dom['btn-sys-update']) dom['btn-sys-update'].addEventListener('click', triggerSystemUpdate);
+
+  // Live Tab: Freeze, Overlay Toggle & Quick Exposure/Gain Sliders
+  if (dom['btn-live-freeze']) {
+    dom['btn-live-freeze'].addEventListener('click', () => {
+      state.live.frozen = !state.live.frozen;
+      if (dom['live-freeze-label']) {
+        dom['live-freeze-label'].textContent = state.live.frozen ? 'Riprendi Live' : 'Congela Frame';
+      }
+      if (dom['live-status-badge']) {
+        dom['live-status-badge'].textContent = state.live.frozen ? 'CONGELATO' : 'LIVE';
+      }
+    });
+  }
+  if (dom['btn-live-overlay-toggle']) {
+    dom['btn-live-overlay-toggle'].addEventListener('click', () => {
+      state.live.showOverlay = !state.live.showOverlay;
+      if (dom['live-overlay-label']) {
+        dom['live-overlay-label'].textContent = state.live.showOverlay ? 'Overlay: ON' : 'Overlay: OFF';
+      }
+      drawLiveOverlay(state.live.lastDebug);
+    });
+  }
+  const onLiveQuickCamera = () => {
+    const exp = Number(dom['live-slider-exposure'].value);
+    const gain = Number(dom['live-slider-gain'].value);
+    if (dom['live-val-exposure']) dom['live-val-exposure'].textContent = `${exp} ms`;
+    if (dom['live-val-gain']) dom['live-val-gain'].textContent = `${gain.toFixed(1)}×`;
+    if (dom['slider-exposure']) dom['slider-exposure'].value = String(exp);
+    if (dom['val-exposure']) dom['val-exposure'].textContent = `${exp} ms`;
+    if (dom['slider-gain']) dom['slider-gain'].value = String(gain);
+    if (dom['val-gain']) dom['val-gain'].textContent = `${gain.toFixed(1)}×`;
+    state.config.camera = saveCamera({
+      exposure_ms: exp,
+      gain,
+      threshold_sigma: state.config.camera.threshold_sigma,
+    });
+    if (dom['live-cam-badge']) dom['live-cam-badge'].textContent = 'INVIO...';
+    if (state.cameraDebounceTimer) clearTimeout(state.cameraDebounceTimer);
+    state.cameraDebounceTimer = setTimeout(() => {
+      const ok = sendCameraPacket();
+      if (dom['live-cam-badge']) dom['live-cam-badge'].textContent = ok ? 'INVIATO' : 'SALVATO';
+    }, 250);
+  };
+  if (dom['live-slider-exposure']) dom['live-slider-exposure'].addEventListener('input', onLiveQuickCamera);
+  if (dom['live-slider-gain']) dom['live-slider-gain'].addEventListener('input', onLiveQuickCamera);
+
+  window.addEventListener('pagehide', () => {
+    if (state.live.previewRequested) {
+      setLivePreviewEnabled(false);
+    }
+  });
 }
 
 /* ==========================================================================
@@ -1827,6 +2084,10 @@ function hydrateSetupInputs() {
   dom['val-gain'].textContent = `${Number(state.config.camera.gain).toFixed(1)}×`;
   dom['slider-sigma'].value = String(state.config.camera.threshold_sigma);
   dom['val-sigma'].textContent = `${Number(state.config.camera.threshold_sigma).toFixed(1)} σ`;
+  if (dom['live-slider-exposure']) dom['live-slider-exposure'].value = String(state.config.camera.exposure_ms);
+  if (dom['live-val-exposure']) dom['live-val-exposure'].textContent = `${state.config.camera.exposure_ms} ms`;
+  if (dom['live-slider-gain']) dom['live-slider-gain'].value = String(state.config.camera.gain);
+  if (dom['live-val-gain']) dom['live-val-gain'].textContent = `${Number(state.config.camera.gain).toFixed(1)}×`;
 
   dom['input-lat'].value = String(state.config.location.lat);
   dom['input-lon'].value = String(state.config.location.lon);

@@ -63,7 +63,9 @@ def test_imu_peak_rate_and_slew_filter() -> None:
             return {"exposure_ms": 800.0, "gain": 8.0, "threshold_sigma": 6.0}
 
     class DummySolver:
-        def solve_image(self, _frame, threshold_sigma=6.0):
+        min_inliers = 6
+
+        def solve_image(self, _frame, threshold_sigma=6.0, include_debug=False):
             solve_calls["count"] += 1
             return {
                 "solved": True,

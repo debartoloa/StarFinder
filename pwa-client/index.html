@@ -18,7 +18,7 @@
   <link rel="icon" type="image/svg+xml" href="./favicon.svg">
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
-  <link rel="stylesheet" href="./css/style.css?v=0.2.8">
+  <link rel="stylesheet" href="./css/style.css?v=0.2.9">
 </head>
 <body>
   <!-- Software OLED Brightness Dimmer Overlay (15% - 100%) -->
@@ -39,7 +39,7 @@
           </svg>
           <div class="brand-text">
             <h1 class="app-title">StarFinder</h1>
-            <span id="app-version-badge" class="version-badge">v0.2.8</span>
+            <span id="app-version-badge" class="version-badge">v0.2.9</span>
           </div>
         </div>
 
@@ -320,7 +320,97 @@
         <div id="catalog-list" class="catalog-list" role="list"></div>
       </section>
 
-      <!-- ================= TAB 3: CAMERA & SETUP ================= -->
+      <!-- ================= TAB 3: LIVE CAMERA & SOLVER DEBUG ================= -->
+      <section id="view-live" class="view" aria-label="Camera Live e Ragionamento Solver">
+        <article class="card">
+          <div class="card-header-row">
+            <h3 class="card-title">Live Camera OV5647 &amp; Plate Solver</h3>
+            <span id="live-status-badge" class="mini-badge">IN ATTESA</span>
+          </div>
+
+          <div class="live-stage mt-8">
+            <img id="live-preview-img" class="live-preview-img hidden" alt="Anteprima camera OV5647">
+            <canvas id="live-overlay-canvas" class="live-overlay-canvas" width="480" height="360"></canvas>
+            <div id="live-placeholder" class="live-placeholder">
+              <span class="spinner" aria-hidden="true"></span>
+              <span id="live-placeholder-text">Attivazione flusso camera Live in corso...</span>
+            </div>
+          </div>
+
+          <div class="btn-grid-2 mt-12">
+            <button id="btn-live-freeze" class="btn btn-secondary" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <rect x="6" y="4" width="4" height="16"></rect>
+                <rect x="14" y="4" width="4" height="16"></rect>
+              </svg>
+              <span id="live-freeze-label">Congela Frame</span>
+            </button>
+            <button id="btn-live-overlay-toggle" class="btn btn-secondary" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <circle cx="12" cy="12" r="9"></circle>
+                <line x1="12" y1="3" x2="12" y2="21"></line>
+                <line x1="3" y1="12" x2="21" y2="12"></line>
+              </svg>
+              <span id="live-overlay-label">Overlay: ON</span>
+            </button>
+          </div>
+        </article>
+
+        <!-- Compact Plate Solver Reasoning Panel -->
+        <article class="card">
+          <div class="card-header-row">
+            <h3 class="card-title">Ragionamento Plate Solver</h3>
+            <span id="live-outcome-badge" class="mini-badge">--</span>
+          </div>
+
+          <div class="reasoning-steps mt-8">
+            <div class="reasoning-row">
+              <span>1. Estrazione stelle</span>
+              <strong id="live-step-extract">--</strong>
+            </div>
+            <div class="reasoning-row">
+              <span>2. Match geometrico</span>
+              <strong id="live-step-match">--</strong>
+            </div>
+            <div class="reasoning-row">
+              <span>3. Verifica IMU / Gravità</span>
+              <strong id="live-step-imu">--</strong>
+            </div>
+            <div class="reasoning-row">
+              <span>4. Esito &amp; Residuo</span>
+              <strong id="live-step-outcome">--</strong>
+            </div>
+          </div>
+
+          <p id="live-reason-text" class="inline-feedback mt-8">In attesa del primo pacchetto diagnostico dal Raspberry Pi...</p>
+        </article>
+
+        <!-- Quick Live Exposure / Gain Controls -->
+        <article class="card">
+          <div class="card-header-row">
+            <h3 class="card-title">Regolazione Rapida Esposizione / Gain</h3>
+            <span id="live-cam-badge" class="mini-badge">LIVE</span>
+          </div>
+
+          <div class="slider-group mt-8">
+            <div class="slider-label-row">
+              <label for="live-slider-exposure">Esposizione</label>
+              <strong id="live-val-exposure">800 ms</strong>
+            </div>
+            <input id="live-slider-exposure" type="range" min="200" max="2000" step="50" value="800">
+          </div>
+
+          <div class="slider-group">
+            <div class="slider-label-row">
+              <label for="live-slider-gain">Gain (ISO)</label>
+              <strong id="live-val-gain">8.0×</strong>
+            </div>
+            <input id="live-slider-gain" type="range" min="1" max="16" step="0.5" value="8">
+          </div>
+        </article>
+      </section>
+
+      <!-- ================= TAB 4: CAMERA & SETUP ================= -->
       <section id="view-setup" class="view" aria-label="Camera e Impostazioni">
 
         <!-- Internal Simulator Toggle -->
@@ -624,6 +714,14 @@
         <span>Catalogo</span>
       </button>
 
+      <button class="nav-item" data-view="view-live" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M23 7l-7 5 7 5V7z"></path>
+          <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
+        </svg>
+        <span>Live</span>
+      </button>
+
       <button class="nav-item" data-view="view-setup" type="button">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <circle cx="12" cy="12" r="3"></circle>
@@ -634,6 +732,6 @@
     </nav>
   </div>
 
-  <script type="module" src="./js/app.js?v=0.2.8"></script>
+  <script type="module" src="./js/app.js?v=0.2.9"></script>
 </body>
 </html>

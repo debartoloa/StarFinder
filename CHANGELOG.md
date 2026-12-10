@@ -12,6 +12,14 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
   - Controllo automatico `vcgencmd get_throttled` con avviso esplicito in caso di undervoltage (`0x50000` o bit di undervoltage attivi).
 - Aggiornati `README.md` e `docs/INSTALL_RASPBERRY_PI.md` con diagnostica alimentazione e URL coerenti (`http://<ip>/`, `http://192.168.4.1/`, `http://starfinder.local/`).
 
+## [v0.2.9] - 2026-12-10
+
+### Added
+- **Nuova Tab `Live` nella PWA & Telemetria Diagnostica On-Demand del Plate Solver (`pi-server/`, `pwa-client/`):**
+  - **Backend `pi-server/ws_server.py` & `pi-server/plate_solver.py`:** aggiunto il comando WebSocket `{"type": "set_preview", "enabled": true|false}` (default `false`, con disattivazione automatica alla disconnessione dei client). Quando attivo, comprime il frame camera in anteprima leggera (`<= 480×360`, JPEG q=65 / fallback PNG base64) e include `solver_debug` (`detected_stars`, `matched_stars`, `matched_asterisms` e `reasoning_steps` con motivi `SOLVED`, `SLEWING`, `POCHE_STELLE`, `SANITY_CHECK_ALT`, `ANTI_TELEPORT`).
+  - **PWA (`pwa-client/`):** quarta tab **`Live`** nella barra di navigazione inferiore (`Push-To` | `Catalogo` | `Live` | `Setup`) con `<canvas>` overlay night-vision rosso (cerchi tratteggiati per stelle rilevate, cerchi luminosi + nomi catalogo per gli inliers, triangoli degli asterismi e mirino ottico), pannello **"Ragionamento Plate Solver"** in 4 step, pulsante **Congela Frame**, toggle **Overlay ON/OFF** e slider rapidi Esposizione/Gain.
+  - **Test CLI `tests/test_live_preview.py`** (integrato in `tests/run_all.sh`) per verificare il toggle `set_preview` e la struttura completa di `solver_debug`.
+
 ## [v0.2.8] - 2026-12-10
 
 ### Added

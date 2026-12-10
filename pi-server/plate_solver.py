@@ -517,6 +517,7 @@ class PlateSolver:
         image: np.ndarray,
         threshold_sigma: float = 6.0,
         fov_estimate: Optional[float] = None,
+        include_debug: bool = False,
     ) -> Dict[str, object]:
         """
         Extract centroids from an 8-bit grayscale frame and plate-solve its attitude.
@@ -524,6 +525,7 @@ class PlateSolver:
         Returns a dict containing:
             solved (bool), RA, Dec, Roll, Matches, RMSE, FOV,
             Stars, T_extract (ms), T_solve (ms), error (Optional[str])
+            and optionally `solver_debug` when `include_debug=True`.
         """
         t_ext0 = time.perf_counter()
         centroids_xy, fluxes, ext_stats = extract_centroids(
@@ -533,8 +535,22 @@ class PlateSolver:
         h, w = image.shape[:2]
         n_stars = len(centroids_xy)
 
+        detected_stars_dbg = (
+            [
+                {
+                    "x": round(float(centroids_xy[i, 0]) / max(1.0, float(w)), 4),
+                    "y": round(float(centroids_xy[i, 1]) / max(1.0, float(h)), 4),
+                    "flux": round(float(fluxes[i]), 1),
+                }
+                for i in range(n_stars)
+            ]
+            if include_debug
+            else None
+        )
+
         if n_stars < self.min_inliers:
-            return {
+            err_msg = f"Too few stars detected ({n_stars} < {self.min_inliers} required); adjust exposure/gain/threshold"
+            out: Dict[str, object] = {
                 "solved": False,
                 "RA": None,
                 "Dec": None,
@@ -545,19 +561,51 @@ class PlateSolver:
                 "Stars": n_stars,
                 "T_extract": round(t_extract_ms, 2),
                 "T_solve": 0.0,
-                "error": f"Too few stars detected ({n_stars} < {self.min_inliers} required); adjust exposure/gain/threshold",
+                "error": err_msg,
                 "extract_stats": ext_stats,
             }
+            if include_debug:
+                out["solver_debug"] = {
+                    "detected_stars": detected_stars_dbg,
+                    "matched_stars": [],
+                    "matched_asterisms": [],
+                    "reasoning_steps": {
+                        "status": "POCHE_STELLE",
+                        "detected_count": n_stars,
+                        "candidates_tested": 0,
+                        "inliers": 0,
+                        "min_inliers": self.min_inliers,
+                        "rmse_arcmin": None,
+                        "extract_ms": round(t_extract_ms, 1),
+                        "solve_ms": 0.0,
+                        "reason": f"Poche stelle estratte ({n_stars}/{self.min_inliers}): aumenta esposizione o gain.",
+                    },
+                }
+            return out
 
         fov_est = float(fov_estimate if fov_estimate is not None else self.fov_estimate)
 
         if self._backend == "tetra3" and self._tetra3 is not None:
             return self._solve_with_tetra3(
-                centroids_xy, (h, w), fov_est, t_extract_ms, n_stars, ext_stats
+                centroids_xy,
+                (h, w),
+                fov_est,
+                t_extract_ms,
+                n_stars,
+                ext_stats,
+                include_debug=include_debug,
+                detected_stars_dbg=detected_stars_dbg,
             )
 
         return self._solve_with_numpy(
-            centroids_xy, (h, w), fov_est, t_extract_ms, n_stars, ext_stats
+            centroids_xy,
+            (h, w),
+            fov_est,
+            t_extract_ms,
+            n_stars,
+            ext_stats,
+            include_debug=include_debug,
+            detected_stars_dbg=detected_stars_dbg,
         )
 
     def _solve_with_tetra3(
@@ -568,6 +616,8 @@ class PlateSolver:
         t_extract_ms: float,
         n_stars: int,
         ext_stats: Dict[str, float],
+        include_debug: bool = False,
+        detected_stars_dbg: Optional[List[Dict[str, float]]] = None,
     ) -> Dict[str, object]:
         t0 = time.perf_counter()
         # Tetra3 expects (y, x) centroids
@@ -598,13 +648,14 @@ class PlateSolver:
         elif not solved:
             err_msg = f"Low confidence Tetra3 match ({matches} < {self.min_inliers} inliers)"
 
-        return {
+        rmse_val = float(res["RMSE"]) if res.get("RMSE") is not None else None
+        out: Dict[str, object] = {
             "solved": solved,
             "RA": ra,
             "Dec": dec,
             "Roll": roll,
             "Matches": matches,
-            "RMSE": float(res["RMSE"]) if res.get("RMSE") is not None else None,
+            "RMSE": rmse_val,
             "FOV": float(res["FOV"]) if res.get("FOV") is not None else None,
             "Stars": n_stars,
             "T_extract": round(t_extract_ms, 2),
@@ -612,6 +663,34 @@ class PlateSolver:
             "error": err_msg,
             "extract_stats": ext_stats,
         }
+        if include_debug:
+            det_list = detected_stars_dbg or []
+            matched_list = det_list[:matches] if solved else []
+            asterisms = []
+            if len(matched_list) >= 3:
+                asterisms.append([matched_list[0], matched_list[1], matched_list[2]])
+                if len(matched_list) >= 6:
+                    asterisms.append([matched_list[3], matched_list[4], matched_list[5]])
+            out["solver_debug"] = {
+                "detected_stars": det_list,
+                "matched_stars": [
+                    {"x": s["x"], "y": s["y"], "name": f"Star #{idx + 1}"}
+                    for idx, s in enumerate(matched_list)
+                ],
+                "matched_asterisms": asterisms,
+                "reasoning_steps": {
+                    "status": "SOLVED" if solved else ("LOW_CONFIDENCE" if raw_solved else "NO_MATCH"),
+                    "detected_count": n_stars,
+                    "candidates_tested": 1,
+                    "inliers": matches,
+                    "min_inliers": self.min_inliers,
+                    "rmse_arcmin": round(rmse_val / 60.0, 2) if rmse_val is not None else None,
+                    "extract_ms": round(t_extract_ms, 1),
+                    "solve_ms": round(t_solve_ms, 1),
+                    "reason": "Soluzione Tetra3 confermata." if solved else (err_msg or "Nessun match Tetra3."),
+                },
+            }
+        return out
 
     def _verify_hypothesis(
         self,
@@ -622,10 +701,10 @@ class PlateSolver:
         height: int,
         fov_est: float,
         match_tol_deg: float = 0.45,
-    ) -> Tuple[int, float, np.ndarray, np.ndarray, float]:
+    ) -> Tuple[int, float, np.ndarray, np.ndarray, np.ndarray, float]:
         """
         Verify rotation matrix R against all detected centroids and refine both R and FOV.
-        Returns (num_matches, rmse_deg, R_refined, matched_cat_idx, fov_refined).
+        Returns (num_matches, rmse_deg, R_refined, matched_cat_idx, matched_det_idx, fov_refined).
         """
         # Rotate catalog stars into camera frame (only those within FOV cone)
         z_cam = R[2]
@@ -633,7 +712,7 @@ class PlateSolver:
         cand_mask = (self.star_vecs @ z_cam) > cos_cone
         cand_idx = np.where(cand_mask)[0]
         if len(cand_idx) < 4:
-            return 0, 999.0, R, np.empty(0, dtype=np.int32), fov_est
+            return 0, 999.0, R, np.empty(0, dtype=np.int32), np.empty(0, dtype=np.int32), fov_est
 
         cat_in_cam = self.star_vecs[cand_idx] @ R.T  # (K, 3)
 
@@ -645,7 +724,7 @@ class PlateSolver:
 
         matched_det = np.where(best_cos >= cos_tol)[0]
         if len(matched_det) < 4:
-            return len(matched_det), 999.0, R, np.empty(0, dtype=np.int32), fov_est
+            return len(matched_det), 999.0, R, np.empty(0, dtype=np.int32), np.empty(0, dtype=np.int32), fov_est
 
         # Ensure 1-to-1 catalog star assignment (keep strongest match per catalog star)
         used_cat: Dict[int, Tuple[int, float]] = {}
@@ -656,7 +735,7 @@ class PlateSolver:
                 used_cat[ci] = (int(di), score)
 
         if len(used_cat) < 4:
-            return len(used_cat), 999.0, R, np.empty(0, dtype=np.int32), fov_est
+            return len(used_cat), 999.0, R, np.empty(0, dtype=np.int32), np.empty(0, dtype=np.int32), fov_est
 
         cat_ids = np.array(list(used_cat.keys()), dtype=np.int32)
         det_ids = np.array([v[0] for v in used_cat.values()], dtype=np.int32)
@@ -690,7 +769,7 @@ class PlateSolver:
                     )
                     errs_deg = np.rad2deg(np.arccos(dots))
                     rmse_deg = float(np.sqrt(np.mean(errs_deg ** 2)))
-                    return len(cat_ids), rmse_deg, R_ref, cat_ids, fov_ref
+                    return len(cat_ids), rmse_deg, R_ref, cat_ids, det_ids, fov_ref
 
         dots = np.clip(
             np.sum((self.star_vecs[cat_ids] @ R_ref.T) * cam_vecs[det_ids], axis=1),
@@ -699,7 +778,7 @@ class PlateSolver:
         )
         errs_deg = np.rad2deg(np.arccos(dots))
         rmse_deg = float(np.sqrt(np.mean(errs_deg ** 2)))
-        return len(cat_ids), rmse_deg, R_ref, cat_ids, fov_ref
+        return len(cat_ids), rmse_deg, R_ref, cat_ids, det_ids, fov_ref
 
     def _solve_with_numpy(
         self,
@@ -709,6 +788,8 @@ class PlateSolver:
         t_extract_ms: float,
         n_stars: int,
         ext_stats: Dict[str, float],
+        include_debug: bool = False,
+        detected_stars_dbg: Optional[List[Dict[str, float]]] = None,
     ) -> Dict[str, object]:
         t0 = time.perf_counter()
         h, w = size_hw
@@ -732,6 +813,10 @@ class PlateSolver:
         best_rmse = 999.0
         best_R: Optional[np.ndarray] = None
         best_fov = fov_est
+        best_cat_ids = np.empty(0, dtype=np.int32)
+        best_det_ids = np.empty(0, dtype=np.int32)
+        best_tri_det: Optional[Tuple[int, int, int]] = None
+        candidates_tested = 0
         timed_out = False
 
         # Iterate over brightest image star triangles
@@ -817,7 +902,8 @@ class PlateSolver:
                                 if np.min(res_dots) < 0.9994:  # ~2.0° loose gate (handles FOV offset)
                                     continue
 
-                                n_match, rmse_deg, R_ref, _, fov_ref = self._verify_hypothesis(
+                                candidates_tested += 1
+                                n_match, rmse_deg, R_ref, cat_ids, det_ids, fov_ref = self._verify_hypothesis(
                                     R_cand, cam_vecs, centroids_xy, w, h, fov_est
                                 )
 
@@ -832,6 +918,9 @@ class PlateSolver:
                                     best_rmse = rmse_deg
                                     best_R = R_ref
                                     best_fov = fov_ref
+                                    best_cat_ids = cat_ids
+                                    best_det_ids = det_ids
+                                    best_tri_det = (ia, ib, ic)
 
                                     # Fast early exit on high-confidence solution
                                     if best_matches >= 7 and best_rmse < 0.25:
@@ -850,6 +939,62 @@ class PlateSolver:
         t_solve_ms = (time.perf_counter() - t0) * 1000.0
         solved = best_R is not None and best_matches >= self.min_inliers and best_rmse < 0.6
 
+        def _build_debug(is_solved: bool, err_reason: Optional[str]) -> Dict[str, object]:
+            det_list = detected_stars_dbg or []
+            matched_list = []
+            if is_solved and len(best_det_ids) > 0:
+                for ci, di in zip(best_cat_ids, best_det_ids):
+                    ci_i, di_i = int(ci), int(di)
+                    if 0 <= di_i < len(centroids_xy):
+                        name = str(self.star_name[ci_i]) if ci_i < len(self.star_name) else f"HIP #{ci_i}"
+                        matched_list.append(
+                            {
+                                "x": round(float(centroids_xy[di_i, 0]) / max(1.0, float(w)), 4),
+                                "y": round(float(centroids_xy[di_i, 1]) / max(1.0, float(h)), 4),
+                                "name": name,
+                                "det_idx": di_i,
+                            }
+                        )
+            asterisms = []
+            if is_solved:
+                if best_tri_det is not None and all(0 <= idx < len(centroids_xy) for idx in best_tri_det):
+                    asterisms.append(
+                        [
+                            {
+                                "x": round(float(centroids_xy[idx, 0]) / max(1.0, float(w)), 4),
+                                "y": round(float(centroids_xy[idx, 1]) / max(1.0, float(h)), 4),
+                            }
+                            for idx in best_tri_det
+                        ]
+                    )
+                if len(matched_list) >= 6:
+                    asterisms.append(
+                        [
+                            {"x": matched_list[k]["x"], "y": matched_list[k]["y"]}
+                            for k in (0, 2, 4)
+                        ]
+                    )
+            return {
+                "detected_stars": det_list,
+                "matched_stars": matched_list,
+                "matched_asterisms": asterisms,
+                "reasoning_steps": {
+                    "status": "SOLVED" if is_solved else ("TIMEOUT" if timed_out else "NO_MATCH"),
+                    "detected_count": n_stars,
+                    "candidates_tested": candidates_tested,
+                    "inliers": int(best_matches),
+                    "min_inliers": self.min_inliers,
+                    "rmse_arcmin": round(best_rmse * 60.0, 2) if is_solved and best_rmse < 900.0 else None,
+                    "extract_ms": round(t_extract_ms, 1),
+                    "solve_ms": round(t_solve_ms, 1),
+                    "reason": (
+                        f"Match confermato ({best_matches} inliers, RMSE {best_rmse * 60.0:.1f}')."
+                        if is_solved
+                        else (err_reason or "Nessun pattern geometrico confermato.")
+                    ),
+                },
+            }
+
         if not solved:
             reason = (
                 f"Solve timeout ({self.solve_timeout:.0f} ms)"
@@ -859,7 +1004,7 @@ class PlateSolver:
                     f"(stars={n_stars}, best_matches={best_matches}/{self.min_inliers})"
                 )
             )
-            return {
+            out_fail: Dict[str, object] = {
                 "solved": False,
                 "RA": None,
                 "Dec": None,
@@ -873,12 +1018,15 @@ class PlateSolver:
                 "error": reason,
                 "extract_stats": ext_stats,
             }
+            if include_debug:
+                out_fail["solver_debug"] = _build_debug(False, reason)
+            return out_fail
 
         ra, dec, roll = matrix_to_radec_roll(best_R)
         if self.smoother is not None:
             ra, dec, roll = self.smoother.update(ra, dec, roll)
 
-        return {
+        out_ok: Dict[str, object] = {
             "solved": True,
             "RA": round(ra, 5),
             "Dec": round(dec, 5),
@@ -892,3 +1040,6 @@ class PlateSolver:
             "error": None,
             "extract_stats": ext_stats,
         }
+        if include_debug:
+            out_ok["solver_debug"] = _build_debug(True, None)
+        return out_ok

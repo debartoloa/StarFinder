@@ -13,20 +13,25 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
+import io
 import json
 import logging
 import mimetypes
 import os
 import signal
 import ssl
+import struct
 import sys
 import threading
 import time
+import zlib
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
 from typing import Any, Dict, Optional, Set, Tuple
 
+import numpy as np
 from aiohttp import WSMsgType, web
 
 from build_db import (
@@ -57,6 +62,66 @@ mimetypes.add_type("application/javascript", ".js")
 mimetypes.add_type("text/css", ".css")
 mimetypes.add_type("image/svg+xml", ".svg")
 mimetypes.add_type("image/png", ".png")
+
+
+def _encode_preview_data_url(
+    frame_gray: np.ndarray,
+    max_w: int = 480,
+    max_h: int = 360,
+    quality: int = 65,
+) -> str:
+    """Encode an 8-bit grayscale frame as a compact base64 JPEG (<=480x360, q=65) data URL."""
+    h, w = frame_gray.shape[:2]
+    scale = min(1.0, float(max_w) / max(1, w), float(max_h) / max(1, h))
+    new_w = max(1, int(round(w * scale)))
+    new_h = max(1, int(round(h * scale)))
+
+    try:
+        from PIL import Image  # type: ignore
+
+        img = Image.fromarray(frame_gray, mode="L")
+        if new_w != w or new_h != h:
+            img = img.resize((new_w, new_h), Image.Resampling.BILINEAR)
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=int(quality), optimize=True)
+        b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+        return f"data:image/jpeg;base64,{b64}"
+    except ImportError:
+        pass
+
+    try:
+        import cv2  # type: ignore
+
+        small = (
+            cv2.resize(frame_gray, (new_w, new_h), interpolation=cv2.INTER_AREA)
+            if (new_w != w or new_h != h)
+            else frame_gray
+        )
+        ok, enc = cv2.imencode(".jpg", small, [int(cv2.IMWRITE_JPEG_QUALITY), int(quality)])
+        if ok:
+            b64 = base64.b64encode(enc.tobytes()).decode("ascii")
+            return f"data:image/jpeg;base64,{b64}"
+    except ImportError:
+        pass
+
+    # Pure-NumPy grayscale PNG fallback when neither Pillow nor OpenCV is installed
+    ys = np.linspace(0, h - 1, new_h).astype(np.int32)
+    xs = np.linspace(0, w - 1, new_w).astype(np.int32)
+    small = np.ascontiguousarray(frame_gray[np.ix_(ys, xs)], dtype=np.uint8)
+    raw = b"".join(b"\x00" + small[y].tobytes() for y in range(new_h))
+
+    def _chunk(tag: bytes, data: bytes) -> bytes:
+        return (
+            struct.pack("!I", len(data))
+            + tag
+            + data
+            + struct.pack("!I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+        )
+
+    ihdr = struct.pack("!IIBBBBB", new_w, new_h, 8, 0, 0, 0, 0)
+    png_bytes = b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", ihdr) + _chunk(b"IDAT", zlib.compress(raw, 6)) + _chunk(b"IEND", b"")
+    b64 = base64.b64encode(png_bytes).decode("ascii")
+    return f"data:image/png;base64,{b64}"
 
 
 class ServerState(str, Enum):
@@ -119,6 +184,7 @@ class StarFinderServer:
         self.state = ServerState.IDLE
         self.last_error: Optional[str] = None
         self.clients: Set[web.WebSocketResponse] = set()
+        self._preview_clients: Set[web.WebSocketResponse] = set()
 
         self.camera: Optional[CameraCapture] = None
         self.solver: Optional[PlateSolver] = None
@@ -248,6 +314,10 @@ class StarFinderServer:
             )
         self.state = next_state
         return True
+
+    @property
+    def preview_enabled(self) -> bool:
+        return len(self._preview_clients) > 0
 
     @property
     def mode(self) -> str:
@@ -410,11 +480,17 @@ class StarFinderServer:
             frame = self.camera.capture_frame()
             cam_cfg = self.camera.get_settings()
             prof_fov = float(CAMERA_PROFILES[self.active_profile_id]["fov_deg"])
+            want_preview = self.preview_enabled
+            preview_b64 = (
+                _encode_preview_data_url(frame, max_w=480, max_h=360, quality=65)
+                if want_preview
+                else None
+            )
 
             # Anti-motion-blur gyro check: skip plate solving if scope slewed > 3.0 deg/s during exposure
             peak_rate = self.imu.get_peak_angular_rate_since(t_cap_start) if self.imu.present else 0.0
             if self.imu.present and peak_rate > self.slew_threshold_dps:
-                return {
+                slew_payload: Dict[str, Any] = {
                     "type": "TELEMETRY",
                     "solved": bool(self.last_telemetry.get("solved", False)),
                     "ra": self.last_telemetry.get("ra"),
@@ -435,8 +511,31 @@ class StarFinderServer:
                     "state": self.state.value,
                     "version": APP_VERSION,
                 }
+                if want_preview:
+                    slew_payload["preview_frame"] = preview_b64
+                    slew_payload["solver_debug"] = {
+                        "detected_stars": [],
+                        "matched_stars": [],
+                        "matched_asterisms": [],
+                        "reasoning_steps": {
+                            "status": "SLEWING",
+                            "detected_count": 0,
+                            "candidates_tested": 0,
+                            "inliers": 0,
+                            "min_inliers": self.solver.min_inliers,
+                            "rmse_arcmin": None,
+                            "extract_ms": 0.0,
+                            "solve_ms": 0.0,
+                            "reason": f"Telescopio in movimento ({peak_rate:.1f} °/s > {self.slew_threshold_dps:.1f} °/s): plate solving sospeso (anti-mosso).",
+                        },
+                    }
+                return slew_payload
 
-            res = self.solver.solve_image(frame, threshold_sigma=self.camera.threshold_sigma)
+            res = self.solver.solve_image(
+                frame,
+                threshold_sigma=self.camera.threshold_sigma,
+                include_debug=want_preview,
+            )
             total_ms = int(round((time.perf_counter() - t0) * 1000.0))
 
             solved_fov = res.get("FOV")
@@ -462,6 +561,10 @@ class StarFinderServer:
                 "state": self.state.value,
                 "version": APP_VERSION,
             }
+            if want_preview:
+                payload["preview_frame"] = preview_b64
+                if "solver_debug" in res:
+                    payload["solver_debug"] = res["solver_debug"]
             if res.get("error"):
                 payload["error"] = str(res["error"])
             return payload
@@ -627,15 +730,30 @@ class StarFinderServer:
                         telemetry["false_matches"] = self.false_match_count
                         telemetry["rejected_reason"] = reject_reason
                         telemetry["error"] = reject_reason
+                        if isinstance(telemetry.get("solver_debug"), dict):
+                            dbg = telemetry["solver_debug"]
+                            dbg["matched_stars"] = []
+                            dbg["matched_asterisms"] = []
+                            if isinstance(dbg.get("reasoning_steps"), dict):
+                                dbg["reasoning_steps"]["status"] = (
+                                    "ANTI_TELEPORT"
+                                    if "Teletrasporto" in str(reject_reason)
+                                    else "SANITY_CHECK_ALT"
+                                )
+                                dbg["reasoning_steps"]["reason"] = str(reject_reason)
 
                 telemetry = self._apply_imu_fusion(
                     telemetry,
                     from_plate_solve=from_plate_solve,
                 )
                 consecutive_errors = 0
-                self.last_telemetry = telemetry
+                # Store lightweight telemetry snapshot without base64 preview so 10 Hz IMU loop stays tiny
+                light_snapshot = {
+                    k: v for k, v in telemetry.items() if k not in ("preview_frame", "solver_debug")
+                }
+                self.last_telemetry = light_snapshot
                 await self.broadcast(telemetry)
-                await self.guider.on_telemetry(telemetry)
+                await self.guider.on_telemetry(light_snapshot)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -684,6 +802,7 @@ class StarFinderServer:
                 dead.append(ws)
         for ws in dead:
             self.clients.discard(ws)
+            self._preview_clients.discard(ws)
 
     async def handle_ws(self, request: web.Request) -> web.WebSocketResponse:
         ws = web.WebSocketResponse(heartbeat=20.0)
@@ -707,6 +826,7 @@ class StarFinderServer:
                     logger.warning("WebSocket error from %s: %s", peer, ws.exception())
         finally:
             self.clients.discard(ws)
+            self._preview_clients.discard(ws)
             logger.info("WebSocket client disconnected (%s) | total=%d", peer, len(self.clients))
 
         return ws
@@ -721,6 +841,27 @@ class StarFinderServer:
             return
 
         msg_type = str(data.get("type", "")).upper()
+
+        if msg_type == "SET_PREVIEW":
+            enabled = bool(data.get("enabled", False))
+            if enabled:
+                self._preview_clients.add(ws)
+            else:
+                self._preview_clients.discard(ws)
+            logger.info(
+                "Live camera preview %s (active preview clients=%d)",
+                "ENABLED" if enabled else "DISABLED",
+                len(self._preview_clients),
+            )
+            await ws.send_json(
+                {
+                    "type": "ACK",
+                    "for": "SET_PREVIEW",
+                    "enabled": enabled,
+                    "preview_enabled": self.preview_enabled,
+                }
+            )
+            return
 
         if msg_type == "SET_LOCATION":
             try:
