@@ -1,0 +1,440 @@
+/* ==========================================================================
+   StarFinder — Manuale Tascabile A6 Print-Ready (105mm x 148mm, 12 pagine)
+   Tipografia: Space Grotesk (titoli), Inter (corpo 8.5pt / 1.35), JetBrains Mono
+   Palette: Bianco opaco #FFFFFF, Antracite #111827, Rosso Astronomico #B91C1C
+   ========================================================================== */
+
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&family=Space+Grotesk:wght@600;700&display=swap');
+
+:root {
+  --bg-paper: #ffffff;
+  --ink-primary: #111827;
+  --ink-secondary: #374151;
+  --ink-muted: #6b7280;
+  --accent-red: #b91c1c;
+  --accent-red-soft: #fef2f2;
+  --accent-red-border: #fecaca;
+  --surface-tint: #f9fafb;
+  --border-light: #e5e7eb;
+  --font-display: 'Space Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-body: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+}
+
+@page {
+  size: 105mm 148mm;
+  margin: 7mm 7mm 9mm 7mm;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: #e5e7eb;
+  color: var(--ink-primary);
+  font-family: var(--font-body);
+  font-size: 8.5pt;
+  line-height: 1.35;
+}
+
+.page {
+  position: relative;
+  width: 105mm;
+  height: 148mm;
+  padding: 7mm 7mm 9mm 7mm;
+  margin: 6mm auto;
+  background: var(--bg-paper);
+  box-shadow: 0 4px 16px rgba(17, 24, 39, 0.14);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  break-after: page;
+  page-break-after: always;
+}
+
+@media print {
+  html, body {
+    background: #ffffff;
+  }
+  .page {
+    margin: 0;
+    box-shadow: none;
+  }
+}
+
+/* Running Header & Footer */
+.page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 1.8mm;
+  margin-bottom: 2.5mm;
+  border-bottom: 0.4mm solid var(--accent-red);
+}
+
+.page-kicker {
+  font-family: var(--font-display);
+  font-size: 6.8pt;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent-red);
+}
+
+.page-brand {
+  font-family: var(--font-mono);
+  font-size: 6.5pt;
+  font-weight: 500;
+  color: var(--ink-muted);
+}
+
+.page-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2.2mm;
+}
+
+.page-footer {
+  position: absolute;
+  left: 7mm;
+  right: 7mm;
+  bottom: 3.8mm;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 6.5pt;
+  color: var(--ink-muted);
+  border-top: 0.25mm solid var(--border-light);
+  padding-top: 1.2mm;
+}
+
+.page-num {
+  font-family: var(--font-mono);
+  font-weight: 500;
+  color: var(--ink-primary);
+}
+
+/* Typography */
+h1, h2, h3 {
+  font-family: var(--font-display);
+  color: var(--ink-primary);
+  margin: 0;
+  line-height: 1.15;
+}
+
+h2 {
+  font-size: 12pt;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+h3 {
+  font-size: 9pt;
+  font-weight: 600;
+  color: var(--accent-red);
+  margin-top: 0.8mm;
+}
+
+p {
+  margin: 0;
+  color: var(--ink-secondary);
+}
+
+code {
+  font-family: var(--font-mono);
+  font-size: 7.4pt;
+  font-weight: 500;
+  color: var(--ink-primary);
+  background: var(--surface-tint);
+  border: 0.2mm solid var(--border-light);
+  border-radius: 0.8mm;
+  padding: 0.15mm 0.9mm;
+}
+
+ul, ol {
+  margin: 0;
+  padding-left: 4.2mm;
+  color: var(--ink-secondary);
+}
+
+li {
+  margin-bottom: 1mm;
+}
+
+li strong {
+  color: var(--ink-primary);
+}
+
+/* Cover Page (Pag. 1) */
+.page-cover {
+  padding: 8mm 7.5mm 8mm 7.5mm;
+  justify-content: space-between;
+}
+
+.cover-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 0.6mm solid var(--accent-red);
+  padding-bottom: 2.5mm;
+}
+
+.cover-logo-row {
+  display: flex;
+  align-items: center;
+  gap: 2.5mm;
+}
+
+.cover-logo-svg {
+  width: 9mm;
+  height: 9mm;
+}
+
+.cover-title {
+  font-family: var(--font-display);
+  font-size: 20pt;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink-primary);
+  line-height: 1;
+}
+
+.cover-subtitle {
+  font-family: var(--font-body);
+  font-size: 8.5pt;
+  font-weight: 600;
+  color: var(--accent-red);
+  margin-top: 1.5mm;
+}
+
+.cover-art-wrap {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 2.5mm 0;
+  overflow: hidden;
+}
+
+.cover-art {
+  max-width: 100%;
+  max-height: 82mm;
+  object-fit: contain;
+  border-radius: 2mm;
+}
+
+.cover-meta-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2.2mm 3mm;
+  border: 0.35mm solid var(--ink-primary);
+  border-left: 1.4mm solid var(--accent-red);
+  border-radius: 1.2mm;
+  background: var(--surface-tint);
+  font-size: 7.4pt;
+}
+
+.cover-meta-box strong {
+  font-family: var(--font-display);
+  font-size: 8pt;
+  color: var(--ink-primary);
+}
+
+/* Callouts & Cards */
+.callout {
+  padding: 2mm 2.6mm;
+  border-radius: 1.4mm;
+  border: 0.3mm solid var(--border-light);
+  border-left: 1.2mm solid var(--ink-primary);
+  background: var(--surface-tint);
+  font-size: 7.8pt;
+}
+
+.callout-danger {
+  background: var(--accent-red-soft);
+  border-color: var(--accent-red-border);
+  border-left-color: var(--accent-red);
+}
+
+.callout-title {
+  font-family: var(--font-display);
+  font-size: 8pt;
+  font-weight: 700;
+  color: var(--accent-red);
+  margin-bottom: 0.6mm;
+  display: block;
+}
+
+/* Tables */
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 7.1pt;
+  line-height: 1.25;
+}
+
+th, td {
+  border: 0.25mm solid var(--border-light);
+  padding: 1.1mm 1.5mm;
+  text-align: left;
+  vertical-align: top;
+}
+
+th {
+  font-family: var(--font-display);
+  font-weight: 700;
+  background: var(--ink-primary);
+  color: #ffffff;
+  font-size: 6.9pt;
+}
+
+tbody tr:nth-child(even) {
+  background: var(--surface-tint);
+}
+
+/* Illustrations & Phone Screenshots */
+.exploded-wrap {
+  text-align: center;
+  margin: 0.5mm 0;
+}
+
+.exploded-img {
+  max-width: 100%;
+  max-height: 55mm;
+  object-fit: contain;
+  border: 0.25mm solid var(--border-light);
+  border-radius: 1.5mm;
+}
+
+.split-2 {
+  display: grid;
+  grid-template-columns: 35mm 1fr;
+  gap: 3mm;
+  align-items: start;
+}
+
+.phone-frame {
+  border: 0.5mm solid var(--ink-primary);
+  border-radius: 2.5mm;
+  padding: 0.8mm;
+  background: #000000;
+  box-shadow: 0 1.5mm 4mm rgba(17, 24, 39, 0.16);
+}
+
+.phone-frame img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 1.8mm;
+}
+
+.phone-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3mm;
+  align-items: start;
+}
+
+.phone-caption {
+  font-family: var(--font-display);
+  font-size: 6.8pt;
+  font-weight: 700;
+  text-align: center;
+  color: var(--ink-primary);
+  margin-top: 1mm;
+}
+
+/* QR Code Cards (Pag. 6) */
+.qr-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3mm;
+}
+
+.qr-card {
+  border: 0.35mm solid var(--border-light);
+  border-top: 1mm solid var(--accent-red);
+  border-radius: 1.6mm;
+  padding: 2mm;
+  text-align: center;
+  background: #ffffff;
+}
+
+.qr-card img {
+  width: 31mm;
+  height: 31mm;
+  display: block;
+  margin: 0.8mm auto 1.2mm;
+}
+
+.qr-label {
+  font-family: var(--font-display);
+  font-size: 7.8pt;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.qr-sub {
+  font-family: var(--font-mono);
+  font-size: 6.3pt;
+  color: var(--ink-secondary);
+  margin-top: 0.4mm;
+  word-break: break-all;
+}
+
+/* LED Indicators (Pag. 5) */
+.led-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2.2mm;
+}
+
+.led-box {
+  display: flex;
+  align-items: center;
+  gap: 2mm;
+  padding: 1.6mm 2mm;
+  border: 0.25mm solid var(--border-light);
+  border-radius: 1.2mm;
+  background: var(--surface-tint);
+  font-size: 7.4pt;
+}
+
+.led-dot {
+  width: 3.2mm;
+  height: 3.2mm;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.led-red { background: #dc2626; }
+.led-green { background: #16a34a; }
+
+.step-badge {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 6.8pt;
+  font-weight: 500;
+  color: #ffffff;
+  background: var(--accent-red);
+  border-radius: 0.8mm;
+  padding: 0.2mm 1.2mm;
+  margin-right: 1mm;
+}
+
+.support-box {
+  margin-top: auto;
+  padding: 2.2mm 2.8mm;
+  border: 0.35mm solid var(--ink-primary);
+  border-radius: 1.4mm;
+  background: var(--surface-tint);
+  font-size: 7.3pt;
+}

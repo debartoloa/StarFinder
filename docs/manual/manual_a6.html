@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <title>StarFinder — Manuale d'Uso Tascabile A6 (v0.2.9)</title>
+  <link rel="stylesheet" href="./manual_a6.css">
+</head>
+<body>
+
+  <!-- ================= PAGINA 1: COPERTINA ================= -->
+  <section class="page page-cover">
+    <div class="cover-top">
+      <div>
+        <div class="cover-logo-row">
+          <svg class="cover-logo-svg" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <rect width="64" height="64" rx="14" fill="#111827"/>
+            <circle cx="32" cy="32" r="20" stroke="#B91C1C" stroke-width="2.6"/>
+            <line x1="32" y1="6" x2="32" y2="16" stroke="#EF4444" stroke-width="2.6" stroke-linecap="round"/>
+            <line x1="32" y1="48" x2="32" y2="58" stroke="#EF4444" stroke-width="2.6" stroke-linecap="round"/>
+            <line x1="6" y1="32" x2="16" y2="32" stroke="#EF4444" stroke-width="2.6" stroke-linecap="round"/>
+            <line x1="48" y1="32" x2="58" y2="32" stroke="#EF4444" stroke-width="2.6" stroke-linecap="round"/>
+            <path d="M32 21L34.5 29.5L43 32L34.5 34.5L32 43L29.5 34.5L21 32L29.5 29.5Z" fill="#EF4444"/>
+          </svg>
+          <span class="cover-title">StarFinder</span>
+        </div>
+        <div class="cover-subtitle">Cercatore Elettronico Push-To &amp; Plate Solver</div>
+      </div>
+    </div>
+
+    <div class="cover-art-wrap">
+      <img class="cover-art" src="./assets/cover_illustration.jpg" alt="Illustrazione telescopio Dobson con StarFinder">
+    </div>
+
+    <div class="cover-meta-box">
+      <div>
+        <strong>Manuale Rapido d'Uso</strong><br>
+        <span>Formato Tascabile A6 · Offline Field Guide</span>
+      </div>
+      <div style="text-align:right;">
+        <code>v0.2.9</code><br>
+        <span>Italiano (IT)</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= PAGINA 2: SICUREZZA & PRECAUZIONI ================= -->
+  <section class="page">
+    <div class="page-header">
+      <span class="page-kicker">01 · Sicurezza</span>
+      <span class="page-brand">STARFINDER A6</span>
+    </div>
+    <div class="page-body">
+      <h2>Sicurezza &amp; Precauzioni</h2>
+
+      <div class="callout callout-danger">
+        <span class="callout-title">ATTENZIONE — PERICOLO SOLARE</span>
+        <strong>Non puntare MAI</strong> il telescopio o il cercatore StarFinder verso il Sole senza filtri solari certificati a piena apertura (ISO 12312-2). La luce solare concentrata causa <strong>danni permanenti alla vista</strong> e distrugge istantaneamente il sensore ottico OV5647.
+      </div>
+
+      <h3>Alimentazione Elettrica (5V Stabilizzati)</h3>
+      <ul>
+        <li>Alimenta StarFinder esclusivamente a <strong>5V DC / ≥ 2.0A</strong> tramite porta Micro-USB (es. power bank USB di qualità).</li>
+        <li>Evita cavi USB lunghi o sottili: cali di tensione sotto <code>4.65V</code> causano riavvii o instabilità del Wi-Fi e della camera.</li>
+        <li>Scollega sempre l'alimentazione prima di rimuovere la MicroSD o toccare il cavo flat CSI.</li>
+      </ul>
+
+      <h3>Uso Notturno, Condensa &amp; Rugiada</h3>
+      <ul>
+        <li>Il contenitore in PETG protegge dall'umidità leggera ma <strong>non è stagno</strong>: non esporre a pioggia o spruzzi.</li>
+        <li>In caso di forte rugiada, tieni il tappo sull'ottica quando non osservi e asciuga il box a temperatura ambiente prima di riporlo.</li>
+        <li>La PWA utilizza il tema <strong>Night-Vision OLED Rosso</strong> per preservare l'adattamento al buio dell'occhio umano.</li>
+      </ul>
+    </div>
+    <div class="page-footer">
+      <span>StarFinder — Guida Rapida</span>
+      <span class="page-num">2 / 12</span>
+    </div>
+  </section>
+
+  <!-- ================= PAGINA 3: CONTENUTO & ESPLOSO 3D ================= -->
+  <section class="page">
+    <div class="page-header">
+      <span class="page-kicker">02 · Componenti</span>
+      <span class="page-brand">STARFINDER A6</span>
+    </div>
+    <div class="page-body">
+      <h2>Contenuto &amp; Vista Esplosa</h2>
+
+      <div class="exploded-wrap">
+        <img class="exploded-img" src="./assets/assembly_exploded.jpg" alt="Vista esplosa montaggio StarFinder">
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th>Parte 3D</th>
+            <th>Funzione &amp; Dotazione</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>VIXEN_F</code></td>
+            <td>Basetta femmina a coda di rondine per tubo ottico (4 asole + viti blocco).</td>
+          </tr>
+          <tr>
+            <td><code>VIXEN_M</code></td>
+            <td>Slitta maschio Vixen fissata sotto il box (2 viti M3/M4 svasate).</td>
+          </tr>
+          <tr>
+            <td><code>BOX_BASE</code></td>
+            <td>Guscio inferiore con Raspberry Pi 2, IMU MPU-6050 e aperture USB/LAN/5V.</td>
+          </tr>
+          <tr>
+            <td><code>BOX_CAP</code></td>
+            <td>Coperchio ad incastro con feritoia per passaggio cavo flat CSI-2.</td>
+          </tr>
+          <tr>
+            <td><code>CAM_BOX</code> + <code>CAM_CAP</code></td>
+            <td>Torretta camera OV5647 NoIR (M12 60° o 77°) con ganci a scatto.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="page-footer">
+      <span>StarFinder — Guida Rapida</span>
+      <span class="page-num">3 / 12</span>
+    </div>
+  </section>
+
+  <!-- ================= PAGINA 4: INSTALLAZIONE SUL TELESCOPIO ================= -->
+  <section class="page">
+    <div class="page-header">
+      <span class="page-kicker">03 · Montaggio</span>
+      <span class="page-brand">STARFINDER A6</span>
+    </div>
+    <div class="page-body">
+      <h2>Installazione sul Telescopio</h2>
+
+      <ol>
+        <li><strong>Fissa la basetta <code>VIXEN_F</code>:</strong> se il telescopio non dispone già di una sede cercatore Vixen/Synta, fissa <code>VIXEN_F</code> sul tubo ottico usando le 4 asole inferiori con viti M4/M5.</li>
+        <li><strong>Verifica la slitta <code>VIXEN_M</code>:</strong> controlla che le due viti di fissaggio tra <code>VIXEN_M</code> e <code>BOX_BASE</code> siano ben serrate senza giochi meccanici.</li>
+        <li><strong>Inserisci StarFinder:</strong> fai scorrere la slitta <code>VIXEN_M</code> nella basetta <code>VIXEN_F</code> con l'obiettivo <code>CAM_CAP</code> rivolto verso l'apertura frontale del telescopio.</li>
+        <li><strong>Blocca lateralmente:</strong> serra le viti laterali della sede Vixen fino a rendere il box completamente solidale al tubo.</li>
+      </ol>
+
+      <h3>Allineamento Grossolano al Tubo</h3>
+      <p>Di giorno (lontano dal Sole!), punta un oggetto terrestre distante (campanile, traliccio a &gt; 500 m) al centro dell'oculare principale e verifica che la torretta ottica sia parallela al tubo.</p>
+
+      <div class="callout">
+        <span class="callout-title">Suggerimento Meccanico</span>
+        Non serve una precisione millimetrica sul montaggio: eventuali piccoli scostamenti di alcuni gradi vengono compensati digitalmente con la <strong>Calibrazione 1-Stella</strong> (Pag. 8).
+      </div>
+    </div>
+    <div class="page-footer">
+      <span>StarFinder — Guida Rapida</span>
+      <span class="page-num">4 / 12</span>
+    </div>
+  </section>
+
+  <!-- ================= PAGINA 5: ACCENSIONE & WI-FI ================= -->
+  <section class="page">
+    <div class="page-header">
+      <span class="page-kicker">04 · Avvio</span>
+      <span class="page-brand">STARFINDER A6</span>
+    </div>
+    <div class="page-body">
+      <h2>Accensione &amp; Rete Wi-Fi</h2>
+
+      <p>Collega un power bank <strong>5V / 2A</strong> alla porta Micro-USB laterale di <code>BOX_BASE</code>. Il sistema si avvia autonomamente in circa <strong>30–35 secondi</strong>.</p>
+
+      <div class="led-row">
+        <div class="led-box">
+          <span class="led-dot led-red"></span>
+          <div><strong>LED Rosso</strong><br>Fisso = 5V OK<br>Lampeggia = 5V bassi</div>
+        </div>
+        <div class="led-box">
+          <span class="led-dot led-green"></span>
+          <div><strong>LED Verde</strong><br>Lampeggi = Avvio/SD<br>Spento = Standby</div>
+        </div>
+      </div>
+
+      <h3>Gestione Automatica Wi-Fi (Casa vs Campo)</h3>
+      <ul>
+        <li><strong>Fase 1 — Boot (15s):</strong> all'accensione StarFinder cerca per 15 secondi una delle ultime <strong>10 reti Wi-Fi note</strong> (es. router di casa per aggiornamenti OTA).</li>
+        <li><strong>Modalità Campo (HotSpot Offline):</strong> se sei sotto le stelle senza reti note, attiva subito l'Access Point <code>StarFinder-AP</code> su <code>192.168.4.1</code>.</li>
+        <li><strong>Protezione sul Campo:</strong> finché lo smartphone è connesso all'HotSpot, la rete non viene mai spenta. Se in Modalità Casa il segnale cade per &gt; 20s, riattiva automaticamente l'HotSpot.</li>
+      </ul>
+
+      <div class="callout">
+        Nell'intestazione della PWA una pillola cliccabile indica sempre la modalità attiva: <code>CAMPO · Hotspot</code> (rosso) oppure <code>CASA · SSID</code> (ambra).
+      </div>
+    </div>
+    <div class="page-footer">
+      <span>StarFinder — Guida Rapida</span>
+      <span class="page-num">5 / 12</span>
+    </div>
+  </section>
+
+  <!-- ================= PAGINA 6: ACCESSO RAPIDO VIA QR CODE ================= -->
+  <section class="page">
+    <div class="page-header">
+      <span class="page-kicker">05 · Connessione Rapida</span>
+      <span class="page-brand">STARFINDER A6</span>
+    </div>
+    <div class="page-body">
+      <h2>Accesso Rapido via QR Code</h2>
+
+      <div class="qr-grid">
+        <div class="qr-card">
+          <div class="qr-label">1. Connetti Wi-Fi</div>
+          <img src="./assets/qr_wifi.svg" alt="QR Code Wi-Fi StarFinder-AP">
+          <div class="qr-sub">SSID: StarFinder-AP<br>Pass: starfinder123</div>
+        </div>
+        <div class="qr-card">
+          <div class="qr-label">2. Apri PWA</div>
+          <img src="./assets/qr_pwa.svg" alt="QR Code PWA https://192.168.4.1/">
+          <div class="qr-sub">https://192.168.4.1/<br>https://starfinder.local/</div>
+        </div>
+      </div>
+
+      <h3>Primo Accesso HTTPS (Sblocco GPS)</h3>
+      <ol>
+        <li>Al primo avvio il browser segnala il certificato locale autofirmato: tocca <strong>Avanzate → Procedi</strong> (necessario per abilitare il GPS dello smartphone).</li>
+        <li>Su iPhone/Android aggiungi la pagina alla <strong>Schermata Home</strong> (<em>Condividi → Aggiungi a Home</em>) per usarla a schermo intero come app nativa.</li>
+        <li>Se lo smartphone avvisa <em>"Nessuna connessione Internet"</em> sul Wi-Fi <code>StarFinder-AP</code>, scegli <strong>Mantieni connessione Wi-Fi</strong>.</li>
+      </ol>
+    </div>
+    <div class="page-footer">
+      <span>StarFinder — Guida Rapida</span>
+      <span class="page-num">6 / 12</span>
+    </div>
+  </section>
+
+  <!-- ================= PAGINA 7: MESSA A FUOCO & SCHEDA LIVE ================= -->
+  <section class="page">
+    <div class="page-header">
+      <span class="page-kicker">06 · Scheda Live</span>
+      <span class="page-brand">STARFINDER A6</span>
+    </div>
+    <div class="page-body">
+      <h2>Messa a Fuoco &amp; Scheda Live</h2>
+
+      <div class="split-2">
+        <div class="phone-frame">
+          <img src="./assets/pwa_live.png" alt="Screenshot PWA scheda Live">
+        </div>
+        <div>
+          <p>Apri la scheda <strong>Live</strong> nella barra inferiore per attivare on-demand l'anteprima della camera OV5647 e l'overlay del Plate Solver.</p>
+          <h3 style="margin-top:2mm;">Regolazione Fuoco M12</h3>
+          <ol style="margin-top:1mm;">
+            <li>Punta una zona ricca di stelle luminose.</li>
+            <li>Ruota lentamente la ghiera dell'obiettivo M12 finché le stelle diventano <strong>puntiformi</strong>.</li>
+            <li>Premi <strong>Congela Frame</strong> per ispezionare il fuoco o usa gli slider rapidi <strong>Esposizione / Gain</strong>.</li>
+          </ol>
+          <h3 style="margin-top:2mm;">Lettura Overlay</h3>
+          <ul style="margin-top:1mm;">
+            <li><strong>Cerchi tratteggiati:</strong> stelle rilevate.</li>
+            <li><strong>Cerchi luminosi + triangoli:</strong> inliers riconosciuti nel catalogo.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout">
+        Quando esci dalla scheda <strong>Live</strong>, lo streaming video si disattiva automaticamente per risparmiare CPU e batteria.
+      </div>
+    </div>
+    <div class="page-footer">
+      <span>StarFinder — Guida Rapida</span>
+      <span class="page-num">7 / 12</span>
+    </div>
+  </section>
+
+  <!-- ================= PAGINA 8: CALIBRAZIONE 1-STELLA ================= -->
+  <section class="page">
+    <div class="page-header">
+      <span class="page-kicker">07 · Calibrazione</span>
+      <span class="page-brand">STARFINDER A6</span>
+    </div>
+    <div class="page-body">
+      <h2>Calibrazione a 1 Stella</h2>
+
+      <p>La calibrazione 1-Stella misura l'esatto offset meccanico <code>(ΔAz, ΔAlt)</code> tra la camera StarFinder e l'oculare principale del tuo telescopio. Va eseguita <strong>una sola volta</strong> a inizio serata.</p>
+
+      <ol>
+        <li><span class="step-badge">1</span><strong>Imposta Posizione:</strong> nella scheda <strong>Setup</strong> premi <strong>Acquisisci GPS</strong> (oppure inserisci Latitudine e Longitudine manuali) e tocca <strong>Salva &amp; Invia</strong>.</li>
+        <li><span class="step-badge">2</span><strong>Scegli una Stella Guida:</strong> apri <strong>Catalogo</strong> e seleziona una stella luminosa ben visibile (es. <em>Vega, Sirio, Arturo, Capella, Dubhe</em>).</li>
+        <li><span class="step-badge">3</span><strong>Centra nell'Oculare:</strong> muovi manualmente il telescopio fino a portare la stella esattamente al centro dell'oculare (usa un oculare a medio-alti ingrandimenti).</li>
+        <li><span class="step-badge">4</span><strong>Attendi il Solve &amp; Sincronizza:</strong> tieni fermo il tubo per 2 secondi finché il badge mostra <code>LIVE</code>, poi premi <strong>Allinea (1-Stella)</strong> nella scheda <strong>Push-To</strong>.</li>
+      </ol>
+
+      <div class="callout">
+        <span class="callout-title">Offset Salvato Automaticamente</span>
+        L'allineamento resta attivo per tutta la sessione e viene memorizzato in locale. Se sposti fisicamente la torretta camera, premi <strong>Reset Offset</strong> e ripeti la procedura.
+      </div>
+    </div>
+    <div class="page-footer">
+      <span>StarFinder — Guida Rapida</span>
+      <span class="page-num">8 / 12</span>
+    </div>
+  </section>
+
+  <!-- ================= PAGINA 9: PUNTAMENTO PUSH-TO ================= -->
+  <section class="page">
+    <div class="page-header">
+      <span class="page-kicker">08 · Osservazione</span>
+      <span class="page-brand">STARFINDER A6</span>
+    </div>
+    <div class="page-body">
+      <h2>Puntamento Push-To</h2>
+
+      <div class="split-2">
+        <div class="phone-frame">
+          <img src="./assets/pwa_pushto.png" alt="Screenshot PWA scheda Push-To">
+        </div>
+        <div>
+          <p>Seleziona un oggetto dal <strong>Catalogo</strong> e torna nella scheda <strong>Push-To</strong> per guidare il telescopio sul bersaglio.</p>
+          <h3 style="margin-top:2mm;">Frecce &amp; Mirino</h3>
+          <ul style="margin-top:1mm;">
+            <li><strong>SU / GIÙ (Alt):</strong> alza o abbassa il tubo in Altitudine.</li>
+            <li><strong>SINISTRA / DESTRA:</strong> ruota la base Dobson in Azimut.</li>
+            <li><strong>Pallino nel mirino:</strong> quando entra nel cerchio centrale (<code>&lt; 0.5°</code>), il bersaglio è <strong>IN TARGET</strong> nell'oculare!</li>
+          </ul>
+          <h3 style="margin-top:2mm;">Fusione IMU + Ottica</h3>
+          <p style="margin-top:1mm;">Durante il movimento (<code>&gt; 3°/s</code>) il giroscopio IMU aggiorna il mirino a <strong>10 Hz</strong>; appena ti fermi, il Plate Solver aggancia le stelle a <strong>1 FPS</strong> azzerando ogni deriva.</p>
+        </div>
+      </div>
+    </div>
+    <div class="page-footer">
+      <span>StarFinder — Guida Rapida</span>
+      <span class="page-num">9 / 12</span>
+    </div>
+  </section>
+
+  <!-- ================= PAGINA 10: CATALOGO & SETUP ================= -->
+  <section class="page">
+    <div class="page-header">
+      <span class="page-kicker">09 · Catalogo &amp; Setup</span>
+      <span class="page-brand">STARFINDER A6</span>
+    </div>
+    <div class="page-body">
+      <h2>Catalogo &amp; Impostazioni</h2>
+
+      <div class="phone-grid-2">
+        <div>
+          <div class="phone-frame">
+            <img src="./assets/pwa_catalogo.png" alt="Screenshot PWA scheda Catalogo">
+          </div>
+          <div class="phone-caption">Scheda Catalogo (Messier / NGC / Pianeti)</div>
+        </div>
+        <div>
+          <div class="phone-frame">
+            <img src="./assets/pwa_setup.png" alt="Screenshot PWA scheda Setup">
+          </div>
+          <div class="phone-caption">Scheda Setup (Ottica 60°/77° &amp; GPS)</div>
+        </div>
+      </div>
+
+      <ul style="margin-top:1mm;">
+        <li><strong>Catalogo Offline:</strong> 110 oggetti Messier, NGC/Caldwell, stelle e pianeti con filtro automatico <em>Solo sopra l'orizzonte</em>.</li>
+        <li><strong>Ottica Camera (FOV):</strong> seleziona a caldo tra <code>60° Standard</code> e <code>77° Wide (LED smontabili)</code> senza riavviare.</li>
+        <li><strong>Schermo Sempre Acceso:</strong> tocca <code>Schermo: ON</code> nell'header (Wake Lock) e regola il <strong>Dimmer OLED</strong> (<code>15%–100%</code>).</li>
+      </ul>
+    </div>
+    <div class="page-footer">
+      <span>StarFinder — Guida Rapida</span>
+      <span class="page-num">10 / 12</span>
+    </div>
+  </section>
+
+  <!-- ================= PAGINA 11: RISOLUZIONE RAPIDA PROBLEMI ================= -->
+  <section class="page">
+    <div class="page-header">
+      <span class="page-kicker">10 · Diagnostica</span>
+      <span class="page-brand">STARFINDER A6</span>
+    </div>
+    <div class="page-body">
+      <h2>Risoluzione Rapida Problemi</h2>
+
+      <table>
+        <thead>
+          <tr>
+            <th style="width:34%;">Sintomo</th>
+            <th>Causa &amp; Soluzione Immediata</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>GPS bloccato o errore SSL</strong></td>
+            <td>Apri la PWA in <code>https://192.168.4.1/</code> (non <code>http://</code>) e accetta il certificato autofirmato; in alternativa inserisci Lat/Lon manualmente in Setup.</td>
+          </tr>
+          <tr>
+            <td><strong>Avviso <code>SLEWING</code> in Live</strong></td>
+            <td>Normale durante il movimento (<code>&gt; 3.0 °/s</code>): il filtro anti-mosso sospende il solver su stelle strisciate e guida via IMU. Fermati 2s per il solve.</td>
+          </tr>
+          <tr>
+            <td><strong>Poche stelle / stelle sfocate</strong></td>
+            <td>Apri la scheda <strong>Live</strong>, metti a fuoco la ghiera M12 su una stella brillante e porta Esposizione a <code>800 ms</code> / Gain a <code>8.0×</code>.</td>
+          </tr>
+          <tr>
+            <td><strong>Mancato aggancio stellare</strong></td>
+            <td>Verifica in <strong>Setup</strong> di aver selezionato il FOV corretto (<code>60°</code> vs <code>77°</code>) e che la camera non punti muri, nuvole o sotto l'orizzonte.</td>
+          </tr>
+          <tr>
+            <td><strong>Wi-Fi non trovato dopo cambio rete</strong></td>
+            <td>Attendi <strong>30 secondi</strong>: se la rete Wi-Fi impostata non risponde, StarFinder riattiva automaticamente <code>StarFinder-AP</code>.</td>
+          </tr>
+          <tr>
+            <td><strong>Riavvii o LED rosso lampeggiante</strong></td>
+            <td>Alimentazione insufficiente: usa un power bank 5V ≥ 2.0A e un cavo Micro-USB corto di buona sezione.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="page-footer">
+      <span>StarFinder — Guida Rapida</span>
+      <span class="page-num">11 / 12</span>
+    </div>
+  </section>
+
+  <!-- ================= PAGINA 12: SPECIFICHE TECNICHE & SUPPORTO ================= -->
+  <section class="page">
+    <div class="page-header">
+      <span class="page-kicker">11 · Specifiche</span>
+      <span class="page-brand">STARFINDER A6</span>
+    </div>
+    <div class="page-body">
+      <h2>Specifiche Tecniche</h2>
+
+      <table>
+        <tbody>
+          <tr>
+            <th style="width:38%;">Unità di Calcolo</th>
+            <td>Raspberry Pi 2 Model B (ARMv7 Quad-Core, 1 GB RAM)</td>
+          </tr>
+          <tr>
+            <th>Sensore Ottico</th>
+            <td>OV5647 5MP NoIR CSI-2 · Lente M12 <code>FOV 60°</code> o <code>FOV 77°</code></td>
+          </tr>
+          <tr>
+            <th>Acquisizione Notturna</th>
+            <td><code>640×480</code> Grayscale · <code>1.0 FPS</code> · Exp <code>800 ms</code> · Gain <code>8.0×</code></td>
+          </tr>
+          <tr>
+            <th>Plate Solver</th>
+            <td>Offline (ESA Tetra3 / NumPy) · Soglia <code>≥ 6 inliers</code> · Sanity check gravità <code>15°</code></td>
+          </tr>
+          <tr>
+            <th>Sensore Inerziale</th>
+            <td>IMU MPU-6050 I2C (<code>0x68</code>) · 25 Hz · Proiezione 3D gravità · Anti-mosso <code>&gt; 3°/s</code></td>
+          </tr>
+          <tr>
+            <th>Connettività</th>
+            <td>Wi-Fi 2.4 GHz · Auto-switch 10 reti note / HotSpot <code>StarFinder-AP</code> (<code>192.168.4.1</code>)</td>
+          </tr>
+          <tr>
+            <th>Interfaccia Utente</th>
+            <td>PWA Offline Night-Vision (HTTP <code>:80</code>, HTTPS/WSS <code>:443</code>, Wake Lock)</td>
+          </tr>
+          <tr>
+            <th>Alimentazione &amp; Case</th>
+            <td>5V DC / 2A Micro-USB · PETG Nero Opaco · Slitta Vixen/Synta</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="support-box">
+        <strong>Documentazione, Aggiornamenti OTA &amp; Codice Sorgente</strong><br>
+        Repository: <code>https://github.com/debartoloa/StarFinder</code><br>
+        Demo PWA: <code>https://debartoloa.github.io/StarFinder/</code><br>
+        Versione manuale: <code>v0.2.9</code> · Licenza Open-Source MIT
+      </div>
+    </div>
+    <div class="page-footer">
+      <span>StarFinder — Guida Rapida</span>
+      <span class="page-num">12 / 12</span>
+    </div>
+  </section>
+
+</body>
+</html>
