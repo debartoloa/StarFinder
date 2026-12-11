@@ -127,3 +127,38 @@ Quando il plate solving non trova abbastanza corrispondenze (es. cielo coperto, 
 ### Comandi Seriali Meade LX200 (UART `/dev/serial0`, 8N1)
 - **Uscita verso DobsonPilot:** `:RG#` (avvio guida), `:Mn#`/`:Ms#`/`:Me#`/`:Mw#` seguiti da `:Qn#`/`:Qs#`/`:Qe#`/`:Qw#`, `:Q#` (arresto immediato / watchdog / safety stop).
 - **Ingresso da controller esterno:** `:GVP#` → `StarFinder#`, `:Q#` → arresto immediato guida, `:DPGSTAT#` → stato sintetico `STATE,RA=...,DEC=...,MISS=...,UERR=...#`.
+
+---
+
+## 5. Modulo Motori Esterno StarDrive & Closed-Loop GoTo (`v0.3.0`)
+
+### Comandi WebSocket Client → Server
+- `{"type":"goto_start","ra":83.822,"dec":-5.391,"name":"M42","offset_az":0.0,"offset_alt":0.0,"tolerance_deg":0.08}` — avvia la sequenza chiusa **Slew → Verifica Ottica → Micro-correzioni (max 3) → Inseguimento siderale**.
+- `{"type":"goto_stop","reason":"..."}` — stop di emergenza immediato (`{"cmd":"stop","emergency":true}` verso ESP32).
+- `{"type":"motor_track","enabled":true,"ra":83.822,"dec":-5.391}` — attiva/disattiva manualmente l'inseguimento siderale Alt-Az.
+- `{"type":"motor_enable","enabled":false}` — blocca o sblocca i motori stepper (movimento manuale libero).
+- `{"type":"motor_get_config"}` / `{"type":"motor_set_config","teeth_wheel_az":200,...}` — legge o aggiorna a caldo i parametri su StarDrive ESP32.
+- `{"type":"motor_calibrate_steps","test_deg_az":5.0,"test_deg_alt":5.0}` — esegue spostamento di test + doppio Plate Solve e applica `steps_per_deg_override`.
+
+### Messaggio `MOTOR_STATUS` (Server → Client)
+Emesso alla connessione e ad ogni cambio stato FSM (`DISCONNECTED`, `IDLE`, `SLEWING`, `SETTLING`, `VERIFYING`, `NUDGING`, `TRACKING`, `ERROR`) o evento `progress`:
+```json
+{
+  "type": "MOTOR_STATUS",
+  "connected": true,
+  "state": "SLEWING",
+  "firmware": "StarDrive v0.1.0",
+  "motors_enabled": true,
+  "solver_suspended": true,
+  "status_message": "Slew verso M42 (ΔAz +10.00°, ΔAlt +6.00°)",
+  "last_error": null,
+  "progress": {"rem_az": 4.2, "rem_alt": 2.1, "mode": "slew", "nudge_attempt": 0, "max_nudge_attempts": 3, "residual_error_deg": null},
+  "tracking": {"enabled": false, "rate_az_arcsec": 0.0, "rate_alt_arcsec": 0.0},
+  "tolerance_deg": 0.08
+}
+```
+
+### Endpoint REST Motori
+- `GET /api/motor/status` — stato corrente `MOTOR_STATUS`.
+- `GET /api/motor/config` / `POST /api/motor/config` — lettura/scrittura configurazione pulegge e motori ESP32.
+- `POST /api/motor/command` — esecuzione comandi `GOTO_START`, `GOTO_STOP`, `MOTOR_TRACK`, `MOTOR_ENABLE`, `MOTOR_CALIBRATE_STEPS`.

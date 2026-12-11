@@ -12,6 +12,16 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
   - Controllo automatico `vcgencmd get_throttled` con avviso esplicito in caso di undervoltage (`0x50000` o bit di undervoltage attivi).
 - Aggiornati `README.md` e `docs/INSTALL_RASPBERRY_PI.md` con diagnostica alimentazione e URL coerenti (`http://<ip>/`, `http://192.168.4.1/`, `http://starfinder.local/`).
 
+## [v0.3.0] - 2026-12-11
+
+### Added
+- **Supporto Opzionale Modulo Motori Esterno StarDrive (ESP32 + 2× TMC2209 via USB/NDJSON) & GoTo ad Anello Chiuso (`pi-server/`, `pwa-client/`, `tests/`):**
+  - **Livello di Trasporto Astratto (`pi-server/motor_transport.py`):** classe base `MotorTransport` (`connect`, `disconnect`, `send_json`, `set_event_callback`), implementazione `UsbSerialTransport` (115200 baud, framing NDJSON `\n`, scansione automatica `/dev/starfinder_motors`, `/dev/ttyACM*`, `/dev/ttyUSB*`, disattivazione sicura `DTR`/`RTS` prima dell'apertura porta e auto-riconnessione hot-plug in background), stub `WifiMotorTransport` per futura modalità wireless e `SimulatedMotorTransport` per simulazione completa.
+  - **Controller & FSM GoTo (`pi-server/motor_controller.py`):** macchina a stati esplicita (`DISCONNECTED`, `IDLE`, `SLEWING`, `SETTLING`, `VERIFYING`, `NUDGING`, `TRACKING`, `ERROR`), protocollo NDJSON (`ping`, `get_config`, `config`, `move_rel`, `track`, `stop`, `enable`), calcolo scarti con wrap-around 360° sull'Azimut, ciclo chiuso **Slew → Plate Solve → Micro-correzioni (fino a 3 tentativi, soglia `0.08°`) → Inseguimento siderale Alt-Az** con aggiornamento velocità ogni 2 secondi e calibrazione passo da cielo (`steps_per_deg_override`).
+  - **Integrazione Server (`pi-server/ws_server.py`):** sospensione automatica del Plate Solver durante `SLEWING`/`NUDGING`/`SETTLING`, verifica ottica immediata su `arrived`, comandi WebSocket (`goto_start`, `goto_stop`, `motor_track`, `motor_enable`, `motor_get_config`, `motor_set_config`, `motor_calibrate_steps`, `motor_status`), endpoint REST `/api/motor/*` e pieno supporto in `--simulate` senza alterare il funzionamento Push-To quando StarDrive non è collegato.
+  - **Integrazione UI PWA (`pwa-client/`):** barra compatta **StarDrive GoTo** nella scheda `Push-To` (visibile solo quando StarDrive è connesso) con **Drive-To**, **STOP Emergenza**, **Inseguimento ON/OFF**, **Sblocca Motori**, stepper di avanzamento in tempo reale e banner errori espliciti; sezione espandibile **Configurazione Motori (StarDrive)** nella scheda `Setup` (denti ruota/pignone Az/Alt, microstep, velocità, accelerazione, inversione assi e **Calibra Passo da Cielo**); estensione del Simulatore Interno browser per l'intero ciclo `Slew -> Plate Solve -> Nudge -> Track`.
+  - **Test CLI (`tests/test_goto_closed_loop.py`):** suite mock NDJSON + E2E WebSocket (integrata in `tests/run_all.sh`) per handshake, configurazione pulegge, sequenza chiusa con wrap-around 360°, gestione errori e stop di emergenza.
+
 ## [v0.2.9] - 2026-12-10
 
 ### Added

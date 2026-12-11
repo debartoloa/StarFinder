@@ -33,7 +33,7 @@ import {
   getDefaultWsUrl,
 } from './storage.js';
 
-export const APP_VERSION = 'v0.2.9';
+export const APP_VERSION = 'v0.3.0';
 
 /**
  * Explicit Finite State Machine (FSM)
@@ -122,6 +122,48 @@ const state = {
     showOverlay: true,
     lastFrame: null,
     lastDebug: null,
+  },
+
+  // StarDrive External Motor Controller (ESP32 + 2x TMC2209)
+  motor: {
+    connected: false,
+    state: 'DISCONNECTED', // DISCONNECTED | IDLE | SLEWING | SETTLING | VERIFYING | NUDGING | TRACKING | ERROR
+    firmware: null,
+    motorsEnabled: true,
+    statusMessage: 'StarDrive non connesso',
+    lastError: null,
+    busy: false,
+    target: null,
+    progress: {
+      rem_az: 0,
+      rem_alt: 0,
+      mode: null,
+      nudge_attempt: 0,
+      max_nudge_attempts: 3,
+      residual_error_deg: null,
+    },
+    tracking: {
+      enabled: false,
+      rate_az_arcsec: 0,
+      rate_alt_arcsec: 0,
+    },
+    toleranceDeg: 0.08,
+    config: {
+      teeth_wheel_az: 200,
+      teeth_motor_az: 20,
+      teeth_wheel_alt: 200,
+      teeth_motor_alt: 20,
+      microsteps: 16,
+      max_speed_deg_s: 4.0,
+      accel_deg_s2: 8.0,
+      inv_az: false,
+      inv_alt: false,
+      steps_per_deg_override_az: null,
+      steps_per_deg_override_alt: null,
+    },
+    transport: null,
+    simAbortToken: 0,
+    simTrackTimer: null,
   },
 };
 
@@ -263,6 +305,42 @@ function cacheDom() {
     'btn-net-hotspot',
     'btn-sys-update',
     'sys-update-offline-msg',
+    'motor-goto-card',
+    'motor-fw-meta',
+    'motor-state-badge',
+    'motor-phase-stepper',
+    'motor-step-slew',
+    'motor-step-verify',
+    'motor-step-nudge',
+    'motor-step-track',
+    'motor-progress-spinner',
+    'motor-status-text',
+    'motor-telemetry-detail',
+    'motor-error-box',
+    'btn-motor-goto',
+    'btn-motor-stop',
+    'btn-motor-track',
+    'motor-track-label',
+    'btn-motor-unlock',
+    'motor-unlock-label',
+    'card-motor-setup',
+    'motor-config-details',
+    'motor-setup-sub',
+    'motor-setup-badge',
+    'input-teeth-wheel-az',
+    'input-teeth-motor-az',
+    'input-teeth-wheel-alt',
+    'input-teeth-motor-alt',
+    'input-motor-microsteps',
+    'input-motor-max-speed',
+    'input-motor-accel',
+    'toggle-motor-inv-az',
+    'toggle-motor-inv-alt',
+    'motor-override-info',
+    'btn-motor-cfg-read',
+    'btn-motor-cfg-save',
+    'btn-motor-calibrate-steps',
+    'motor-setup-feedback',
   ];
   for (const id of ids) {
     dom[id] = document.getElementById(id);
@@ -547,8 +625,15 @@ function connectWebSocket() {
   ws.onmessage = (event) => {
     try {
       const msg = JSON.parse(event.data);
-      if (msg && msg.type === 'TELEMETRY') {
+      if (!msg) return;
+      if (msg.type === 'TELEMETRY') {
         handleTelemetryMessage(msg);
+      } else if (msg.type === 'MOTOR_STATUS') {
+        handleMotorStatusMessage(msg);
+      } else if (msg.type === 'ACK' && msg.motor) {
+        handleMotorAckMessage(msg);
+      } else if (msg.type === 'ERROR' && msg.for && String(msg.for).match(/^(GOTO_|MOTOR_)/)) {
+        handleMotorErrorMessage(msg);
       }
     } catch (err) {
       console.warn('[WS] Errore parsing JSON telemetria:', err);
@@ -567,6 +652,9 @@ function connectWebSocket() {
     }
     if (state.ws !== ws) return;
     state.ws = null;
+    if (state.fsm !== AppState.SIMULATING) {
+      resetMotorDisconnected('Connessione WebSocket chiusa.');
+    }
     if (state.fsm !== AppState.SIMULATING && state.fsm !== AppState.IDLE) {
       const reason = ev.reason ? ` (${ev.reason})` : '';
       state.lastError = `Connessione chiusa [codice ${ev.code}${reason}] da ${url}. Verifica Wi-Fi del Raspberry Pi oppure usa il Simulatore Interno.`;
@@ -646,6 +734,9 @@ function startSimulator() {
 
   if (state.simTimer) clearInterval(state.simTimer);
   state.simTimer = setInterval(emitSimulatedTelemetry, 250);
+
+  // Activate virtual StarDrive motor controller in Internal Simulator mode
+  initSimulatedStarDrive();
 }
 
 function stopSimulator() {
@@ -654,6 +745,7 @@ function stopSimulator() {
     state.simTimer = null;
   }
   stopSimAutoSlew();
+  stopSimulatedStarDrive();
   state.config.simMode = false;
   saveSimMode(false);
 }
@@ -2052,11 +2144,584 @@ function bindEvents() {
   if (dom['live-slider-exposure']) dom['live-slider-exposure'].addEventListener('input', onLiveQuickCamera);
   if (dom['live-slider-gain']) dom['live-slider-gain'].addEventListener('input', onLiveQuickCamera);
 
+  // StarDrive GoTo Bar & Setup Motor Controls
+  if (dom['btn-motor-goto']) dom['btn-motor-goto'].addEventListener('click', triggerMotorGotoStart);
+  if (dom['btn-motor-stop']) dom['btn-motor-stop'].addEventListener('click', triggerMotorEmergencyStop);
+  if (dom['btn-motor-track']) dom['btn-motor-track'].addEventListener('click', triggerMotorToggleTracking);
+  if (dom['btn-motor-unlock']) dom['btn-motor-unlock'].addEventListener('click', triggerMotorToggleEnable);
+  if (dom['btn-motor-cfg-read']) dom['btn-motor-cfg-read'].addEventListener('click', triggerMotorReadConfig);
+  if (dom['btn-motor-cfg-save']) dom['btn-motor-cfg-save'].addEventListener('click', triggerMotorSaveConfig);
+  if (dom['btn-motor-calibrate-steps']) {
+    dom['btn-motor-calibrate-steps'].addEventListener('click', triggerMotorCalibrateSteps);
+  }
+
   window.addEventListener('pagehide', () => {
     if (state.live.previewRequested) {
       setLivePreviewEnabled(false);
     }
   });
+}
+
+/* ==========================================================================
+   StarDrive Motorized GoTo Controller & Closed-Loop Simulator (PWA)
+   ========================================================================== */
+
+function resetMotorDisconnected(reason = 'StarDrive non connesso') {
+  stopSimulatedStarDrive();
+  state.motor.connected = false;
+  state.motor.state = 'DISCONNECTED';
+  state.motor.firmware = null;
+  state.motor.busy = false;
+  state.motor.lastError = reason;
+  state.motor.statusMessage = reason;
+  state.motor.tracking.enabled = false;
+  renderMotorUi();
+}
+
+function handleMotorStatusMessage(msg) {
+  const m = state.motor;
+  m.connected = Boolean(msg.connected && msg.state !== 'DISCONNECTED');
+  m.state = String(msg.state || 'DISCONNECTED');
+  m.firmware = msg.firmware || m.firmware;
+  if (typeof msg.motors_enabled === 'boolean') m.motorsEnabled = msg.motors_enabled;
+  if (msg.status_message) m.statusMessage = String(msg.status_message);
+  m.lastError = msg.last_error ? String(msg.last_error) : null;
+  if (msg.target !== undefined) m.target = msg.target;
+  if (msg.progress && typeof msg.progress === 'object') {
+    m.progress = { ...m.progress, ...msg.progress };
+  }
+  if (msg.tracking && typeof msg.tracking === 'object') {
+    m.tracking = { ...m.tracking, ...msg.tracking };
+  }
+  if (Number.isFinite(msg.tolerance_deg)) m.toleranceDeg = msg.tolerance_deg;
+  if (msg.config && typeof msg.config === 'object') {
+    m.config = { ...m.config, ...msg.config };
+    hydrateMotorConfigInputs();
+  }
+  if (msg.transport) m.transport = msg.transport;
+  m.busy = false;
+  renderMotorUi();
+}
+
+function handleMotorAckMessage(msg) {
+  if (msg.motor) {
+    handleMotorStatusMessage(msg.motor);
+  }
+  const cmd = String(msg.for || '').toUpperCase();
+  if (cmd === 'MOTOR_GET_CONFIG') {
+    showMotorSetupFeedback('Configurazione letta correttamente da StarDrive ESP32.', false);
+    if (dom['motor-setup-badge']) dom['motor-setup-badge'].textContent = 'LETTO';
+  } else if (cmd === 'MOTOR_SET_CONFIG') {
+    showMotorSetupFeedback('Configurazione salvata a caldo su StarDrive ESP32.', false);
+    if (dom['motor-setup-badge']) dom['motor-setup-badge'].textContent = 'SALVATO';
+  } else if (cmd === 'MOTOR_CALIBRATE_STEPS') {
+    const rep = msg.motor && msg.motor.calibration_report;
+    const detail = rep
+      ? `Calibrazione completata: Az=${rep.steps_per_deg_override_az} step/°, Alt=${rep.steps_per_deg_override_alt} step/°.`
+      : 'Calibrazione passo da cielo completata.';
+    showMotorSetupFeedback(detail, false);
+    if (dom['motor-setup-badge']) dom['motor-setup-badge'].textContent = 'CALIBRATO';
+  }
+}
+
+function handleMotorErrorMessage(msg) {
+  const errText = String(msg.error || 'Errore sconosciuto da StarDrive');
+  state.motor.busy = false;
+  state.motor.lastError = errText;
+  const cmd = String(msg.for || '').toUpperCase();
+  if (cmd.startsWith('MOTOR_GET_CONFIG') || cmd.startsWith('MOTOR_SET_CONFIG') || cmd.startsWith('MOTOR_CALIBRATE')) {
+    showMotorSetupFeedback(`Errore: ${errText}`, true);
+    if (dom['motor-setup-badge']) dom['motor-setup-badge'].textContent = 'ERRORE';
+  }
+  renderMotorUi();
+}
+
+function showMotorSetupFeedback(text, isError = false) {
+  const el = dom['motor-setup-feedback'];
+  if (!el) return;
+  el.textContent = text;
+  el.classList.remove('hidden', 'is-error');
+  if (isError) el.classList.add('is-error');
+}
+
+function hydrateMotorConfigInputs() {
+  const c = state.motor.config;
+  if (!c) return;
+  if (dom['input-teeth-wheel-az']) dom['input-teeth-wheel-az'].value = String(c.teeth_wheel_az ?? 200);
+  if (dom['input-teeth-motor-az']) dom['input-teeth-motor-az'].value = String(c.teeth_motor_az ?? 20);
+  if (dom['input-teeth-wheel-alt']) dom['input-teeth-wheel-alt'].value = String(c.teeth_wheel_alt ?? 200);
+  if (dom['input-teeth-motor-alt']) dom['input-teeth-motor-alt'].value = String(c.teeth_motor_alt ?? 20);
+  if (dom['input-motor-microsteps']) dom['input-motor-microsteps'].value = String(c.microsteps ?? 16);
+  if (dom['input-motor-max-speed']) dom['input-motor-max-speed'].value = String(c.max_speed_deg_s ?? 4.0);
+  if (dom['input-motor-accel']) dom['input-motor-accel'].value = String(c.accel_deg_s2 ?? 8.0);
+  if (dom['toggle-motor-inv-az']) dom['toggle-motor-inv-az'].checked = Boolean(c.inv_az);
+  if (dom['toggle-motor-inv-alt']) dom['toggle-motor-inv-alt'].checked = Boolean(c.inv_alt);
+  if (dom['motor-override-info']) {
+    if (c.steps_per_deg_override_az || c.steps_per_deg_override_alt) {
+      dom['motor-override-info'].textContent =
+        `Override passi/grado attivo: Az=${c.steps_per_deg_override_az ?? 'auto'} · Alt=${c.steps_per_deg_override_alt ?? 'auto'} step/°.`;
+    } else {
+      dom['motor-override-info'].textContent = 'Override passi/grado: automatico da denti pulegge.';
+    }
+  }
+}
+
+function renderMotorUi() {
+  const m = state.motor;
+  const visible = m.connected && m.state !== 'DISCONNECTED';
+
+  if (dom['motor-goto-card']) dom['motor-goto-card'].classList.toggle('hidden', !visible);
+  if (dom['card-motor-setup']) dom['card-motor-setup'].classList.toggle('hidden', !visible);
+  if (!visible) return;
+
+  const st = m.state;
+  const isMoving = st === 'SLEWING' || st === 'SETTLING' || st === 'VERIFYING' || st === 'NUDGING';
+
+  if (dom['motor-fw-meta']) {
+    const portLabel = m.transport && m.transport.port ? m.transport.port : 'USB';
+    dom['motor-fw-meta'].textContent = m.firmware ? `${m.firmware} · ${portLabel}` : portLabel;
+  }
+
+  if (dom['motor-setup-sub']) {
+    dom['motor-setup-sub'].textContent = m.firmware
+      ? `${m.firmware} · Tocca per configurare pulegge e motori`
+      : 'ESP32 + 2× TMC2209 · Tocca per espandere';
+  }
+
+  if (dom['motor-state-badge']) {
+    const b = dom['motor-state-badge'];
+    b.textContent = st;
+    b.className = 'mini-badge';
+    if (st === 'ERROR') b.classList.add('motor-badge-error');
+    else if (st === 'TRACKING') b.classList.add('motor-badge-tracking');
+    else if (isMoving) b.classList.add('motor-badge-active');
+    else b.classList.add('motor-badge-idle');
+  }
+
+  // Stepper highlight: Slew -> Verifica Ottica -> Micro-correzione X/3 -> In Target + Tracking
+  const stepSlew = dom['motor-step-slew'];
+  const stepVerify = dom['motor-step-verify'];
+  const stepNudge = dom['motor-step-nudge'];
+  const stepTrack = dom['motor-step-track'];
+  const allSteps = [stepSlew, stepVerify, stepNudge, stepTrack];
+  allSteps.forEach((el) => el && el.classList.remove('is-active', 'is-done'));
+
+  const attempt = m.progress.nudge_attempt || 0;
+  const maxAtt = m.progress.max_nudge_attempts || 3;
+  if (stepNudge) {
+    stepNudge.textContent = attempt > 0 ? `Micro-corr. ${attempt}/${maxAtt}` : 'Micro-corr.';
+  }
+  if (stepTrack) {
+    stepTrack.textContent = st === 'TRACKING' ? 'In Target + Track' : 'In Target';
+  }
+
+  if (st === 'SLEWING') {
+    stepSlew && stepSlew.classList.add('is-active');
+  } else if (st === 'SETTLING' || st === 'VERIFYING') {
+    stepSlew && stepSlew.classList.add('is-done');
+    stepVerify && stepVerify.classList.add('is-active');
+  } else if (st === 'NUDGING') {
+    stepSlew && stepSlew.classList.add('is-done');
+    stepVerify && stepVerify.classList.add('is-done');
+    stepNudge && stepNudge.classList.add('is-active');
+  } else if (st === 'TRACKING') {
+    stepSlew && stepSlew.classList.add('is-done');
+    stepVerify && stepVerify.classList.add('is-done');
+    if (attempt > 0) stepNudge && stepNudge.classList.add('is-done');
+    stepTrack && stepTrack.classList.add('is-active');
+  }
+
+  // Progress spinner & live status detail
+  if (dom['motor-progress-spinner']) {
+    dom['motor-progress-spinner'].classList.toggle('hidden', !(isMoving || m.busy));
+  }
+  if (dom['motor-status-text']) {
+    dom['motor-status-text'].textContent = m.statusMessage || 'Pronto';
+  }
+  if (dom['motor-telemetry-detail']) {
+    if (st === 'SLEWING' || st === 'NUDGING') {
+      const remAz = Number(m.progress.rem_az || 0);
+      const remAlt = Number(m.progress.rem_alt || 0);
+      dom['motor-telemetry-detail'].textContent = `Residuo: ΔAz ${remAz >= 0 ? '+' : ''}${remAz.toFixed(2)}° · ΔAlt ${remAlt >= 0 ? '+' : ''}${remAlt.toFixed(2)}°`;
+    } else if (st === 'TRACKING') {
+      const rAz = Number(m.tracking.rate_az_arcsec || 0);
+      const rAlt = Number(m.tracking.rate_alt_arcsec || 0);
+      const resStr = Number.isFinite(m.progress.residual_error_deg)
+        ? ` · Err ${m.progress.residual_error_deg.toFixed(3)}°`
+        : '';
+      dom['motor-telemetry-detail'].textContent = `Track Az ${rAz.toFixed(1)}"/s · Alt ${rAlt.toFixed(1)}"/s${resStr}`;
+    } else if (!m.motorsEnabled) {
+      dom['motor-telemetry-detail'].textContent = 'Motori SBLOCCATI (movimento manuale libero)';
+    } else if (Number.isFinite(m.progress.residual_error_deg)) {
+      dom['motor-telemetry-detail'].textContent = `Ultimo errore ottico: ${m.progress.residual_error_deg.toFixed(3)}° (soglia ${m.toleranceDeg.toFixed(2)}°)`;
+    } else {
+      dom['motor-telemetry-detail'].textContent = 'Motori pronti · Anello chiuso attivo';
+    }
+  }
+
+  // Explicit error box
+  if (dom['motor-error-box']) {
+    if (m.lastError) {
+      dom['motor-error-box'].textContent = m.lastError;
+      dom['motor-error-box'].classList.remove('hidden');
+    } else {
+      dom['motor-error-box'].classList.add('hidden');
+    }
+  }
+
+  // Buttons state
+  if (dom['btn-motor-goto']) {
+    dom['btn-motor-goto'].disabled = isMoving || !state.activeTarget;
+  }
+  if (dom['motor-track-label']) {
+    dom['motor-track-label'].textContent = m.tracking.enabled ? 'Inseguimento: ON' : 'Inseguimento: OFF';
+  }
+  if (dom['btn-motor-track']) {
+    dom['btn-motor-track'].disabled = isMoving;
+    dom['btn-motor-track'].classList.toggle('btn-primary', Boolean(m.tracking.enabled));
+    dom['btn-motor-track'].classList.toggle('btn-secondary', !m.tracking.enabled);
+  }
+  if (dom['motor-unlock-label']) {
+    dom['motor-unlock-label'].textContent = m.motorsEnabled ? 'Sblocca Motori' : 'Blocca Motori';
+  }
+}
+
+function triggerMotorGotoStart() {
+  if (!state.activeTarget) {
+    state.motor.lastError = 'Seleziona prima un bersaglio dal Catalogo.';
+    renderMotorUi();
+    return;
+  }
+  const t = state.activeTarget;
+  const off = state.config.offset || { dAz: 0, dAlt: 0 };
+
+  if (state.fsm === AppState.SIMULATING) {
+    runSimulatedClosedLoopGoto(t, off);
+    return;
+  }
+
+  state.motor.busy = true;
+  state.motor.lastError = null;
+  state.motor.statusMessage = `Avvio Drive-To verso ${t.name}...`;
+  renderMotorUi();
+
+  const ok = sendWsJson({
+    type: 'goto_start',
+    ra: t.ra,
+    dec: t.dec,
+    name: `${t.name} · ${t.commonName}`,
+    offset_az: Number(off.dAz || 0),
+    offset_alt: Number(off.dAlt || 0),
+  });
+  if (!ok) {
+    state.motor.busy = false;
+    state.motor.lastError = 'WebSocket non connesso: impossibile inviare goto_start al Raspberry Pi.';
+    renderMotorUi();
+  }
+}
+
+function triggerMotorEmergencyStop() {
+  if (state.fsm === AppState.SIMULATING) {
+    stopSimulatedMotorMotion('Stop di emergenza attivato');
+    return;
+  }
+  state.motor.statusMessage = 'Invio STOP di emergenza...';
+  renderMotorUi();
+  const ok = sendWsJson({ type: 'goto_stop', reason: 'Stop di emergenza da PWA' });
+  if (!ok) {
+    state.motor.lastError = 'WebSocket non connesso: impossibile inviare goto_stop.';
+    renderMotorUi();
+  }
+}
+
+function triggerMotorToggleTracking() {
+  const nextEnabled = !state.motor.tracking.enabled;
+  const t = state.activeTarget;
+  if (state.fsm === AppState.SIMULATING) {
+    if (nextEnabled) {
+      if (!t) return;
+      startSimulatedTracking(t);
+    } else {
+      stopSimulatedMotorMotion('Inseguimento siderale disattivato');
+    }
+    return;
+  }
+  state.motor.busy = true;
+  state.motor.statusMessage = nextEnabled ? 'Attivazione inseguimento siderale...' : 'Arresto inseguimento...';
+  renderMotorUi();
+  const ok = sendWsJson({
+    type: 'motor_track',
+    enabled: nextEnabled,
+    ra: t ? t.ra : null,
+    dec: t ? t.dec : null,
+    name: t ? `${t.name} · ${t.commonName}` : '',
+  });
+  if (!ok) {
+    state.motor.busy = false;
+    state.motor.lastError = 'WebSocket non connesso: impossibile cambiare stato inseguimento.';
+    renderMotorUi();
+  }
+}
+
+function triggerMotorToggleEnable() {
+  const nextEnabled = !state.motor.motorsEnabled;
+  if (state.fsm === AppState.SIMULATING) {
+    if (!nextEnabled) stopSimulatedMotorMotion('Motori sbloccati (movimento manuale libero)');
+    state.motor.motorsEnabled = nextEnabled;
+    if (nextEnabled) state.motor.statusMessage = 'Motori bloccati e pronti';
+    renderMotorUi();
+    return;
+  }
+  state.motor.busy = true;
+  state.motor.statusMessage = nextEnabled ? 'Riattivazione coppia motori...' : 'Sblocco motori (enable: false)...';
+  renderMotorUi();
+  const ok = sendWsJson({ type: 'motor_enable', enabled: nextEnabled });
+  if (!ok) {
+    state.motor.busy = false;
+    state.motor.lastError = 'WebSocket non connesso: impossibile inviare comando enable.';
+    renderMotorUi();
+  }
+}
+
+function triggerMotorReadConfig() {
+  if (state.fsm === AppState.SIMULATING) {
+    hydrateMotorConfigInputs();
+    showMotorSetupFeedback('Configurazione letta da StarDrive Simulatore.', false);
+    if (dom['motor-setup-badge']) dom['motor-setup-badge'].textContent = 'LETTO (SIM)';
+    return;
+  }
+  showMotorSetupFeedback('Lettura configurazione da ESP32 in corso...', false);
+  if (dom['motor-setup-badge']) dom['motor-setup-badge'].textContent = 'LETTURA...';
+  if (!sendWsJson({ type: 'motor_get_config' })) {
+    showMotorSetupFeedback('Errore: WebSocket non connesso al Raspberry Pi.', true);
+    if (dom['motor-setup-badge']) dom['motor-setup-badge'].textContent = 'ERRORE';
+  }
+}
+
+function triggerMotorSaveConfig() {
+  const payload = {
+    teeth_wheel_az: Number(dom['input-teeth-wheel-az'].value),
+    teeth_motor_az: Number(dom['input-teeth-motor-az'].value),
+    teeth_wheel_alt: Number(dom['input-teeth-wheel-alt'].value),
+    teeth_motor_alt: Number(dom['input-teeth-motor-alt'].value),
+    microsteps: Number(dom['input-motor-microsteps'].value),
+    max_speed_deg_s: Number(dom['input-motor-max-speed'].value),
+    accel_deg_s2: Number(dom['input-motor-accel'].value),
+    inv_az: Boolean(dom['toggle-motor-inv-az'].checked),
+    inv_alt: Boolean(dom['toggle-motor-inv-alt'].checked),
+  };
+
+  if (state.fsm === AppState.SIMULATING) {
+    state.motor.config = { ...state.motor.config, ...payload };
+    hydrateMotorConfigInputs();
+    showMotorSetupFeedback('Configurazione salvata sul simulatore StarDrive.', false);
+    if (dom['motor-setup-badge']) dom['motor-setup-badge'].textContent = 'SALVATO (SIM)';
+    return;
+  }
+
+  showMotorSetupFeedback('Salvataggio configurazione su ESP32 in corso...', false);
+  if (dom['motor-setup-badge']) dom['motor-setup-badge'].textContent = 'INVIO...';
+  if (!sendWsJson({ type: 'motor_set_config', ...payload })) {
+    showMotorSetupFeedback('Errore: WebSocket non connesso al Raspberry Pi.', true);
+    if (dom['motor-setup-badge']) dom['motor-setup-badge'].textContent = 'ERRORE';
+  }
+}
+
+async function triggerMotorCalibrateSteps() {
+  if (state.fsm === AppState.SIMULATING) {
+    showMotorSetupFeedback('Calibrazione passo da cielo in corso (spostamento test 5°)...', false);
+    if (dom['motor-setup-badge']) dom['motor-setup-badge'].textContent = 'CALIBR...';
+    if (dom['btn-motor-calibrate-steps']) dom['btn-motor-calibrate-steps'].disabled = true;
+    await new Promise((r) => setTimeout(r, 900));
+    const c = state.motor.config;
+    const baseAz = (200 * c.microsteps * c.teeth_wheel_az) / (360 * Math.max(1, c.teeth_motor_az));
+    const baseAlt = (200 * c.microsteps * c.teeth_wheel_alt) / (360 * Math.max(1, c.teeth_motor_alt));
+    c.steps_per_deg_override_az = Number((baseAz * 1.012).toFixed(3));
+    c.steps_per_deg_override_alt = Number((baseAlt * 0.994).toFixed(3));
+    hydrateMotorConfigInputs();
+    showMotorSetupFeedback(
+      `Calibrazione SIM completata: Az=${c.steps_per_deg_override_az} step/°, Alt=${c.steps_per_deg_override_alt} step/°.`,
+      false
+    );
+    if (dom['motor-setup-badge']) dom['motor-setup-badge'].textContent = 'CALIBRATO';
+    if (dom['btn-motor-calibrate-steps']) dom['btn-motor-calibrate-steps'].disabled = false;
+    return;
+  }
+
+  showMotorSetupFeedback('Calibrazione passo da cielo avviata: spostamento test e doppia verifica ottica...', false);
+  if (dom['motor-setup-badge']) dom['motor-setup-badge'].textContent = 'CALIBR...';
+  if (!sendWsJson({ type: 'motor_calibrate_steps', test_deg_az: 5.0, test_deg_alt: 5.0 })) {
+    showMotorSetupFeedback('Errore: WebSocket non connesso al Raspberry Pi.', true);
+    if (dom['motor-setup-badge']) dom['motor-setup-badge'].textContent = 'ERRORE';
+  }
+}
+
+/* ---------- Browser-side Closed-Loop StarDrive Simulator ---------- */
+
+function initSimulatedStarDrive() {
+  state.motor.connected = true;
+  state.motor.state = 'IDLE';
+  state.motor.firmware = 'StarDrive-Sim v0.1.0';
+  state.motor.motorsEnabled = true;
+  state.motor.lastError = null;
+  state.motor.statusMessage = 'StarDrive Simulatore pronto (anello chiuso)';
+  state.motor.transport = { transport: 'simulated', port: 'sim://stardrive-esp32' };
+  hydrateMotorConfigInputs();
+  renderMotorUi();
+}
+
+function stopSimulatedStarDrive() {
+  state.motor.simAbortToken += 1;
+  if (state.motor.simTrackTimer) {
+    clearInterval(state.motor.simTrackTimer);
+    state.motor.simTrackTimer = null;
+  }
+}
+
+function stopSimulatedMotorMotion(reason) {
+  stopSimulatedStarDrive();
+  state.motor.state = 'IDLE';
+  state.motor.tracking.enabled = false;
+  state.motor.tracking.rate_az_arcsec = 0;
+  state.motor.tracking.rate_alt_arcsec = 0;
+  state.motor.progress.rem_az = 0;
+  state.motor.progress.rem_alt = 0;
+  state.motor.statusMessage = reason || 'Fermato';
+  state.motor.lastError = null;
+  renderMotorUi();
+}
+
+function computeSimTrackingRates(target) {
+  const now = new Date();
+  const prev = new Date(now.getTime() - 500);
+  const next = new Date(now.getTime() + 500);
+  const { lat, lon } = state.config.location;
+  const p1 = raDecToAltAz(target.ra, target.dec, lat, lon, prev);
+  const p2 = raDecToAltAz(target.ra, target.dec, lat, lon, next);
+  return {
+    rateAz: Number((deltaAz(p1.az, p2.az) * 3600).toFixed(2)),
+    rateAlt: Number(((p2.alt - p1.alt) * 3600).toFixed(2)),
+  };
+}
+
+function startSimulatedTracking(target) {
+  stopSimulatedStarDrive();
+  const updateRates = () => {
+    const { rateAz, rateAlt } = computeSimTrackingRates(target);
+    state.motor.tracking.enabled = true;
+    state.motor.tracking.rate_az_arcsec = rateAz;
+    state.motor.tracking.rate_alt_arcsec = rateAlt;
+    state.motor.state = 'TRACKING';
+    state.motor.statusMessage = `In Target + Tracking (${target.name})`;
+    renderMotorUi();
+  };
+  updateRates();
+  state.motor.simTrackTimer = setInterval(() => {
+    if (state.fsm !== AppState.SIMULATING || state.motor.state !== 'TRACKING') {
+      stopSimulatedStarDrive();
+      return;
+    }
+    updateRates();
+  }, 2000);
+}
+
+async function runSimulatedClosedLoopGoto(target, offset) {
+  stopSimulatedStarDrive();
+  stopSimAutoSlew();
+  const token = ++state.motor.simAbortToken;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const { lat, lon } = state.config.location;
+
+  const getResidual = () => {
+    const tgt = raDecToAltAz(target.ra, target.dec, lat, lon, new Date());
+    const effAz = normalizeDeg(state.simScopeAz + state.simMechanicalBiasAz + (offset.dAz || 0));
+    const effAlt = clamp(state.simScopeAlt + state.simMechanicalBiasAlt + (offset.dAlt || 0), -89, 89);
+    const errAz = deltaAz(effAz, tgt.az);
+    const errAlt = deltaAlt(effAlt, tgt.alt);
+    const total = angularSeparation(effAz, effAlt, tgt.az, tgt.alt);
+    return { tgt, errAz, errAlt, total };
+  };
+
+  state.motor.motorsEnabled = true;
+  state.motor.lastError = null;
+  state.motor.tracking.enabled = false;
+  state.motor.progress.nudge_attempt = 0;
+
+  const initial = getResidual();
+  if (initial.tgt.alt < -2) {
+    state.motor.state = 'ERROR';
+    state.motor.lastError = `Bersaglio sotto l'orizzonte (Alt ${initial.tgt.alt.toFixed(1)}°): GoTo annullato.`;
+    state.motor.statusMessage = 'GoTo annullato';
+    renderMotorUi();
+    return;
+  }
+
+  // 1. Coarse Slew (with intentional ~4% gear inaccuracy so nudge runs)
+  const slewAz = initial.errAz;
+  const slewAlt = initial.errAlt;
+  state.motor.state = 'SLEWING';
+  state.motor.statusMessage = `Slew verso ${target.name} (ΔAz ${slewAz >= 0 ? '+' : ''}${slewAz.toFixed(1)}°, ΔAlt ${slewAlt >= 0 ? '+' : ''}${slewAlt.toFixed(1)}°)`;
+  const steps = 12;
+  const actualFrac = 0.96;
+  for (let i = 1; i <= steps; i++) {
+    await sleep(90);
+    if (token !== state.motor.simAbortToken) return;
+    state.simScopeAz = normalizeDeg(state.simScopeAz + (slewAz * actualFrac) / steps);
+    state.simScopeAlt = clamp(state.simScopeAlt + (slewAlt * actualFrac) / steps, -89, 89.5);
+    const rem = 1 - i / steps;
+    state.motor.progress.rem_az = Number((slewAz * rem).toFixed(3));
+    state.motor.progress.rem_alt = Number((slewAlt * rem).toFixed(3));
+    emitSimulatedTelemetry();
+    renderMotorUi();
+  }
+
+  // 2. Closed-loop Settle -> Verify -> Nudge (max 3)
+  for (let attempt = 0; attempt <= 3; attempt++) {
+    state.motor.state = 'SETTLING';
+    state.motor.statusMessage = 'Assestamento vibrazioni...';
+    renderMotorUi();
+    await sleep(350);
+    if (token !== state.motor.simAbortToken) return;
+
+    state.motor.state = 'VERIFYING';
+    state.motor.statusMessage = 'Verifica ottica (Plate Solve)...';
+    renderMotorUi();
+    await sleep(450);
+    if (token !== state.motor.simAbortToken) return;
+
+    const res = getResidual();
+    state.motor.progress.residual_error_deg = Number(res.total.toFixed(4));
+    emitSimulatedTelemetry();
+
+    if (res.total <= state.motor.toleranceDeg) {
+      startSimulatedTracking(target);
+      return;
+    }
+
+    if (attempt >= 3) {
+      state.motor.state = 'ERROR';
+      state.motor.lastError = `Centramento non raggiunto dopo 3 micro-correzioni (errore ${res.total.toFixed(3)}°).`;
+      state.motor.statusMessage = 'Errore centramento';
+      renderMotorUi();
+      return;
+    }
+
+    state.motor.progress.nudge_attempt = attempt + 1;
+    state.motor.state = 'NUDGING';
+    state.motor.statusMessage = `Micro-correzione ${attempt + 1}/3 (ΔAz ${res.errAz >= 0 ? '+' : ''}${res.errAz.toFixed(2)}°, ΔAlt ${res.errAlt >= 0 ? '+' : ''}${res.errAlt.toFixed(2)}°)`;
+    const nSteps = 5;
+    for (let j = 1; j <= nSteps; j++) {
+      await sleep(80);
+      if (token !== state.motor.simAbortToken) return;
+      state.simScopeAz = normalizeDeg(state.simScopeAz + res.errAz / nSteps);
+      state.simScopeAlt = clamp(state.simScopeAlt + res.errAlt / nSteps, -89, 89.5);
+      const rem = 1 - j / nSteps;
+      state.motor.progress.rem_az = Number((res.errAz * rem).toFixed(3));
+      state.motor.progress.rem_alt = Number((res.errAlt * rem).toFixed(3));
+      emitSimulatedTelemetry();
+      renderMotorUi();
+    }
+  }
 }
 
 /* ==========================================================================

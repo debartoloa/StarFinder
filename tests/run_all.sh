@@ -123,6 +123,7 @@ run_step "Bootstrap Venv & Asset PWA" "${TESTS_DIR}/test_pwa_assets_and_bootstra
 run_step "Gestore Rete (10 Wi-Fi & Hotspot)" "${TESTS_DIR}/test_network_manager.py"
 run_step "Doppio Loop Notturno & Anti-Mosso" "${TESTS_DIR}/test_dual_loop.py"
 run_step "Live Preview & Solver Debug (WS)" "${TESTS_DIR}/test_live_preview.py" --port 80
+run_step "StarDrive Closed-Loop GoTo (Mock)" "${TESTS_DIR}/test_goto_closed_loop.py"
 
 # ------------------------------------------------------------------------------
 # Fase 2: Test hardware esclusivi (ferma starfinder.service per liberare I2C/CSI)

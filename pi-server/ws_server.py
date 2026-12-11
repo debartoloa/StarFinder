@@ -45,6 +45,8 @@ from camera_capture import CameraCapture
 from config import GuiderConfig, UARTConfig
 from guider import Autoguider
 from imu_mpu6050 import MPU6050Reader, altaz_to_radec, radec_to_altaz
+from motor_controller import GoToState, MotorController
+from motor_transport import MotorTransport, SimulatedMotorTransport, UsbSerialTransport
 from network_manager import NetworkManagerController
 from plate_solver import PlateSolver, angular_separation_deg
 
@@ -164,6 +166,9 @@ class StarFinderServer:
         ssl_key: Optional[Path] = None,
         ssl_port: Optional[int] = None,
         slew_threshold_dps: float = 3.0,
+        motor_port: Optional[str] = None,
+        motor_baud: int = 115200,
+        motor_transport: Optional[MotorTransport] = None,
     ) -> None:
         self.db_path = Path(db_path)
         self.data_dir = Path(__file__).resolve().parent / "data"
@@ -218,6 +223,26 @@ class StarFinderServer:
         self.network = NetworkManagerController(
             repo_root=Path(__file__).resolve().parent.parent,
             simulate=self.requested_simulate,
+        )
+
+        # Optional StarDrive Motor Module (ESP32 + 2x TMC2209 via USB/NDJSON or Simulator)
+        if motor_transport is not None:
+            resolved_motor_transport = motor_transport
+        elif self.requested_simulate:
+            resolved_motor_transport = SimulatedMotorTransport(
+                on_motion_step=self._on_sim_motor_step,
+            )
+        else:
+            resolved_motor_transport = UsbSerialTransport(
+                port=motor_port,
+                baudrate=int(motor_baud),
+            )
+        self.motors = MotorController(
+            transport=resolved_motor_transport,
+            get_current_position=self._get_current_solve_position,
+            force_plate_solve=self._force_immediate_plate_solve,
+            get_observer_location=lambda: dict(self.observer_location),
+            on_status_change=self.broadcast,
         )
 
         # Observer location state (updated by client via SET_LOCATION)
@@ -431,6 +456,7 @@ class StarFinderServer:
         await self.initialize()
         await asyncio.to_thread(self.imu.start)
         self.guider.start(asyncio.get_running_loop())
+        await self.motors.start()
         self._stop_event.clear()
         self._solve_task = asyncio.create_task(self._solve_loop(), name="starfinder-solve-loop")
         if self.imu.present:
@@ -457,6 +483,7 @@ class StarFinderServer:
                     pass
                 setattr(self, task_attr, None)
 
+        await self.motors.shutdown()
         await self.guider.shutdown()
         self.imu.stop()
 
@@ -695,6 +722,75 @@ class StarFinderServer:
             except Exception as exc:
                 logger.debug("IMU broadcast loop error: %s", exc)
 
+    def _on_sim_motor_step(self, d_az: float, d_alt: float) -> None:
+        """Apply simulated StarDrive motor motion directly to the synthetic sky renderer."""
+        if self.camera is None or self.camera.backend != "simulator":
+            return
+        lat = float(self.observer_location["lat"])
+        lon = float(self.observer_location["lon"])
+        now = datetime.now(timezone.utc)
+        with self._solve_lock:
+            cur_ra = float(getattr(self.camera, "sim_ra", 83.822))
+            cur_dec = float(getattr(self.camera, "sim_dec", -5.391))
+            cur_alt, cur_az = radec_to_altaz(cur_ra, cur_dec, lat, lon, now)
+            next_alt = max(-89.5, min(89.5, cur_alt + float(d_alt)))
+            next_az = (cur_az + float(d_az)) % 360.0
+            next_ra, next_dec = altaz_to_radec(next_alt, next_az, lat, lon, now)
+            self.camera.set_sim_target(next_ra, next_dec, None)
+            self._imu_anchor = None
+            if self.solver is not None and self.solver.smoother is not None:
+                self.solver.smoother.reset()
+
+    def _get_current_solve_position(self) -> Optional[Dict[str, Any]]:
+        """Return latest solved telemetry snapshot for GoTo delta calculation."""
+        if self.last_telemetry and self.last_telemetry.get("solved"):
+            return dict(self.last_telemetry)
+        return None
+
+    async def _force_immediate_plate_solve(self, timeout_s: float = 12.0) -> Optional[Dict[str, Any]]:
+        """Trigger an immediate camera capture + plate solve for closed-loop optical verification."""
+        if self.camera is None or self.solver is None:
+            return {"solved": False, "error": "Camera o Plate Solver non inizializzati."}
+
+        with self._solve_lock:
+            if self.solver.smoother is not None:
+                self.solver.smoother.reset()
+
+        try:
+            telemetry = await asyncio.wait_for(
+                asyncio.to_thread(self._run_one_cycle_sync),
+                timeout=max(0.5, float(timeout_s)),
+            )
+        except asyncio.TimeoutError:
+            return {
+                "solved": False,
+                "error": f"Timeout acquisizione/plate solving ({timeout_s:.1f}s).",
+            }
+        except Exception as exc:
+            return {"solved": False, "error": f"Errore plate solving: {exc}"}
+
+        telemetry["false_matches"] = self.false_match_count
+        from_plate_solve = False
+        if telemetry.get("solved") and not telemetry.get("slewing"):
+            valid_solve, reject_reason = self._validate_plate_solve(telemetry)
+            if valid_solve:
+                self._last_valid_solve = (float(telemetry["ra"]), float(telemetry["dec"]))
+                from_plate_solve = True
+            else:
+                self.false_match_count += 1
+                telemetry["solved"] = False
+                telemetry["ra"] = None
+                telemetry["dec"] = None
+                telemetry["error"] = reject_reason
+
+        telemetry = self._apply_imu_fusion(telemetry, from_plate_solve=from_plate_solve)
+        light_snapshot = {
+            k: v for k, v in telemetry.items() if k not in ("preview_frame", "solver_debug")
+        }
+        self.last_telemetry = light_snapshot
+        await self.broadcast(telemetry)
+        return light_snapshot
+
     async def _solve_loop(self) -> None:
         consecutive_errors = 0
         while not self._stop_event.is_set():
@@ -708,6 +804,14 @@ class StarFinderServer:
 
             if self.camera is None or self.solver is None:
                 await asyncio.sleep(1.0)
+                continue
+
+            # Suspend plate solving while StarDrive is actively slewing/nudging/settling
+            if self.motors.is_plate_solver_suspended:
+                try:
+                    await asyncio.wait_for(self._stop_event.wait(), timeout=0.15)
+                except asyncio.TimeoutError:
+                    pass
                 continue
 
             try:
@@ -811,10 +915,11 @@ class StarFinderServer:
         peer = request.remote
         logger.info("WebSocket client connected (%s) | total=%d", peer, len(self.clients))
 
-        # Send latest telemetry & guider snapshot immediately so UI never starts blank
+        # Send latest telemetry, guider & motor status snapshot immediately so UI never starts blank
         try:
             await ws.send_str(json.dumps(self.last_telemetry, separators=(",", ":")))
             await ws.send_str(json.dumps(self.guider.get_status(), separators=(",", ":")))
+            await ws.send_str(json.dumps(self.motors.get_status(), separators=(",", ":")))
         except Exception:
             pass
 
@@ -942,7 +1047,75 @@ class StarFinderServer:
                 await ws.send_json({"type": "ERROR", "for": msg_type, "error": str(exc)})
             return
 
+        if msg_type in (
+            "GOTO_START",
+            "GOTO_STOP",
+            "MOTOR_TRACK",
+            "MOTOR_ENABLE",
+            "MOTOR_GET_CONFIG",
+            "MOTOR_SET_CONFIG",
+            "MOTOR_CALIBRATE_STEPS",
+            "MOTOR_STATUS",
+        ):
+            try:
+                result = await self._dispatch_motor_command(msg_type, data)
+                await ws.send_json({"type": "ACK", "for": msg_type, "motor": result})
+            except Exception as exc:
+                await ws.send_json({"type": "ERROR", "for": msg_type, "error": str(exc)})
+            return
+
         await ws.send_json({"type": "ERROR", "error": f"Unknown message type: {msg_type}"})
+
+    async def _dispatch_motor_command(self, msg_type: str, data: Dict[str, Any]) -> Dict[str, Any]:
+        if msg_type == "MOTOR_STATUS":
+            return self.motors.get_status()
+        if msg_type == "GOTO_START":
+            if data.get("ra") is None or data.get("dec") is None:
+                raise ValueError("GOTO_START richiede 'ra' e 'dec' del bersaglio.")
+            return await self.motors.start_goto(
+                target_ra=float(data["ra"]),
+                target_dec=float(data["dec"]),
+                target_name=str(data.get("name") or data.get("target_name") or ""),
+                offset_az=float(data.get("offset_az") or 0.0),
+                offset_alt=float(data.get("offset_alt") or 0.0),
+                tolerance_deg=float(data["tolerance_deg"]) if data.get("tolerance_deg") is not None else None,
+            )
+        if msg_type == "GOTO_STOP":
+            return await self.motors.emergency_stop(str(data.get("reason") or "Stop di emergenza da PWA"))
+        if msg_type == "MOTOR_TRACK":
+            enabled = bool(data.get("enabled", True))
+            ra = float(data["ra"]) if data.get("ra") is not None else None
+            dec = float(data["dec"]) if data.get("dec") is not None else None
+            return await self.motors.toggle_tracking(
+                enabled=enabled,
+                target_ra=ra,
+                target_dec=dec,
+                target_name=str(data.get("name") or ""),
+            )
+        if msg_type == "MOTOR_ENABLE":
+            enabled = bool(data.get("enabled", True))
+            return await self.motors.set_motors_enabled(enabled)
+        if msg_type == "MOTOR_GET_CONFIG":
+            cfg = await self.motors.get_config()
+            status = self.motors.get_status()
+            status["config"] = cfg
+            return status
+        if msg_type == "MOTOR_SET_CONFIG":
+            cfg = await self.motors.set_config(data)
+            status = self.motors.get_status()
+            status["config"] = cfg
+            return status
+        if msg_type == "MOTOR_CALIBRATE_STEPS":
+            test_az = float(data.get("test_deg_az", 5.0))
+            test_alt = float(data.get("test_deg_alt", 5.0))
+            report = await self.motors.calibrate_steps_from_sky(
+                test_deg_az=test_az,
+                test_deg_alt=test_alt,
+            )
+            status = self.motors.get_status()
+            status["calibration_report"] = report
+            return status
+        raise ValueError(f"Comando motore non supportato: {msg_type}")
 
     async def _dispatch_guide_command(self, msg_type: str, data: Dict[str, Any]) -> Dict[str, Any]:
         if msg_type == "GUIDE_STATUS":
@@ -999,6 +1172,7 @@ class StarFinderServer:
                 "camera_profile": self.get_camera_profile_info(),
                 "imu": self.imu.get_sample(),
                 "guide": self.guider.get_status(),
+                "motor": self.motors.get_status(),
                 "https": {
                     "enabled": self.https_active,
                     "port": self.ssl_port if self.https_active else None,
@@ -1038,6 +1212,37 @@ class StarFinderServer:
                 cmd = f"GUIDE_{cmd}" if cmd else ""
             status = await self._dispatch_guide_command(cmd, data)
             return web.json_response({"ok": True, "guide": status})
+        except Exception as exc:
+            return web.json_response({"ok": False, "error": str(exc)}, status=400)
+
+    async def handle_motor_status(self, _request: web.Request) -> web.Response:
+        return web.json_response(self.motors.get_status())
+
+    async def handle_motor_config_get(self, _request: web.Request) -> web.Response:
+        try:
+            cfg = await self.motors.get_config()
+            return web.json_response({"ok": True, "config": cfg, "motor": self.motors.get_status()})
+        except Exception as exc:
+            return web.json_response({"ok": False, "error": str(exc)}, status=400)
+
+    async def handle_motor_config_post(self, request: web.Request) -> web.Response:
+        try:
+            data = await request.json()
+            if not isinstance(data, dict):
+                raise ValueError("Il payload JSON deve essere un oggetto.")
+            cfg = await self.motors.set_config(data)
+            return web.json_response({"ok": True, "config": cfg, "motor": self.motors.get_status()})
+        except Exception as exc:
+            return web.json_response({"ok": False, "error": str(exc)}, status=400)
+
+    async def handle_motor_command(self, request: web.Request) -> web.Response:
+        try:
+            data = await request.json()
+            if not isinstance(data, dict):
+                raise ValueError("Il payload JSON deve essere un oggetto.")
+            cmd = str(data.get("type") or data.get("command") or "").upper()
+            status = await self._dispatch_motor_command(cmd, data)
+            return web.json_response({"ok": True, "motor": status})
         except Exception as exc:
             return web.json_response({"ok": False, "error": str(exc)}, status=400)
 
@@ -1146,6 +1351,10 @@ class StarFinderServer:
         app.router.add_post("/api/camera/profile", self.handle_camera_profile_post)
         app.router.add_get("/api/guide/status", self.handle_guide_status)
         app.router.add_post("/api/guide/command", self.handle_guide_command)
+        app.router.add_get("/api/motor/status", self.handle_motor_status)
+        app.router.add_get("/api/motor/config", self.handle_motor_config_get)
+        app.router.add_post("/api/motor/config", self.handle_motor_config_post)
+        app.router.add_post("/api/motor/command", self.handle_motor_command)
         app.router.add_get("/api/network/status", self.handle_network_status)
         app.router.add_get("/api/wifi/scan", self.handle_wifi_scan)
         app.router.add_post("/api/wifi/connect", self.handle_wifi_connect)
@@ -1209,6 +1418,17 @@ def parse_args() -> argparse.Namespace:
         type=int,
         default=None,
         help="LX200 UART baud rate override (e.g. 9600, 115200)",
+    )
+    parser.add_argument(
+        "--motor-port",
+        default=None,
+        help="StarDrive USB serial port override (e.g. /dev/starfinder_motors, /dev/ttyACM0, COM4)",
+    )
+    parser.add_argument(
+        "--motor-baud",
+        type=int,
+        default=115200,
+        help="StarDrive USB NDJSON baud rate (default: 115200)",
     )
     parser.add_argument(
         "--ssl-port",
@@ -1313,6 +1533,8 @@ def main() -> int:
         ssl_cert=cert_path,
         ssl_key=key_path,
         ssl_port=ssl_port,
+        motor_port=args.motor_port,
+        motor_baud=args.motor_baud,
     )
     logger.info(
         "Starting StarFinder %s (mode=%s, pwa=%s)",

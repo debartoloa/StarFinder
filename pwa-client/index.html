@@ -18,7 +18,7 @@
   <link rel="icon" type="image/svg+xml" href="./favicon.svg">
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
-  <link rel="stylesheet" href="./css/style.css?v=0.2.9">
+  <link rel="stylesheet" href="./css/style.css?v=0.3.0">
 </head>
 <body>
   <!-- Software OLED Brightness Dimmer Overlay (15% - 100%) -->
@@ -39,7 +39,7 @@
           </svg>
           <div class="brand-text">
             <h1 class="app-title">StarFinder</h1>
-            <span id="app-version-badge" class="version-badge">v0.2.9</span>
+            <span id="app-version-badge" class="version-badge">v0.3.0</span>
           </div>
         </div>
 
@@ -199,6 +199,68 @@
               <span>ΔAltitudine:</span>
               <strong id="summary-dalt">--° --'</strong>
             </div>
+          </div>
+        </article>
+
+        <!-- StarDrive Motorized GoTo Bar (Visible only when StarDrive is connected) -->
+        <article id="motor-goto-card" class="card motor-goto-card hidden" aria-label="Controllo Motori StarDrive GoTo">
+          <div class="card-header-row">
+            <div class="motor-title-group">
+              <h3 class="card-title">StarDrive GoTo</h3>
+              <span id="motor-fw-meta" class="motor-fw-meta">USB</span>
+            </div>
+            <span id="motor-state-badge" class="mini-badge motor-badge-idle">IDLE</span>
+          </div>
+
+          <!-- Closed-Loop Phase Stepper -->
+          <div id="motor-phase-stepper" class="motor-stepper mt-8" aria-label="Avanzamento puntamento ad anello chiuso">
+            <span id="motor-step-slew" class="motor-step">Slew</span>
+            <span class="motor-step-sep">→</span>
+            <span id="motor-step-verify" class="motor-step">Verifica Ottica</span>
+            <span class="motor-step-sep">→</span>
+            <span id="motor-step-nudge" class="motor-step">Micro-corr.</span>
+            <span class="motor-step-sep">→</span>
+            <span id="motor-step-track" class="motor-step">In Target</span>
+          </div>
+
+          <div class="motor-progress-strip mt-8">
+            <span id="motor-progress-spinner" class="spinner hidden" aria-hidden="true"></span>
+            <div class="motor-progress-text">
+              <strong id="motor-status-text">Pronto per il puntamento GoTo.</strong>
+              <span id="motor-telemetry-detail" class="motor-telemetry-detail">Motori pronti</span>
+            </div>
+          </div>
+
+          <div id="motor-error-box" class="inline-feedback is-error hidden mt-8" role="alert"></div>
+
+          <div class="btn-grid-2 mt-12">
+            <button id="btn-motor-goto" class="btn btn-primary" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="10"></circle>
+                <polygon points="10 8 16 12 10 16 10 8"></polygon>
+              </svg>
+              <span>Drive-To</span>
+            </button>
+            <button id="btn-motor-stop" class="btn btn-emergency" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="6" y="6" width="12" height="12" rx="1"></rect>
+              </svg>
+              <span>STOP Emergenza</span>
+            </button>
+            <button id="btn-motor-track" class="btn btn-secondary" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9"></circle>
+                <polyline points="12 7 12 12 15 15"></polyline>
+              </svg>
+              <span id="motor-track-label">Inseguimento: OFF</span>
+            </button>
+            <button id="btn-motor-unlock" class="btn btn-secondary" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                <path d="M7 11V7a5 5 0 0 1 9.9-1"></path>
+              </svg>
+              <span id="motor-unlock-label">Sblocca Motori</span>
+            </button>
           </div>
         </article>
 
@@ -431,6 +493,93 @@
             <button id="btn-sim-inject-offset" class="btn btn-secondary" type="button">Simula Disallineamento 2°</button>
             <button id="btn-sim-jump-near" class="btn btn-secondary" type="button">Posiziona vicino al Target</button>
           </div>
+        </article>
+
+        <!-- StarDrive Motor Configuration (Visible only when StarDrive is connected) -->
+        <article id="card-motor-setup" class="card hidden" aria-label="Configurazione Motori StarDrive">
+          <details id="motor-config-details" class="motor-details">
+            <summary class="motor-details-summary">
+              <div>
+                <h3 class="card-title">Configurazione Motori (StarDrive)</h3>
+                <p id="motor-setup-sub" class="helper-text">ESP32 + 2× TMC2209 · Tocca per espandere</p>
+              </div>
+              <span id="motor-setup-badge" class="mini-badge">CONNESSO</span>
+            </summary>
+
+            <div class="motor-config-body mt-12">
+              <div class="input-grid-2">
+                <div class="field-group">
+                  <label for="input-teeth-wheel-az">Denti Ruota Az</label>
+                  <input id="input-teeth-wheel-az" type="number" min="10" max="5000" step="1" class="text-input" value="200">
+                </div>
+                <div class="field-group">
+                  <label for="input-teeth-motor-az">Denti Pignone Az</label>
+                  <input id="input-teeth-motor-az" type="number" min="6" max="500" step="1" class="text-input" value="20">
+                </div>
+                <div class="field-group">
+                  <label for="input-teeth-wheel-alt">Denti Ruota Alt</label>
+                  <input id="input-teeth-wheel-alt" type="number" min="10" max="5000" step="1" class="text-input" value="200">
+                </div>
+                <div class="field-group">
+                  <label for="input-teeth-motor-alt">Denti Pignone Alt</label>
+                  <input id="input-teeth-motor-alt" type="number" min="6" max="500" step="1" class="text-input" value="20">
+                </div>
+              </div>
+
+              <div class="input-grid-3 mt-12">
+                <div class="field-group">
+                  <label for="input-motor-microsteps">Microstep</label>
+                  <select id="input-motor-microsteps" class="text-input">
+                    <option value="8">8</option>
+                    <option value="16" selected>16</option>
+                    <option value="32">32</option>
+                    <option value="64">64</option>
+                  </select>
+                </div>
+                <div class="field-group">
+                  <label for="input-motor-max-speed">Vel. Max (°/s)</label>
+                  <input id="input-motor-max-speed" type="number" min="0.2" max="20" step="0.1" class="text-input" value="4.0">
+                </div>
+                <div class="field-group">
+                  <label for="input-motor-accel">Accel. (°/s²)</label>
+                  <input id="input-motor-accel" type="number" min="0.5" max="40" step="0.5" class="text-input" value="8.0">
+                </div>
+              </div>
+
+              <div class="motor-toggles-row mt-12">
+                <label class="toggle-row" for="toggle-motor-inv-az">
+                  <input id="toggle-motor-inv-az" type="checkbox">
+                  <span class="toggle-slider"></span>
+                  <span>Inverti Azimut</span>
+                </label>
+                <label class="toggle-row" for="toggle-motor-inv-alt">
+                  <input id="toggle-motor-inv-alt" type="checkbox">
+                  <span class="toggle-slider"></span>
+                  <span>Inverti Altitudine</span>
+                </label>
+              </div>
+
+              <p id="motor-override-info" class="helper-text mt-8">Override passi/grado: automatico da denti pulegge.</p>
+
+              <div class="btn-grid-2 mt-12">
+                <button id="btn-motor-cfg-read" class="btn btn-secondary" type="button">Leggi da ESP32</button>
+                <button id="btn-motor-cfg-save" class="btn btn-primary" type="button">Salva su ESP32</button>
+              </div>
+
+              <button id="btn-motor-calibrate-steps" class="btn btn-amber btn-full mt-8" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <circle cx="12" cy="12" r="10"></circle>
+                  <line x1="22" y1="12" x2="18" y2="12"></line>
+                  <line x1="6" y1="12" x2="2" y2="12"></line>
+                  <line x1="12" y1="6" x2="12" y2="2"></line>
+                  <line x1="12" y1="22" x2="12" y2="18"></line>
+                </svg>
+                <span>Calibra Passo da Cielo</span>
+              </button>
+
+              <div id="motor-setup-feedback" class="inline-feedback hidden mt-8" role="status" aria-live="polite"></div>
+            </div>
+          </details>
         </article>
 
         <!-- Camera Parameters & Optics FOV -->
@@ -732,6 +881,6 @@
     </nav>
   </div>
 
-  <script type="module" src="./js/app.js?v=0.2.9"></script>
+  <script type="module" src="./js/app.js?v=0.3.0"></script>
 </body>
 </html>

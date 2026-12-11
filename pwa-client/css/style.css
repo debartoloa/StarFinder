@@ -1331,6 +1331,158 @@ input[type="range"] {
   text-align: right;
 }
 
+/* ==========================================================================
+   StarDrive Motorized GoTo Bar & Setup Accordion (OLED Night-Vision Red)
+   ========================================================================== */
+.motor-goto-card {
+  border-color: var(--border-strong);
+}
+
+.motor-title-group {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.motor-fw-meta {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--red-secondary);
+}
+
+.motor-badge-idle {
+  border-color: var(--border-strong);
+  color: var(--red-primary);
+}
+
+.motor-badge-active {
+  border-color: var(--amber-border);
+  background-color: var(--amber-surface);
+  color: var(--amber-primary);
+}
+
+.motor-badge-tracking {
+  border-color: var(--red-primary);
+  background-color: var(--surface-3);
+  color: var(--red-bright);
+}
+
+.motor-badge-error {
+  border-color: var(--red-bright);
+  background-color: #2b0000;
+  color: var(--red-bright);
+}
+
+.motor-stepper {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--surface-2);
+  font-size: 0.72rem;
+  font-weight: 700;
+  overflow-x: auto;
+}
+
+.motor-step {
+  color: var(--red-dim);
+  white-space: nowrap;
+  padding: 2px 5px;
+  border-radius: 6px;
+}
+
+.motor-step.is-active {
+  color: var(--amber-primary);
+  background-color: var(--amber-surface);
+  border: 1px solid var(--amber-border);
+}
+
+.motor-step.is-done {
+  color: var(--red-primary);
+}
+
+.motor-step-sep {
+  color: var(--red-dim);
+  font-size: 0.7rem;
+}
+
+.motor-progress-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--surface-1);
+}
+
+.motor-progress-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.motor-progress-text strong {
+  font-size: 0.84rem;
+  color: var(--red-primary);
+}
+
+.motor-telemetry-detail {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  color: var(--red-secondary);
+}
+
+.btn-emergency {
+  background-color: #3a0000;
+  border: 2px solid var(--red-bright);
+  color: var(--red-bright);
+  font-weight: 800;
+}
+
+.btn-emergency:active {
+  background-color: #550000;
+}
+
+.motor-details {
+  width: 100%;
+}
+
+.motor-details-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.motor-details-summary::-webkit-details-marker {
+  display: none;
+}
+
+.input-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.motor-toggles-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.inline-feedback.is-error {
+  border-color: var(--red-bright);
+  background-color: #260000;
+  color: var(--red-bright);
+}
+
 /* Utilities */
 .hidden {
   display: none !important;

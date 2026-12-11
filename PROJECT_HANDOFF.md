@@ -2,7 +2,7 @@
 
 > **Ultimo aggiornamento:** 2026-12-11  
 > **Repository:** `debartoloa/StarFinder` (`origin/main`)  
-> **Versione applicativa attuale:** `v0.2.9` (pre-release in sviluppo attivo; commit `449233e` su `origin/main`)
+> **Versione applicativa attuale:** `v0.3.0` (pre-release in sviluppo attivo; supporto opzionale StarDrive GoTo)
 
 Questo documento riassume lo stato completo del progetto **StarFinder** (cercatore elettronico Push-To & Plate Solver per telescopi Dobson/manuali) per consentire una ripresa immediata in qualsiasi nuova sessione di sviluppo o test sul campo.
 
@@ -11,7 +11,7 @@ Questo documento riassume lo stato completo del progetto **StarFinder** (cercato
 ## 1. Stato Repository & Sincronizzazione Raspberry Pi
 
 - **Branch principale:** `main` (allineata con `origin/main`)
-- **Ultimo tag rilasciato:** `v0.2.9`
+- **Ultimo tag rilasciato:** `v0.3.0`
 - **Ultimi commit rilevanti su `origin/main`:**
   - `449233e` — Manuale tascabile A6 12 pagine print-ready, QR SVG & booklet A4 4-up (`docs/manual/`)
   - `fabff2b` — Tab `Live` nella PWA con preview camera on-demand e overlay grafico del plate solver (`v0.2.9`)
@@ -58,6 +58,9 @@ Gestito dal servizio systemd `starfinder.service` con ambiente virtuale `pi-serv
   - Filtri anti-falsi-positivi: sanity check Altitudine rispetto all'accelerometro (scarto se $|\Delta\text{Alt}| > 15^\circ$ o $\text{Alt} < -5^\circ$), filtro anti-teletrasporto (`> 10°` a telescopio fermo) e soglia `min_inliers >= 6`.
 - **`network_manager.py`**:
   - Supervisore resiliente a 3 fasi: attesa 15s al boot per aggancio a una delle ultime 10 reti note → attivazione automatica HotSpot `StarFinder` (`192.168.4.1`) → monitoraggio client (`iw dev wlan0 station dump`, mai interrotto con utenti connessi; dopo 3 minuti senza client scansiona e riconnette solo se vede un SSID noto) + fallback a 20–30s su perdita segnale o password errata.
+- **`motor_transport.py` & `motor_controller.py` (Modulo opzionale StarDrive `v0.3.0`):**
+  - Trasporto astratto `MotorTransport` con `UsbSerialTransport` (115200 baud NDJSON, auto-scan `/dev/starfinder_motors` / `/dev/ttyACM*` / `/dev/ttyUSB*`, DTR/RTS safe, hot-plug reconnect), stub `WifiMotorTransport` e `SimulatedMotorTransport`.
+  - FSM GoTo ad anello chiuso (`DISCONNECTED` → `IDLE` → `SLEWING` → `SETTLING` → `VERIFYING` → `NUDGING` max 3× → `TRACKING` / `ERROR`), soglia `0.08°`, aggiornamento tracking Alt-Az ogni 2s e calibrazione passo da cielo.
 - **`camera_capture.py`**: acquisizione tramite `picamera2` (primario) con fallback e modalità `--simulate`.
 - **`setup_pi.sh` / `install.sh` / `update.sh`**: provisioning idempotente (dipendenze `apt` incluso `python3-picamera2`, certificato SSL SAN 10 anni, riavvio automatico `starfinder.service` e verifica porte `80`/`443`).
 
