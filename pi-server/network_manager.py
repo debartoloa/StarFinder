@@ -29,6 +29,50 @@ logger = logging.getLogger("starfinder.network")
 MAX_KNOWN_WIFI = 10
 PROTECTED_AP_NAMES = ("StarFinder-Hotspot", "StarFinder-AP", "StarFinder")
 
+SEMVER_RE = re.compile(r"\bv?(\d+\.\d+\.\d+)\b")
+APP_VERSION_ASSIGN_RE = re.compile(r"""APP_VERSION\s*=\s*["'](v?\d+\.\d+\.\d+)["']""")
+
+
+def _normalize_semver(raw: Optional[str]) -> Optional[str]:
+    if not raw:
+        return None
+    m = SEMVER_RE.search(str(raw).strip())
+    return f"v{m.group(1)}" if m else None
+
+
+def _parse_semver_tuple(ver: Optional[str]) -> Tuple[int, int, int]:
+    norm = _normalize_semver(ver)
+    if not norm:
+        return (0, 0, 0)
+    parts = norm.lstrip("v").split(".")
+    return (int(parts[0]), int(parts[1]), int(parts[2]))
+
+
+def _extract_version_from_source(text: str) -> Optional[str]:
+    m = APP_VERSION_ASSIGN_RE.search(text or "")
+    if m:
+        return _normalize_semver(m.group(1))
+    return _normalize_semver(text)
+
+
+def read_local_semantic_version(repo_root: Path) -> str:
+    """Read official semantic version (v0.x.x) from VERSION, build_db.py, or app.js."""
+    candidates = [
+        (repo_root / "VERSION", False),
+        (repo_root / "pi-server" / "build_db.py", True),
+        (repo_root / "pwa-client" / "js" / "app.js", True),
+    ]
+    for path, is_source in candidates:
+        try:
+            if path.is_file():
+                content = path.read_text(encoding="utf-8", errors="ignore")
+                ver = _extract_version_from_source(content) if is_source else _normalize_semver(content)
+                if ver:
+                    return ver
+        except Exception:
+            continue
+    return "v0.0.0"
+
 
 class NetworkState(str, Enum):
     IDLE = "IDLE"
@@ -839,6 +883,86 @@ class NetworkManagerController:
             "message": self.last_message,
         }
 
+    async def _read_git_semantic_version(self, git_ref: str) -> Optional[str]:
+        """Read semantic version (v0.x.x) from a git ref (e.g. HEAD or origin/main)."""
+        for rel_path, is_source in (
+            ("VERSION", False),
+            ("pi-server/build_db.py", True),
+            ("pwa-client/js/app.js", True),
+        ):
+            rc, out, _ = await self._run_cmd(
+                ["git", "-C", str(self.repo_root), "show", f"{git_ref}:{rel_path}"],
+                timeout=5.0,
+            )
+            if rc == 0 and out:
+                ver = _extract_version_from_source(out) if is_source else _normalize_semver(out)
+                if ver:
+                    return ver
+        return None
+
+    async def check_system_update(self) -> Dict[str, Any]:
+        """Compare installed semantic version against origin/main on GitHub."""
+        current_version = read_local_semantic_version(self.repo_root)
+        _, local_rev, _ = await self._run_cmd(
+            ["git", "-C", str(self.repo_root), "rev-parse", "--short", "HEAD"], timeout=5.0
+        )
+
+        online = await self.check_internet(timeout=2.0)
+        if not online:
+            return {
+                "ok": False,
+                "current_version": current_version,
+                "remote_version": None,
+                "local_rev": local_rev or "unknown",
+                "remote_rev": None,
+                "update_available": False,
+                "error": "Nessuna connessione Internet. Collega prima il Raspberry Pi a una rete Wi-Fi in Modalità Manutenzione.",
+            }
+
+        rc_f, _, err_f = await self._run_cmd(
+            ["git", "-C", str(self.repo_root), "fetch", "origin"], timeout=30.0
+        )
+        if rc_f != 0:
+            self.last_error = f"git fetch fallito: {err_f}"
+            return {
+                "ok": False,
+                "current_version": current_version,
+                "remote_version": None,
+                "local_rev": local_rev or "unknown",
+                "remote_rev": None,
+                "update_available": False,
+                "error": self.last_error,
+            }
+
+        _, remote_rev, _ = await self._run_cmd(
+            ["git", "-C", str(self.repo_root), "rev-parse", "--short", "origin/main"], timeout=5.0
+        )
+        remote_version = (await self._read_git_semantic_version("origin/main")) or current_version
+
+        semver_newer = _parse_semver_tuple(remote_version) > _parse_semver_tuple(current_version)
+        rev_diff = bool(local_rev and remote_rev and local_rev != remote_rev)
+        update_available = semver_newer or rev_diff
+
+        if update_available:
+            if remote_version != current_version:
+                msg = f"Aggiornamento disponibile: {current_version} → {remote_version}."
+            else:
+                msg = f"Aggiornamento disponibile per {remote_version} (nuovi miglioramenti su main)."
+        else:
+            msg = f"StarFinder è già all'ultima versione ({current_version})."
+
+        return {
+            "ok": True,
+            "status": "update_available" if update_available else "up_to_date",
+            "update_available": update_available,
+            "version": current_version,
+            "current_version": current_version,
+            "remote_version": remote_version,
+            "local_rev": local_rev or "unknown",
+            "remote_rev": remote_rev or "unknown",
+            "message": msg,
+        }
+
     async def run_system_update(self) -> Dict[str, Any]:
         online = await self.check_internet(timeout=2.0)
         if not online:
@@ -849,6 +973,7 @@ class NetworkManagerController:
 
         self.transition_to(NetworkState.UPDATING, "OTA git update requested")
         try:
+            old_version = read_local_semantic_version(self.repo_root)
             _, old_rev, _ = await self._run_cmd(
                 ["git", "-C", str(self.repo_root), "rev-parse", "--short", "HEAD"], timeout=5.0
             )
@@ -858,6 +983,8 @@ class NetworkManagerController:
             if rc_f != 0:
                 self.last_error = f"git fetch fallito: {err_f}"
                 return {"ok": False, "error": self.last_error}
+
+            remote_version = (await self._read_git_semantic_version("origin/main")) or old_version
 
             rc_r, _, err_r = await self._run_cmd(
                 ["git", "-C", str(self.repo_root), "reset", "--hard", "origin/main"], timeout=15.0
@@ -869,6 +996,7 @@ class NetworkManagerController:
             _, new_rev, _ = await self._run_cmd(
                 ["git", "-C", str(self.repo_root), "rev-parse", "--short", "HEAD"], timeout=5.0
             )
+            new_version = read_local_semantic_version(self.repo_root) or remote_version
             updated = bool(old_rev and new_rev and old_rev != new_rev)
 
             # Update python dependencies if requirements.txt changed
@@ -893,16 +1021,26 @@ class NetworkManagerController:
                     asyncio.create_task(_delayed_restart(), name="starfinder-ota-restart")
 
             self.last_error = None
+            if updated:
+                if old_version != new_version:
+                    message = f"Aggiornato {old_version} → {new_version}. Riavvio del servizio StarFinder in corso..."
+                else:
+                    message = f"Aggiornato a {new_version} (build {new_rev}). Riavvio del servizio StarFinder in corso..."
+            else:
+                message = f"StarFinder è già all'ultima versione ({new_version})."
+
             return {
                 "ok": True,
+                "status": "updated" if updated else "up_to_date",
                 "updated": updated,
+                "version": new_version,
+                "current_version": old_version,
+                "remote_version": new_version,
+                "old_version": old_version,
+                "new_version": new_version,
                 "old_rev": old_rev or "unknown",
                 "new_rev": new_rev or "unknown",
-                "message": (
-                    f"Aggiornato {old_rev} → {new_rev}. Riavvio del servizio StarFinder in corso..."
-                    if updated
-                    else f"StarFinder è già all'ultima versione ({new_rev})."
-                ),
+                "message": message,
             }
         finally:
             self.transition_to(NetworkState.CLIENT)

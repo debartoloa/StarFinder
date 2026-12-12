@@ -33,7 +33,7 @@ import {
   getDefaultWsUrl,
 } from './storage.js';
 
-export const APP_VERSION = 'v0.3.0';
+export const APP_VERSION = 'v0.3.1';
 
 /**
  * Explicit Finite State Machine (FSM)
@@ -1606,17 +1606,18 @@ async function triggerSystemUpdate() {
   setNetFeedback('Controllo e installazione aggiornamenti da GitHub in corso (non spegnere il Raspberry Pi)...');
   try {
     const data = await apiFetchJson('/api/system/update', { method: 'POST', body: '{}' }, 120000);
-    if (data.status === 'up_to_date') {
-      setNetFeedback(data.message || `StarFinder è già aggiornato (${data.revision || APP_VERSION}).`);
-    } else if (data.status === 'updated') {
+    const semver = data.new_version || data.version || data.remote_version || data.current_version || APP_VERSION;
+    if (data.status === 'up_to_date' || data.updated === false) {
+      setNetFeedback(data.message || `StarFinder è già all'ultima versione (${semver}).`);
+    } else if (data.status === 'updated' || data.updated === true) {
       setNetFeedback(
-        `${data.message || 'Aggiornamento completato!'} Riavvio servizio in corso — ricarica la pagina tra 5 secondi.`
+        `${data.message || `Aggiornato a ${semver}!`} Riavvio servizio in corso — ricarica la pagina tra 5 secondi.`
       );
       setTimeout(() => {
         window.location.reload();
       }, 6000);
     } else {
-      setNetFeedback(data.message || 'Risposta aggiornamento ricevuta.');
+      setNetFeedback(data.message || `Stato aggiornamento verificato (${semver}).`);
     }
   } catch (err) {
     setNetFeedback(`Aggiornamento sistema fallito: ${err.message}`, true);

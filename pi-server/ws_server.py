@@ -1268,6 +1268,10 @@ class StarFinderServer:
     async def handle_network_hotspot(self, _request: web.Request) -> web.Response:
         return web.json_response(await self.network.request_hotspot_mode())
 
+    async def handle_system_update_check(self, _request: web.Request) -> web.Response:
+        res = await self.network.check_system_update()
+        return web.json_response(res, status=200 if res.get("ok") else 400)
+
     async def handle_system_update(self, _request: web.Request) -> web.Response:
         res = await self.network.run_system_update()
         return web.json_response(res, status=200 if res.get("ok") else 400)
@@ -1359,6 +1363,8 @@ class StarFinderServer:
         app.router.add_get("/api/wifi/scan", self.handle_wifi_scan)
         app.router.add_post("/api/wifi/connect", self.handle_wifi_connect)
         app.router.add_post("/api/network/hotspot", self.handle_network_hotspot)
+        app.router.add_get("/api/update/check", self.handle_system_update_check)
+        app.router.add_get("/api/system/update/check", self.handle_system_update_check)
         app.router.add_post("/api/system/update", self.handle_system_update)
         app.router.add_get("/cert", self.handle_cert_download)
         app.router.add_get("/starfinder.crt", self.handle_cert_download)

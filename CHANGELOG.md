@@ -12,6 +12,15 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
   - Controllo automatico `vcgencmd get_throttled` con avviso esplicito in caso di undervoltage (`0x50000` o bit di undervoltage attivi).
 - Aggiornati `README.md` e `docs/INSTALL_RASPBERRY_PI.md` con diagnostica alimentazione e URL coerenti (`http://<ip>/`, `http://192.168.4.1/`, `http://starfinder.local/`).
 
+## [v0.3.1] - 2026-12-12
+
+### Changed
+- **Controllo Aggiornamenti OTA con Versione Semantica (`VERSION`, `pi-server/network_manager.py`, `pi-server/ws_server.py`, `pwa-client/js/app.js`):**
+  - Aggiunto il file centralizzato `VERSION` (`v0.3.1`) nella root del repository, letto in locale e da `origin/main` (con fallback automatico su `APP_VERSION` in `pi-server/build_db.py` / `pwa-client/js/app.js`).
+  - Sostituito l'hash del commit Git nei messaggi utente (`"StarFinder è già all'ultima versione (v0.3.1)."`, `"Aggiornato v0.3.0 → v0.3.1..."`) con la versione semantica ufficiale `v0.x.x`; gli hash `old_rev` / `new_rev` restano disponibili nei campi tecnici JSON.
+  - Aggiunto l'endpoint di verifica remota `GET /api/update/check` (alias `GET /api/system/update/check`) e normalizzato il campo `status` (`up_to_date` / `updated`) in `POST /api/system/update` per un comportamento coerente nella PWA.
+  - Estesa la suite `tests/test_network_manager.py` con test unitari sul confronto semantico locale/remoto.
+
 ## [v0.3.0] - 2026-12-11
 
 ### Added

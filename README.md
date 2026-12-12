@@ -1,4 +1,4 @@
-# StarFinder (`v0.2.9`)
+# StarFinder (`v0.3.1`)
 
 Sistema open-source di puntamento astronomico **Push-To** basato su **plate solving offline**, progettato per funzionare su hardware compatto a basso costo (**Raspberry Pi 2 Model B** + camera **OV5647 NoIR** con supporto multi-ottica **FOV 60° Standard** e **FOV 77° Wide / LED IR smontabili**) e controllabile da qualsiasi smartphone o tablet tramite una **Progressive Web App (PWA)** ottimizzata per la visione notturna.
 
@@ -43,7 +43,7 @@ StarFinder/
 ├── pwa-client/                 # Frontend PWA Vanilla HTML5 / CSS3 / ES6+ JS (zero framework)
 │   ├── index.html              # Interfaccia OLED Pure Black (#000000) + Night Red (#FF1E1E)
 │   ├── manifest.json           # Manifest PWA store-ready (standalone, icone & screenshot)
-│   ├── sw.js                   # Service Worker Network-First (starfinder-v0.2.9)
+│   ├── sw.js                   # Service Worker Network-First (starfinder-v0.3.1)
 │   ├── css/style.css           # Stili Night Vision, dimmer globale e safe-area iOS Standalone
 │   └── js/
 │       ├── app.js              # Controller UI, FSM, WebSocket client, Wake Lock & Simulatore interno
@@ -110,7 +110,7 @@ StarFinder/
 - **Modalità Rete `CAMPO (Hotspot)` vs `CASA / AGGIORNA (Wi-Fi)`:**
   - **Pillola persistente nell'header** sempre visibile (`CAMPO · Hotspot` in rosso notturno oppure `CASA · <SSID>` in ambra evidenziato) con accesso diretto alla card Rete.
   - **Auto-switch al boot (15s) & Fallback di sicurezza (30s):** all'avvio il Pi attende fino a 15 secondi la connessione a un Wi-Fi noto (es. router di casa); sul campo attiva automaticamente l'hotspot `StarFinder-AP` (`192.168.4.1`). Se un tentativo manuale di connessione a un nuovo Wi-Fi fallisce, torna automaticamente in Hotspot entro 30 secondi.
-  - **Aggiornamento OTA da smartphone:** quando il Pi ha accesso a Internet, nella scheda **CASA / AGGIORNA** compare il pulsante **Aggiorna StarFinder** (`POST /api/system/update`).
+  - **Aggiornamento OTA da smartphone:** quando il Pi ha accesso a Internet, nella scheda **CASA / AGGIORNA** compare il pulsante **Aggiorna StarFinder** (`POST /api/system/update`, verifica versione semantica `v0.x.x` da `VERSION` / `origin/main` anche via `GET /api/update/check`).
 
 ---
 

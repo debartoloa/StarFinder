@@ -34,6 +34,7 @@ from network_manager import (  # noqa: E402
     count_iw_stations,
     parse_nmcli_saved_wifi,
     parse_nmcli_wifi_list,
+    read_local_semantic_version,
     select_best_visible_known_network,
     select_known_networks_and_prune,
 )
@@ -198,6 +199,54 @@ async def test_supervisor_phases_mocked() -> None:
     print("[OK] Supervisore 3 fasi (protezione client AP, auto-switch nota, fallback 20s) verificato.")
 
 
+async def test_semantic_update_check_and_run() -> None:
+    local_ver = read_local_semantic_version(REPO_ROOT)
+    assert local_ver.startswith("v0."), f"Versione semantica non valida: {local_ver}"
+
+    nm = NetworkManagerController(REPO_ROOT, simulate=False)
+
+    async def fake_online(timeout=2.0):
+        return True
+
+    nm.check_internet = fake_online
+
+    # 1. Already up to date -> must display semantic version (v0.x.x), NOT commit hash
+    async def fake_git_up_to_date(args, timeout=10.0, use_sudo=False):
+        if "rev-parse" in args:
+            return (0, "214b71c", "")
+        if "show" in args and any(a.endswith(":VERSION") for a in args):
+            return (0, local_ver, "")
+        return (0, "", "")
+
+    nm._run_cmd = fake_git_up_to_date
+    chk = await nm.check_system_update()
+    assert chk["ok"] is True and chk["update_available"] is False, chk
+    assert chk["current_version"] == local_ver and chk["remote_version"] == local_ver, chk
+    assert local_ver in chk["message"] and "214b71c" not in chk["message"], chk
+
+    upd = await nm.run_system_update()
+    assert upd["ok"] is True and upd["updated"] is False and upd["status"] == "up_to_date", upd
+    assert local_ver in upd["message"] and "214b71c" not in upd["message"], upd
+
+    # 2. Remote newer semantic version available on origin/main
+    async def fake_git_newer(args, timeout=10.0, use_sudo=False):
+        if "rev-parse" in args and "origin/main" in args:
+            return (0, "abc9999", "")
+        if "rev-parse" in args:
+            return (0, "214b71c", "")
+        if "show" in args and any(a.endswith(":VERSION") for a in args):
+            return (0, "v0.9.9", "")
+        return (0, "", "")
+
+    nm._run_cmd = fake_git_newer
+    chk2 = await nm.check_system_update()
+    assert chk2["ok"] is True and chk2["update_available"] is True, chk2
+    assert chk2["remote_version"] == "v0.9.9"
+    assert "v0.9.9" in chk2["message"] and "abc9999" not in chk2["message"], chk2
+
+    print(f"[OK] Controllo aggiornamenti con versione semantica ({local_ver}) verificato.")
+
+
 def check_live_network_status(host: str, port: int) -> None:
     url = f"http://{host}:{port}/api/network/status"
     with urllib.request.urlopen(url, timeout=4) as resp:
@@ -228,6 +277,7 @@ def main() -> int:
         test_known_wifi_10_limit_and_hotspot_protection()
         test_visible_known_selection_and_iw_count()
         asyncio.run(test_supervisor_phases_mocked())
+        asyncio.run(test_semantic_update_check_and_run())
         if not args.unit_only:
             check_live_network_status(args.host, args.port)
     except Exception as exc:
