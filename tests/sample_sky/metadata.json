@@ -1,0 +1,72 @@
+{
+  "description": "StarFinder sample sky dataset for offline Plate Solving tests (synthetic 60° FOV references + real sky frames).",
+  "images": [
+    {
+      "filename": "orion_fov60_synthetic.png",
+      "label": "Orione (Sintetico 60° FOV — Riferimento)",
+      "fov_deg": 60.0,
+      "expected_solved": true,
+      "expected_ra": 83.822,
+      "expected_dec": -5.391,
+      "notes": "Frame sintetico OV5647 640x480 a 60° FOV centrato su M42 (Orione)."
+    },
+    {
+      "filename": "ursa_major_fov60_synthetic.png",
+      "label": "Orsa Maggiore (Sintetico 60° FOV — Riferimento)",
+      "fov_deg": 60.0,
+      "expected_solved": true,
+      "expected_ra": 180.0,
+      "expected_dec": 56.0,
+      "notes": "Frame sintetico OV5647 640x480 a 60° FOV centrato sull'Orsa Maggiore."
+    },
+    {
+      "filename": "sky_real_06_wide_ursa_major.jpg",
+      "label": "Cielo Reale Wide — Orsa Maggiore (~60° FOV)",
+      "fov_deg": 60.0,
+      "expected_solved": null,
+      "notes": "Scatto reale wide-field 1024x477 della regione Orsa Maggiore."
+    },
+    {
+      "filename": "sky_real_07_wide_cygnus.jpg",
+      "label": "Cielo Reale Wide — Regione Cigno/Lira (~60° FOV)",
+      "fov_deg": 60.0,
+      "expected_solved": null,
+      "notes": "Scatto reale wide-field 1024x477 della Via Lattea estiva."
+    },
+    {
+      "filename": "sky_real_04_orion_belt.jpg",
+      "label": "Cielo Reale — Cintura di Orione & M42 (~10° FOV)",
+      "fov_deg": 10.2,
+      "expected_solved": null,
+      "notes": "Frame reale 512x512 a campo stretto (~10.2° FOV stile PiFinder HQ/IMX296); richiede DB stretto per il match."
+    },
+    {
+      "filename": "sky_real_02_pleiades.jpg",
+      "label": "Cielo Reale — Pleiadi M45 (~10° FOV)",
+      "fov_deg": 10.2,
+      "expected_solved": null,
+      "notes": "Frame reale 512x512 a campo stretto (~10.2° FOV) centrato su M45."
+    },
+    {
+      "filename": "sky_real_01_trailed.png",
+      "label": "Cielo Reale — Stelle Mosse/Strisciate (~10° FOV)",
+      "fov_deg": 10.2,
+      "expected_solved": false,
+      "notes": "Test negativo / stress test con stelle leggermente strisciate."
+    },
+    {
+      "filename": "sky_real_05_twilight.jpg",
+      "label": "Cielo Reale — Crepuscolo Blu (~10° FOV)",
+      "fov_deg": 10.2,
+      "expected_solved": null,
+      "notes": "Frame reale 512x512 con cielo blu crepuscolare."
+    },
+    {
+      "filename": "sky_real_03_empty_dark.jpg",
+      "label": "Cielo Reale — Vuoto / Coperto (Test Negativo)",
+      "fov_deg": 10.2,
+      "expected_solved": false,
+      "notes": "Test negativo: frame privo di asterismi sufficienti (< 6 stelle)."
+    }
+  ]
+}

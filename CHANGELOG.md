@@ -12,6 +12,15 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
   - Controllo automatico `vcgencmd get_throttled` con avviso esplicito in caso di undervoltage (`0x50000` o bit di undervoltage attivi).
 - Aggiornati `README.md` e `docs/INSTALL_RASPBERRY_PI.md` con diagnostica alimentazione e URL coerenti (`http://<ip>/`, `http://192.168.4.1/`, `http://starfinder.local/`).
 
+## [v0.4.0] - 2026-12-13
+
+### Added
+- **Modalità Test Immagini Statiche del Cielo (`tests/sample_sky/`, `pi-server/`, `pwa-client/`):**
+  - **Dataset `tests/sample_sky/`:** inclusi 2 frame sintetici di riferimento a 60° FOV (`orion_fov60_synthetic.png`, `ursa_major_fov60_synthetic.png`), 7 scatti reali del cielo (`sky_real_01..07`), `metadata.json` (con metadati FOV e risultati attesi) e `tests/sample_sky/README.md`.
+  - **Backend `CameraCapture` & `ws_server.py`:** aggiunta opzione `source = "camera" | "test_image"`, endpoint `GET /api/camera/test-images`, `POST /api/camera/test-image` (upload PNG/JPG multipart/base64 o selezione da `tests/sample_sky/`) e `POST /api/camera/source` per ripristinare la camera live. La risoluzione astrometrica calcola RA/Dec e Az/Alt (da GPS e ora impostati) e abilita Sync 1-Stella e `DRIVE TO`.
+  - **Frontend PWA (`pwa-client/`):** selettore **Sorgente Immagine Test** nella scheda `Setup` (menu `tests/sample_sky/` + upload PNG/JPG + pulsante ripristino camera + stati espliciti di caricamento/risultato/errore) e badge **`MODALITÀ TEST IMMAGINE`** nella vista `Live`.
+  - **Test CLI (`tests/test_plate_solve_images.py`):** esegue il plate solving su tutte le immagini in `tests/sample_sky/` (stampando stelle, match, RA/Dec, ms e stato `PASS/FAIL/INFO`) e verifica E2E gli endpoint `/api/camera/test-image*` (integrato in `tests/run_all.sh`).
+
 ## [v0.3.3] - 2026-12-13
 
 ### Added

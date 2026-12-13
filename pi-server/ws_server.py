@@ -172,6 +172,7 @@ class StarFinderServer:
     ) -> None:
         self.db_path = Path(db_path)
         self.data_dir = Path(__file__).resolve().parent / "data"
+        self.sample_sky_dir = Path(__file__).resolve().parent.parent / "tests" / "sample_sky"
         self.profile_config_path = self.data_dir / "camera_profile.json"
         self._custom_db_override = self.db_path.resolve() != DEFAULT_DB_PATH.resolve()
         self.active_profile_id: str = self._load_saved_profile_id()
@@ -263,6 +264,8 @@ class StarFinderServer:
             "matches": 0,
             "fov_deg": float(CAMERA_PROFILES[self.active_profile_id]["fov_deg"]),
             "camera_profile": self.active_profile_id,
+            "camera_source": "camera",
+            "test_image_name": None,
             "slewing": False,
             "slew_rate_dps": 0.0,
             "false_matches": 0,
@@ -517,8 +520,13 @@ class StarFinderServer:
             )
 
             # Anti-motion-blur gyro check: skip plate solving if scope slewed > 3.0 deg/s during exposure
-            peak_rate = self.imu.get_peak_angular_rate_since(t_cap_start) if self.imu.present else 0.0
-            if self.imu.present and peak_rate > self.slew_threshold_dps:
+            is_test_img = self.camera.source == "test_image"
+            peak_rate = (
+                self.imu.get_peak_angular_rate_since(t_cap_start)
+                if (self.imu.present and not is_test_img)
+                else 0.0
+            )
+            if self.imu.present and not is_test_img and peak_rate > self.slew_threshold_dps:
                 slew_payload: Dict[str, Any] = {
                     "type": "TELEMETRY",
                     "solved": bool(self.last_telemetry.get("solved", False)),
@@ -569,24 +577,36 @@ class StarFinderServer:
 
             solved_fov = res.get("FOV")
             fov_deg = round(float(solved_fov), 2) if solved_fov is not None else prof_fov
+            lat = float(self.observer_location["lat"])
+            lon = float(self.observer_location["lon"])
+            solved_alt: Optional[float] = None
+            solved_az: Optional[float] = None
+            if res["solved"] and res["RA"] is not None and res["Dec"] is not None:
+                alt_v, az_v = radec_to_altaz(float(res["RA"]), float(res["Dec"]), lat, lon, datetime.now(timezone.utc))
+                solved_alt = round(alt_v, 2)
+                solved_az = round(az_v, 2)
             payload: Dict[str, Any] = {
                 "type": "TELEMETRY",
                 "solved": bool(res["solved"]),
                 "ra": round(float(res["RA"]), 4) if res["RA"] is not None else None,
                 "dec": round(float(res["Dec"]), 4) if res["Dec"] is not None else None,
+                "alt": solved_alt,
+                "az": solved_az,
                 "roll": round(float(res["Roll"]), 2) if res["Roll"] is not None else None,
                 "stars": int(res["Stars"]),
                 "matches": int(res["Matches"]),
                 "fov": solved_fov,
                 "fov_deg": fov_deg,
                 "camera_profile": self.active_profile_id,
+                "camera_source": self.camera.source,
+                "test_image_name": self.camera.test_image_name,
                 "slewing": False,
                 "slew_rate_dps": round(peak_rate, 2),
                 "solve_ms": int(round(float(res["T_extract"]) + float(res["T_solve"]))) or total_ms,
                 "exposure_ms": int(round(cam_cfg["exposure_ms"])),
                 "gain": cam_cfg["gain"],
                 "threshold_sigma": cam_cfg["threshold_sigma"],
-                "mode": self.mode,
+                "mode": "test_image" if is_test_img else self.mode,
                 "state": self.state.value,
                 "version": APP_VERSION,
             }
@@ -606,6 +626,10 @@ class StarFinderServer:
         """
         if not payload.get("solved") or payload.get("ra") is None or payload.get("dec") is None:
             return False, None
+
+        # Static test sky images may come from any date/location/orientation: skip physical horizon & IMU gravity checks
+        if self.camera is not None and self.camera.source == "test_image":
+            return True, None
 
         ra = float(payload["ra"])
         dec = float(payload["dec"])
@@ -647,7 +671,7 @@ class StarFinderServer:
         """
         imu = self.imu.get_sample()
         payload["imu"] = imu
-        if not imu["present"]:
+        if not imu["present"] or (self.camera is not None and self.camera.source == "test_image"):
             payload.setdefault("slewing", False)
             payload.setdefault("slew_rate_dps", 0.0)
             return payload
@@ -1207,6 +1231,7 @@ class StarFinderServer:
                 "telemetry": self.last_telemetry,
                 "false_matches": self.false_match_count,
                 "camera_profile": self.get_camera_profile_info(),
+                "camera_source": self.camera.get_source_info() if self.camera else {"source": "camera"},
                 "imu": self.imu.get_sample(),
                 "aligned": self.is_aligned(),
                 "guide": self.guider.get_status(),
@@ -1219,6 +1244,154 @@ class StarFinderServer:
                 "error": self.last_error,
             }
         )
+
+    def list_sample_sky_images(self) -> Dict[str, Any]:
+        """List available static sky test images in `tests/sample_sky/` with optional metadata.json."""
+        meta_map: Dict[str, Dict[str, Any]] = {}
+        meta_path = self.sample_sky_dir / "metadata.json"
+        if meta_path.is_file():
+            try:
+                raw_meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                for item in raw_meta.get("images", []):
+                    if isinstance(item, dict) and item.get("filename"):
+                        meta_map[str(item["filename"])] = item
+            except Exception as exc:
+                logger.warning("Could not parse %s: %s", meta_path, exc)
+
+        items = []
+        if self.sample_sky_dir.is_dir():
+            for p in sorted(self.sample_sky_dir.iterdir()):
+                if not p.is_file() or p.suffix.lower() not in (".png", ".jpg", ".jpeg", ".fits", ".fit"):
+                    continue
+                m = meta_map.get(p.name, {})
+                items.append(
+                    {
+                        "filename": p.name,
+                        "label": str(m.get("label") or p.name),
+                        "fov_deg": m.get("fov_deg"),
+                        "notes": str(m.get("notes") or ""),
+                        "size_bytes": p.stat().st_size,
+                    }
+                )
+        return {
+            "ok": True,
+            "source": self.camera.source if self.camera else "camera",
+            "test_image_name": self.camera.test_image_name if self.camera else None,
+            "images": items,
+        }
+
+    async def handle_camera_test_images_get(self, _request: web.Request) -> web.Response:
+        return web.json_response(self.list_sample_sky_images())
+
+    async def handle_camera_test_image_post(self, request: web.Request) -> web.Response:
+        """
+        Activate static test sky image mode from either:
+          - multipart/form-data upload (`file` + optional `fov_deg`)
+          - JSON payload: `{"sample": "filename"}` or `{"image_base64": "...", "filename": "..."}`
+            or `{"source": "camera"}` / `{"clear": true}` to restore live camera.
+        Runs immediate plate solving and broadcasts updated TELEMETRY + MOTOR_STATUS.
+        """
+        if self.camera is None or self.solver is None:
+            return web.json_response({"ok": False, "error": "Camera o Plate Solver non inizializzati."}, status=503)
+
+        try:
+            ct = (request.content_type or "").lower()
+            if ct.startswith("multipart/"):
+                reader = await request.multipart()
+                file_bytes = b""
+                filename = "uploaded_sky.png"
+                fov_deg = None
+                while True:
+                    part = await reader.next()
+                    if part is None:
+                        break
+                    if part.name == "file":
+                        filename = Path(part.filename or filename).name
+                        chunks = []
+                        total = 0
+                        while True:
+                            chunk = await part.read_chunk(65536)
+                            if not chunk:
+                                break
+                            total += len(chunk)
+                            if total > 15 * 1024 * 1024:
+                                raise ValueError("Immagine troppo grande (max 15 MB).")
+                            chunks.append(chunk)
+                        file_bytes = b"".join(chunks)
+                    elif part.name == "fov_deg":
+                        raw_fov = (await part.text()).strip()
+                        if raw_fov:
+                            fov_deg = float(raw_fov)
+                if not file_bytes:
+                    raise ValueError("Nessun file immagine ricevuto nel campo 'file'.")
+                with self._solve_lock:
+                    src_info = self.camera.set_test_image_from_bytes(file_bytes, name=filename, fov_deg=fov_deg)
+            else:
+                data = await request.json()
+                if not isinstance(data, dict):
+                    raise ValueError("Il payload JSON deve essere un oggetto.")
+                if data.get("clear") or str(data.get("source", "")).lower() == "camera":
+                    with self._solve_lock:
+                        src_info = self.camera.clear_test_image()
+                        if self.solver.smoother is not None:
+                            self.solver.smoother.reset()
+                    telemetry = await self._force_immediate_plate_solve(timeout_s=10.0)
+                    await self.broadcast(self.motors.get_status())
+                    return web.json_response({"ok": True, "camera_source": src_info, "telemetry": telemetry})
+
+                fov_deg = float(data["fov_deg"]) if data.get("fov_deg") is not None else None
+                if data.get("sample"):
+                    sample_name = Path(str(data["sample"])).name
+                    target = (self.sample_sky_dir / sample_name).resolve()
+                    target.relative_to(self.sample_sky_dir.resolve())
+                    if not target.is_file():
+                        raise ValueError(f"Immagine di test non trovata in tests/sample_sky/: {sample_name}")
+                    with self._solve_lock:
+                        src_info = self.camera.set_test_image_from_path(target, name=sample_name, fov_deg=fov_deg)
+                elif data.get("image_base64"):
+                    b64_raw = str(data["image_base64"])
+                    if "," in b64_raw and b64_raw.startswith("data:"):
+                        b64_raw = b64_raw.split(",", 1)[1]
+                    raw_bytes = base64.b64decode(b64_raw)
+                    fname = Path(str(data.get("filename") or "uploaded_sky.png")).name
+                    with self._solve_lock:
+                        src_info = self.camera.set_test_image_from_bytes(raw_bytes, name=fname, fov_deg=fov_deg)
+                else:
+                    raise ValueError("Specificare 'sample', 'image_base64', upload 'file' oppure 'source: camera'.")
+
+            telemetry = await self._force_immediate_plate_solve(timeout_s=12.0)
+            await self.broadcast(self.motors.get_status())
+            return web.json_response(
+                {
+                    "ok": True,
+                    "camera_source": src_info,
+                    "telemetry": telemetry,
+                    "aligned": self.is_aligned(),
+                }
+            )
+        except ValueError as exc:
+            return web.json_response({"ok": False, "error": str(exc)}, status=400)
+        except Exception as exc:
+            logger.exception("Failed loading test sky image")
+            return web.json_response({"ok": False, "error": f"Errore caricamento immagine di test: {exc}"}, status=500)
+
+    async def handle_camera_source_post(self, request: web.Request) -> web.Response:
+        if self.camera is None:
+            return web.json_response({"ok": False, "error": "Camera non inizializzata."}, status=503)
+        try:
+            data = await request.json()
+            source = str(data.get("source", "camera")).strip().lower()
+            if source == "camera":
+                with self._solve_lock:
+                    info = self.camera.clear_test_image()
+                    if self.solver and self.solver.smoother:
+                        self.solver.smoother.reset()
+                telemetry = await self._force_immediate_plate_solve(timeout_s=10.0)
+                await self.broadcast(self.motors.get_status())
+                return web.json_response({"ok": True, "camera_source": info, "telemetry": telemetry})
+            raise ValueError("Per attivare 'test_image' usa POST /api/camera/test-image.")
+        except Exception as exc:
+            return web.json_response({"ok": False, "error": str(exc)}, status=400)
 
     async def handle_camera_profile_get(self, _request: web.Request) -> web.Response:
         return web.json_response(self.get_camera_profile_info())
@@ -1391,6 +1564,9 @@ class StarFinderServer:
         app.router.add_get("/api/status", self.handle_api_status)
         app.router.add_get("/api/camera/profile", self.handle_camera_profile_get)
         app.router.add_post("/api/camera/profile", self.handle_camera_profile_post)
+        app.router.add_get("/api/camera/test-images", self.handle_camera_test_images_get)
+        app.router.add_post("/api/camera/test-image", self.handle_camera_test_image_post)
+        app.router.add_post("/api/camera/source", self.handle_camera_source_post)
         app.router.add_get("/api/guide/status", self.handle_guide_status)
         app.router.add_post("/api/guide/command", self.handle_guide_command)
         app.router.add_get("/api/motor/status", self.handle_motor_status)

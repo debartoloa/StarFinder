@@ -1575,6 +1575,44 @@ input[type="range"] {
   background-color: #5c0000;
 }
 
+/* Test Sky Image Source Controls & Live Mode Banner */
+.test-image-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--amber-border);
+  background-color: var(--amber-surface);
+  color: var(--amber-primary);
+}
+
+.test-image-banner strong {
+  display: block;
+  font-size: 0.78rem;
+  letter-spacing: 0.04em;
+}
+
+.test-image-banner-sub {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--red-primary);
+}
+
+.test-image-section {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 12px;
+}
+
+.file-upload-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
 /* Utilities */
 .hidden {
   display: none !important;

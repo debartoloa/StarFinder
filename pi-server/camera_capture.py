@@ -15,12 +15,13 @@ Implements an explicit Finite State Machine (`CameraState`).
 
 from __future__ import annotations
 
+import io
 import logging
 import math
 import time
 from enum import Enum
 from pathlib import Path
-from typing import Dict, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 import numpy as np
 
@@ -192,12 +193,16 @@ class CameraCapture:
 
         self.state = CameraState.INIT
         self.backend = "none"
+        self.source: str = "camera"  # "camera" | "test_image"
         self.last_error: Optional[str] = None
 
         self._picam = None
         self._cv2_cap = None
         self._static_frame: Optional[np.ndarray] = None
         self._renderer: Optional[SyntheticSkyRenderer] = None
+        self._test_image_frame: Optional[np.ndarray] = None
+        self.test_image_name: Optional[str] = None
+        self.test_image_fov_deg: Optional[float] = None
 
         # Synthetic simulation pointing state (defaults to Orion / M42)
         self.sim_ra = 83.822
@@ -368,8 +373,96 @@ class CameraCapture:
         self.sim_drift_enabled = bool(enabled)
         self._sim_last_t = time.monotonic()
 
+    def get_source_info(self) -> Dict[str, Any]:
+        return {
+            "source": self.source,
+            "backend": self.backend,
+            "test_image_name": self.test_image_name,
+            "test_image_fov_deg": self.test_image_fov_deg,
+        }
+
+    def set_test_image_from_path(
+        self,
+        path: Path | str,
+        name: Optional[str] = None,
+        fov_deg: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        """Switch camera source to a static test sky image file (PNG/JPG/FITS)."""
+        p = Path(path)
+        frame = self._load_image_file(p)
+        self._test_image_frame = frame
+        self.test_image_name = name or p.name
+        self.test_image_fov_deg = float(fov_deg) if fov_deg is not None else None
+        self.source = "test_image"
+        logger.info(
+            "Camera source switched to test_image: %s (%dx%d, fov=%s)",
+            self.test_image_name,
+            frame.shape[1],
+            frame.shape[0],
+            self.test_image_fov_deg,
+        )
+        return self.get_source_info()
+
+    def set_test_image_from_bytes(
+        self,
+        raw_bytes: bytes,
+        name: str = "uploaded_sky.png",
+        fov_deg: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        """Decode uploaded PNG/JPG bytes and activate static test_image source."""
+        frame = self._decode_image_bytes(raw_bytes)
+        self._test_image_frame = frame
+        self.test_image_name = name
+        self.test_image_fov_deg = float(fov_deg) if fov_deg is not None else None
+        self.source = "test_image"
+        logger.info(
+            "Camera source switched to uploaded test_image: %s (%dx%d, fov=%s)",
+            self.test_image_name,
+            frame.shape[1],
+            frame.shape[0],
+            self.test_image_fov_deg,
+        )
+        return self.get_source_info()
+
+    def clear_test_image(self) -> Dict[str, Any]:
+        """Return to live camera (or simulator) source."""
+        self.source = "camera"
+        self._test_image_frame = None
+        self.test_image_name = None
+        self.test_image_fov_deg = None
+        logger.info("Camera source restored to live camera (backend=%s)", self.backend)
+        return self.get_source_info()
+
+    @staticmethod
+    def _decode_image_bytes(raw_bytes: bytes) -> np.ndarray:
+        if not raw_bytes:
+            raise ValueError("File immagine vuoto.")
+        try:
+            from PIL import Image  # type: ignore
+
+            img = Image.open(io.BytesIO(raw_bytes)).convert("L")
+            return np.asarray(img, dtype=np.uint8)
+        except ImportError:
+            pass
+        except Exception as exc:
+            raise ValueError(f"Immagine PNG/JPG non valida: {exc}") from exc
+
+        try:
+            import cv2  # type: ignore
+
+            arr = np.frombuffer(raw_bytes, dtype=np.uint8)
+            img = cv2.imdecode(arr, cv2.IMREAD_GRAYSCALE)
+            if img is None:
+                raise ValueError("Impossibile decodificare l'immagine.")
+            return np.asarray(img, dtype=np.uint8)
+        except ImportError as exc:
+            raise RuntimeError("Installare Pillow o OpenCV per caricare immagini PNG/JPG.") from exc
+
     def capture_frame(self) -> np.ndarray:
         """Capture and return an 8-bit grayscale (H, W) uint8 numpy array."""
+        if self.source == "test_image" and self._test_image_frame is not None:
+            return self._test_image_frame.copy()
+
         if self.backend == "simulator" and self._renderer is not None:
             now = time.monotonic()
             dt = min(now - self._sim_last_t, 5.0)

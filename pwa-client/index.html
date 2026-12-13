@@ -18,7 +18,7 @@
   <link rel="icon" type="image/svg+xml" href="./favicon.svg">
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
-  <link rel="stylesheet" href="./css/style.css?v=0.3.3">
+  <link rel="stylesheet" href="./css/style.css?v=0.4.0">
 </head>
 <body>
   <!-- Software OLED Brightness Dimmer Overlay (15% - 100%) -->
@@ -39,7 +39,7 @@
           </svg>
           <div class="brand-text">
             <h1 class="app-title">StarFinder</h1>
-            <span id="app-version-badge" class="version-badge">v0.3.3</span>
+            <span id="app-version-badge" class="version-badge">v0.4.0</span>
           </div>
         </div>
 
@@ -480,6 +480,14 @@
             <span id="live-status-badge" class="mini-badge">IN ATTESA</span>
           </div>
 
+          <div id="live-test-image-banner" class="test-image-banner hidden mt-8" role="status" aria-live="polite">
+            <div>
+              <strong>MODALITÀ TEST IMMAGINE</strong>
+              <span id="live-test-image-name" class="test-image-banner-sub">frame statico</span>
+            </div>
+            <button id="btn-live-restore-camera" class="btn btn-secondary btn-compact" type="button">Torna a Camera</button>
+          </div>
+
           <div class="live-stage mt-8">
             <img id="live-preview-img" class="live-preview-img hidden" alt="Anteprima camera OV5647">
             <canvas id="live-overlay-canvas" class="live-overlay-canvas" width="480" height="360"></canvas>
@@ -719,6 +727,44 @@
               <strong id="val-sigma">5.0 σ</strong>
             </div>
             <input id="slider-sigma" type="range" min="2" max="12" step="0.5" value="5">
+          </div>
+
+          <!-- Camera Source: Live vs Static Test Sky Image -->
+          <div class="test-image-section mt-12">
+            <div class="slider-label-row">
+              <label for="select-sample-sky">Sorgente Immagine Test (Plate Solver)</label>
+              <span id="camera-source-badge" class="mini-badge">CAMERA LIVE</span>
+            </div>
+
+            <div class="field-group mt-8">
+              <select id="select-sample-sky" class="text-input" aria-label="Scegli immagine da tests/sample_sky">
+                <option value="">Caricamento dataset tests/sample_sky/...</option>
+              </select>
+            </div>
+
+            <div class="btn-grid-2 mt-8">
+              <button id="btn-load-sample-sky" class="btn btn-primary" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <polygon points="5 3 19 12 5 21 5 3"></polygon>
+                </svg>
+                <span>Risolvi Sample</span>
+              </button>
+              <label for="input-test-sky-file" class="btn btn-secondary file-upload-btn" role="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="17 8 12 3 7 8"></polyline>
+                  <line x1="12" y1="3" x2="12" y2="15"></line>
+                </svg>
+                <span>Carica PNG/JPG</span>
+                <input id="input-test-sky-file" type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" class="hidden">
+              </label>
+            </div>
+
+            <button id="btn-camera-source-live" class="btn btn-amber btn-full mt-8 hidden" type="button">
+              <span>Disattiva Test Immagine · Torna a Camera Live</span>
+            </button>
+
+            <div id="test-image-feedback" class="inline-feedback hidden mt-8" role="status" aria-live="polite"></div>
           </div>
         </article>
 
@@ -986,6 +1032,6 @@
     </nav>
   </div>
 
-  <script type="module" src="./js/app.js?v=0.3.3"></script>
+  <script type="module" src="./js/app.js?v=0.4.0"></script>
 </body>
 </html>

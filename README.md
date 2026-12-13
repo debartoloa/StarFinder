@@ -1,4 +1,4 @@
-# StarFinder (`v0.3.3`)
+# StarFinder (`v0.4.0`)
 
 Sistema open-source di puntamento astronomico **Push-To** basato su **plate solving offline**, progettato per funzionare su hardware compatto a basso costo (**Raspberry Pi 2 Model B** + camera **OV5647 NoIR** con supporto multi-ottica **FOV 60° Standard** e **FOV 77° Wide / LED IR smontabili**) e controllabile da qualsiasi smartphone o tablet tramite una **Progressive Web App (PWA)** ottimizzata per la visione notturna.
 
@@ -43,7 +43,7 @@ StarFinder/
 ├── pwa-client/                 # Frontend PWA Vanilla HTML5 / CSS3 / ES6+ JS (zero framework)
 │   ├── index.html              # Interfaccia OLED Pure Black (#000000) + Night Red (#FF1E1E)
 │   ├── manifest.json           # Manifest PWA store-ready (standalone, icone & screenshot)
-│   ├── sw.js                   # Service Worker Network-First (starfinder-v0.3.3)
+│   ├── sw.js                   # Service Worker Network-First (starfinder-v0.4.0)
 │   ├── css/style.css           # Stili Night Vision, dimmer globale e safe-area iOS Standalone
 │   └── js/
 │       ├── app.js              # Controller UI, FSM, WebSocket client, Wake Lock & Simulatore interno
@@ -200,6 +200,9 @@ Per verificare rapidamente rete/PWA, MPU-6050 e camera OV5647 direttamente dal t
 ```bash
 # Suite automatica (PWA 80/443 + WS/WSS, MPU-6050 I2C, scatto camera)
 ~/StarFinder/tests/run_all.sh
+
+# Plate solving offline su tutte le immagini di test in tests/sample_sky/
+python ~/StarFinder/tests/test_plate_solve_images.py
 
 # Include anche il test interattivo di orientamento fisico MPU-6050
 ~/StarFinder/tests/run_all.sh --interactive
