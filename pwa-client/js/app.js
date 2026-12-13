@@ -33,7 +33,7 @@ import {
   getDefaultWsUrl,
 } from './storage.js';
 
-export const APP_VERSION = 'v0.4.7';
+export const APP_VERSION = 'v0.4.8';
 
 /**
  * Explicit Finite State Machine (FSM)
@@ -278,6 +278,8 @@ function cacheDom() {
     'btn-loc-apply',
     'slider-brightness',
     'val-brightness',
+    'slider-red-shift',
+    'val-red-shift',
     'toggle-wakelock',
     'wakelock-status',
     'ws-conn-badge',
@@ -2245,6 +2247,23 @@ function bindEvents() {
     saveBrightness(Number(e.target.value));
   });
 
+  // Setup: Night Vision Pure-Red Filter Slider (0% amber -> 100% pure OLED red)
+  if (dom['slider-red-shift']) {
+    const onRedShiftInput = (val) => {
+      const clamped = clamp(Math.round(Number(val)), 0, 100);
+      if (typeof window.applyNightVisionMix === 'function') {
+        window.applyNightVisionMix(clamped);
+      }
+      try {
+        localStorage.setItem('starfinder_red_shift', String(clamped));
+      } catch (_err) {
+        // Ignore storage quota/privacy mode errors
+      }
+    };
+    dom['slider-red-shift'].addEventListener('input', (e) => onRedShiftInput(e.target.value));
+    dom['slider-red-shift'].addEventListener('change', (e) => onRedShiftInput(e.target.value));
+  }
+
   // Setup: Wake Lock (Setup toggle + Header quick toggle + first tap & visibilitychange)
   if (dom['btn-header-wakelock']) {
     dom['btn-header-wakelock'].addEventListener('click', () => {
@@ -3360,6 +3379,14 @@ function registerServiceWorker() {
 function hydrateSetupInputs() {
   dom['app-version-badge'].textContent = APP_VERSION;
   applyBrightness(state.config.brightness);
+  try {
+    const savedRedShift = localStorage.getItem('starfinder_red_shift');
+    if (typeof window.applyNightVisionMix === 'function') {
+      window.applyNightVisionMix(savedRedShift !== null ? Number(savedRedShift) : 0);
+    }
+  } catch (_err) {
+    if (typeof window.applyNightVisionMix === 'function') window.applyNightVisionMix(0);
+  }
 
   dom['slider-exposure'].value = String(state.config.camera.exposure_ms);
   dom['val-exposure'].textContent = `${state.config.camera.exposure_ms} ms`;

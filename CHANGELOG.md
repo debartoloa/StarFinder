@@ -12,6 +12,13 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
   - Controllo automatico `vcgencmd get_throttled` con avviso esplicito in caso di undervoltage (`0x50000` o bit di undervoltage attivi).
 - Aggiornati `README.md` e `docs/INSTALL_RASPBERRY_PI.md` con diagnostica alimentazione e URL coerenti (`http://<ip>/`, `http://192.168.4.1/`, `http://starfinder.local/`).
 
+## [v0.4.8] - 2026-12-13
+
+### Added
+- **Slider "Filtro Visione Notturna (Rosso Puro)" (`0% → 100%`, `pwa-client/`):**
+  - **`pwa-client/index.html` & `pwa-client/js/app.js`:** aggiunto lo slider `#slider-red-shift` (`0`–`100`, step `1`, default `0`) nella scheda **Setup** con funzione `applyNightVisionMix(percent)` che interpola linearmente in RGB tutte le variabili CSS semantiche (`--bg-page`, `--bg-card`, `--bg-elevated`, `--text-primary`, `--text-secondary`, `--text-muted`, `--border-subtle`, `--accent-primary`) dalla palette ambra/blu-notte (`0%`) al rosso puro OLED (`100%`), salvando la preferenza in `localStorage` (`starfinder_red_shift`) con applicazione sincrona pre-render anti-flash in `<head>`.
+  - **`pwa-client/css/style.css`:** convertite tutte le regole di colore e trasparenza del tema (`v0.4.7+`) a variabili CSS e triplette RGB dinamiche così anche gli SVG (doppie frecce Push-To, mirino centrale, 8 settori del joystick radiale, `STOP`, header e bottom bar) virano uniformemente al rosso puro al 100%.
+
 ## [v0.4.7] - 2026-12-13
 
 ### Changed

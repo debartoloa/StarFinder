@@ -20,7 +20,139 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
   <link rel="icon" href="./icons/favicon.ico" sizes="any">
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png">
-  <link rel="stylesheet" href="./css/style.css?v=0.4.7">
+  <link rel="stylesheet" href="./css/style.css?v=0.4.8">
+  <script>
+    (function () {
+      var PALETTE_AMBER = {
+        bgPage: [8, 10, 15],        // #080A0F
+        bgCard: [17, 21, 30],       // #11151E
+        bgElevated: [22, 27, 38],   // #161B26
+        surface3: [28, 34, 48],     // #1C2230
+        textPrimary: [229, 169, 92],// #E5A95C
+        textHighlight: [242, 208, 155], // #F2D09B
+        textSecondary: [184, 155, 114], // #B89B72
+        textMuted: [122, 107, 93],  // #7A6B5D
+        redDim: [92, 80, 71],       // #5C5047
+        accentPrimary: [217, 56, 58],   // #D9383A
+        crimsonDark: [184, 41, 43],     // #B8292B
+        hubCenter: [42, 28, 22]     // #2A1C16
+      };
+      var PALETTE_RED = {
+        bgPage: [0, 0, 0],          // #000000
+        bgCard: [10, 0, 0],         // #0A0000
+        bgElevated: [20, 0, 0],     // #140000
+        surface3: [30, 0, 0],       // #1E0000
+        textPrimary: [255, 42, 42], // #FF2A2A
+        textHighlight: [255, 92, 92],   // #FF5C5C
+        textSecondary: [179, 27, 27],   // #B31B1B
+        textMuted: [102, 13, 13],   // #660D0D
+        redDim: [74, 8, 8],         // #4A0808
+        accentPrimary: [255, 0, 0], // #FF0000
+        crimsonDark: [176, 0, 0],   // #B00000
+        hubCenter: [40, 0, 0]       // #280000
+      };
+      function mixRgb(a, b, t) {
+        var r = Math.round(a[0] + (b[0] - a[0]) * t);
+        var g = Math.round(a[1] + (b[1] - a[1]) * t);
+        var bl = Math.round(a[2] + (b[2] - a[2]) * t);
+        return [r, g, bl];
+      }
+      function toHex(rgb) {
+        return '#' + rgb.map(function (c) {
+          var h = Math.max(0, Math.min(255, c)).toString(16);
+          return h.length === 1 ? '0' + h : h;
+        }).join('');
+      }
+      function toTriplet(rgb) {
+        return rgb[0] + ', ' + rgb[1] + ', ' + rgb[2];
+      }
+      window.applyNightVisionMix = function (percent) {
+        var raw = Number(percent);
+        var clamped = isFinite(raw) ? Math.max(0, Math.min(100, Math.round(raw))) : 0;
+        var t = clamped / 100;
+        var root = document.documentElement.style;
+
+        var bgPage = mixRgb(PALETTE_AMBER.bgPage, PALETTE_RED.bgPage, t);
+        var bgCard = mixRgb(PALETTE_AMBER.bgCard, PALETTE_RED.bgCard, t);
+        var bgElevated = mixRgb(PALETTE_AMBER.bgElevated, PALETTE_RED.bgElevated, t);
+        var surface3 = mixRgb(PALETTE_AMBER.surface3, PALETTE_RED.surface3, t);
+        var textPrimary = mixRgb(PALETTE_AMBER.textPrimary, PALETTE_RED.textPrimary, t);
+        var textHighlight = mixRgb(PALETTE_AMBER.textHighlight, PALETTE_RED.textHighlight, t);
+        var textSecondary = mixRgb(PALETTE_AMBER.textSecondary, PALETTE_RED.textSecondary, t);
+        var textMuted = mixRgb(PALETTE_AMBER.textMuted, PALETTE_RED.textMuted, t);
+        var redDim = mixRgb(PALETTE_AMBER.redDim, PALETTE_RED.redDim, t);
+        var accentPrimary = mixRgb(PALETTE_AMBER.accentPrimary, PALETTE_RED.accentPrimary, t);
+        var crimsonDark = mixRgb(PALETTE_AMBER.crimsonDark, PALETTE_RED.crimsonDark, t);
+        var hubCenter = mixRgb(PALETTE_AMBER.hubCenter, PALETTE_RED.hubCenter, t);
+
+        var nvTriplet = toTriplet(textPrimary);
+        var accentTriplet = toTriplet(accentPrimary);
+        var mutedTriplet = toTriplet(textMuted);
+        var darkAccentTriplet = toTriplet(crimsonDark);
+        var bgPageTriplet = toTriplet(bgPage);
+        var bgCardTriplet = toTriplet(bgCard);
+
+        var borderSubtle = 'rgba(' + nvTriplet + ', 0.18)';
+        var borderStrong = 'rgba(' + nvTriplet + ', 0.34)';
+
+        // Required semantic variables
+        root.setProperty('--bg-page', toHex(bgPage));
+        root.setProperty('--bg-card', toHex(bgCard));
+        root.setProperty('--bg-elevated', toHex(bgElevated));
+        root.setProperty('--text-primary', toHex(textPrimary));
+        root.setProperty('--text-secondary', toHex(textSecondary));
+        root.setProperty('--text-muted', toHex(textMuted));
+        root.setProperty('--border-subtle', borderSubtle);
+        root.setProperty('--border-strong', borderStrong);
+        root.setProperty('--accent-primary', toHex(accentPrimary));
+
+        // RGB triplets for translucent borders/glows/backgrounds
+        root.setProperty('--nv-rgb', nvTriplet);
+        root.setProperty('--accent-rgb', accentTriplet);
+        root.setProperty('--accent-dark-rgb', darkAccentTriplet);
+        root.setProperty('--muted-rgb', mutedTriplet);
+        root.setProperty('--bg-page-rgb', bgPageTriplet);
+        root.setProperty('--bg-card-rgb', bgCardTriplet);
+        root.setProperty('--hub-center', toHex(hubCenter));
+
+        // Legacy & component variable aliases
+        root.setProperty('--bg-oled', toHex(bgPage));
+        root.setProperty('--surface-1', toHex(bgCard));
+        root.setProperty('--surface-2', toHex(bgElevated));
+        root.setProperty('--surface-3', toHex(surface3));
+        root.setProperty('--amber-bright', toHex(textPrimary));
+        root.setProperty('--amber-text', toHex(textSecondary));
+        root.setProperty('--amber-muted', toHex(textMuted));
+        root.setProperty('--amber-highlight', toHex(textHighlight));
+        root.setProperty('--crimson', toHex(accentPrimary));
+        root.setProperty('--crimson-dark', toHex(crimsonDark));
+        root.setProperty('--crimson-surface', 'rgba(' + accentTriplet + ', 0.14)');
+        root.setProperty('--crimson-border', 'rgba(' + accentTriplet + ', 0.55)');
+        root.setProperty('--red-primary', toHex(textPrimary));
+        root.setProperty('--red-bright', toHex(textHighlight));
+        root.setProperty('--red-secondary', toHex(textSecondary));
+        root.setProperty('--red-muted', toHex(textMuted));
+        root.setProperty('--red-dim', toHex(redDim));
+        root.setProperty('--amber-primary', toHex(textPrimary));
+        root.setProperty('--amber-surface', 'rgba(' + nvTriplet + ', 0.10)');
+        root.setProperty('--amber-border', 'rgba(' + nvTriplet + ', 0.42)');
+
+        var valEl = document.getElementById('val-red-shift');
+        if (valEl) valEl.textContent = clamped + '%';
+        var sliderEl = document.getElementById('slider-red-shift');
+        if (sliderEl && String(sliderEl.value) !== String(clamped)) {
+          sliderEl.value = String(clamped);
+        }
+      };
+
+      try {
+        var saved = localStorage.getItem('starfinder_red_shift');
+        window.applyNightVisionMix(saved !== null ? Number(saved) : 0);
+      } catch (_err) {
+        window.applyNightVisionMix(0);
+      }
+    })();
+  </script>
 </head>
 <body>
   <!-- Software OLED Brightness Dimmer Overlay (15% - 100%) -->
@@ -41,7 +173,7 @@
           </svg>
           <div class="brand-text">
             <h1 class="app-title">StarFinder</h1>
-            <span id="app-version-badge" class="version-badge">v0.4.7</span>
+            <span id="app-version-badge" class="version-badge">v0.4.8</span>
           </div>
         </div>
 
@@ -900,6 +1032,14 @@
             <input id="slider-brightness" type="range" min="15" max="100" step="1" value="100">
           </div>
 
+          <div class="slider-group mt-12">
+            <div class="slider-label-row">
+              <label for="slider-red-shift">Filtro Visione Notturna (Rosso Puro)</label>
+              <strong id="val-red-shift">0%</strong>
+            </div>
+            <input id="slider-red-shift" type="range" min="0" max="100" step="1" value="0">
+          </div>
+
           <div class="mt-12">
             <label class="toggle-row large-toggle" for="toggle-wakelock">
               <input id="toggle-wakelock" type="checkbox" checked>
@@ -1111,7 +1251,7 @@
     </nav>
   </div>
 
-  <script type="module" src="./js/app.js?v=0.4.7"></script>
+  <script type="module" src="./js/app.js?v=0.4.8"></script>
   <script>
     (function () {
       const selectors = '.radial-sector, .radial-center-stop';
