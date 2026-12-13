@@ -80,26 +80,37 @@ def test_pwa_manifest_icons_and_wakelock() -> None:
         "icon-512.png": (512, 512),
         "icon-512-maskable.png": (512, 512),
         "apple-touch-icon.png": (180, 180),
+        "icons/icon-192.png": (192, 192),
+        "icons/icon-512.png": (512, 512),
+        "icons/icon-512-maskable.png": (512, 512),
+        "icons/apple-touch-icon.png": (180, 180),
+        "icons/favicon-32.png": (32, 32),
     }
     for fname, (ew, eh) in expected_png.items():
         p = PWA_DIR / fname
         assert p.is_file(), f"Icona mancante: {p}"
         w, h = _read_png_dimensions(p)
         assert (w, h) == (ew, eh), f"{fname}: dimensioni {w}x{h} != {ew}x{eh}"
+        # Check PNG color_type (byte 25 of IHDR): 2 = RGB (opaque, no alpha channel)
+        color_type = p.read_bytes()[25]
+        assert color_type == 2, f"{fname}: attesa modalità RGB opaca (color_type=2), trovato {color_type}"
+
+    ico_path = PWA_DIR / "icons" / "favicon.ico"
+    assert ico_path.is_file() and ico_path.stat().st_size > 0, "icons/favicon.ico mancante o vuoto"
 
     svg_path = PWA_DIR / "favicon.svg"
     assert svg_path.is_file() and "<svg" in svg_path.read_text(encoding="utf-8")
 
     icon_srcs = {entry.get("src") for entry in manifest["icons"] if isinstance(entry, dict)}
-    for req in ("./favicon.svg", "./icon-192.png", "./icon-512.png", "./icon-512-maskable.png"):
+    for req in ("./favicon.svg", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/icon-512-maskable.png"):
         assert req in icon_srcs, f"{req} non dichiarato in manifest.json"
 
     html = (PWA_DIR / "index.html").read_text(encoding="utf-8")
-    for tag in ('rel="manifest"', "favicon.svg", "apple-touch-icon.png", "apple-mobile-web-app-capable", "btn-header-wakelock"):
+    for tag in ('rel="manifest"', "favicon.svg", "icons/apple-touch-icon.png", "icons/favicon-32.png", "icons/favicon.ico", "apple-mobile-web-app-capable", "btn-header-wakelock"):
         assert tag in html, f"Riferimento mancante in index.html: {tag}"
 
     sw = (PWA_DIR / "sw.js").read_text(encoding="utf-8")
-    for asset in ("./favicon.svg", "./icon-192.png", "./icon-512.png", "./icon-512-maskable.png", "./apple-touch-icon.png"):
+    for asset in ("./favicon.svg", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/icon-512-maskable.png", "./icons/apple-touch-icon.png", "./icons/favicon-32.png", "./icons/favicon.ico"):
         assert asset in sw, f"Asset mancante in sw.js CORE_ASSETS: {asset}"
 
     app_js = (PWA_DIR / "js" / "app.js").read_text(encoding="utf-8")

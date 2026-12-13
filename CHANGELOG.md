@@ -12,6 +12,14 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
   - Controllo automatico `vcgencmd get_throttled` con avviso esplicito in caso di undervoltage (`0x50000` o bit di undervoltage attivi).
 - Aggiornati `README.md` e `docs/INSTALL_RASPBERRY_PI.md` con diagnostica alimentazione e URL coerenti (`http://<ip>/`, `http://192.168.4.1/`, `http://starfinder.local/`).
 
+## [v0.4.4] - 2026-12-13
+
+### Added
+- **Nuovo Set Icone PWA Astronomiche Opache (iOS/iPadOS & Android, `pwa-client/icons/`):**
+  - Aggiunto generatore riproducibile `pwa-client/icons/generate_icons.py` (Pillow, supersampling 1024 px → Lanczos) con sfondo pieno opaco `#0b0304`, mirino ottico stilizzato e stella guida rosso-ambra `#ff3b30` / `#ff9500` (zero trasparenza per iOS).
+  - Generati `apple-touch-icon.png` (`180×180`), `icon-192.png` (`192×192`), `icon-512.png` (`512×512`), `icon-512-maskable.png` (`512×512`, safe-zone 80%), `favicon-32.png` (`32×32`) e `favicon.ico` (`16/32/48`), con copie sincronizzate anche nella root `pwa-client/` per il probe automatico `/apple-touch-icon.png` di Safari.
+  - Aggiornati `pwa-client/index.html`, `pwa-client/manifest.json` (`background_color: "#0b0304"`, voci `purpose` separate per `"any"` e `"maskable"`), `pwa-client/sw.js` (`starfinder-v0.4.4` con precache completo di `./icons/*`), MIME type `.ico` in `pi-server/ws_server.py` e `tests/test_pwa_assets_and_bootstrap.py`. Mantenuto `apple-mobile-web-app-status-bar-style="black"` per evitare shift della bottom bar su iOS standalone.
+
 ## [v0.4.3] - 2026-12-13
 
 ### Fixed
