@@ -33,7 +33,7 @@ import {
   getDefaultWsUrl,
 } from './storage.js';
 
-export const APP_VERSION = 'v0.4.5';
+export const APP_VERSION = 'v0.4.6';
 
 /**
  * Explicit Finite State Machine (FSM)
@@ -1366,18 +1366,54 @@ async function apiFetchJson(path, options = {}, timeoutMs = 15000) {
   }
 }
 
-function setNetFeedback(message, isError = false) {
+function setNetFeedback(message, variant = 'info') {
   const fb = dom['net-feedback'];
   if (!fb) return;
+  // Backwards-compatible: boolean true -> 'error', false -> 'info'
+  const mode = typeof variant === 'boolean' ? (variant ? 'error' : 'info') : String(variant || 'info');
+  fb.classList.remove('is-error', 'is-success', 'is-loading');
   if (!message) {
     fb.classList.add('hidden');
-    fb.classList.remove('is-error');
     fb.textContent = '';
     return;
   }
-  fb.textContent = message;
+  fb.innerHTML = '';
+  if (mode === 'loading') {
+    const sp = document.createElement('span');
+    sp.className = 'spinner';
+    sp.setAttribute('aria-hidden', 'true');
+    fb.appendChild(sp);
+  }
+  const span = document.createElement('span');
+  span.textContent = message;
+  fb.appendChild(span);
   fb.classList.remove('hidden');
-  fb.classList.toggle('is-error', Boolean(isError));
+  if (mode === 'error') fb.classList.add('is-error');
+  else if (mode === 'success') fb.classList.add('is-success');
+  else if (mode === 'loading') fb.classList.add('is-loading');
+}
+
+function setWifiConnectButtonState(connecting, ssid = '') {
+  const btn = dom['btn-wifi-connect'];
+  if (!btn) return;
+  if (connecting) {
+    btn.disabled = true;
+    btn.innerHTML = '';
+    const sp = document.createElement('span');
+    sp.className = 'spinner';
+    sp.setAttribute('aria-hidden', 'true');
+    const lbl = document.createElement('span');
+    lbl.textContent = `Connessione a ${ssid || 'Wi-Fi'} in corso...`;
+    btn.appendChild(sp);
+    btn.appendChild(lbl);
+  } else {
+    btn.disabled = Boolean(state.network.busy);
+    btn.innerHTML =
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">' +
+      '<polyline points="20 6 9 17 4 12"></polyline>' +
+      '</svg>' +
+      '<span>Connetti al Wi-Fi</span>';
+  }
 }
 
 function setNetworkControlsBusy(busy) {
@@ -1612,12 +1648,13 @@ async function connectSelectedWifi() {
   const password = dom['input-wifi-pass']?.value || '';
 
   if (!ssid) {
-    setNetFeedback('Seleziona una rete Wi-Fi dalla lista oppure inserisci il nome rete (SSID) prima di connettere.', true);
+    setNetFeedback('Seleziona una rete Wi-Fi dalla lista oppure inserisci il nome rete (SSID) prima di connettere.', 'error');
     return;
   }
 
   setNetworkControlsBusy(true);
-  setNetFeedback(`Invio configurazione per "${ssid}" al Raspberry Pi...`);
+  setWifiConnectButtonState(true, ssid);
+  setNetFeedback(`Connessione a ${ssid} in corso...`, 'loading');
   try {
     const data = await apiFetchJson(
       '/api/wifi/connect',
@@ -1625,24 +1662,76 @@ async function connectSelectedWifi() {
         method: 'POST',
         body: JSON.stringify({ ssid, password }),
       },
-      12000
+      15000
     );
+
+    if (data.ok === false) {
+      throw new Error(data.error || 'Errore sconosciuto da nmcli');
+    }
+
+    if (dom['input-wifi-pass']) dom['input-wifi-pass'].value = '';
+
+    // Immediate completion (e.g., simulated mode or synchronous backend reply)
+    if (data.status === 'connected' || data.simulated === true) {
+      const ipStr = data.ip || state.network.ip || '--';
+      setNetFeedback(`Connesso a ${data.ssid || ssid} (IP: ${ipStr})`, 'success');
+      await refreshNetworkStatus({ silent: true });
+      return;
+    }
+
+    // Async nmcli connection on Raspberry Pi: poll /api/network/status until outcome or timeout
     const nextUrl = data.next_url || 'https://starfinder.local/';
     const fallbackSec = data.fallback_timeout_s || 30;
-    const guidance =
-      data.message ||
-      `Il Raspberry Pi si sta collegando a ${ssid}. Ricollega il telefono alla stessa rete Wi-Fi e apri ${nextUrl}`;
+    const deadline = Date.now() + (fallbackSec + 6) * 1000;
+    let consecutiveNetErrors = 0;
+
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      try {
+        const st = await apiFetchJson('/api/network/status', { method: 'GET' }, 4000);
+        consecutiveNetErrors = 0;
+
+        if (st.state === 'client' || (st.mode === 'client' && st.ssid === ssid)) {
+          const ipStr = st.ip || '--';
+          setNetFeedback(`Connesso a ${st.ssid || ssid} (IP: ${ipStr})`, 'success');
+          await refreshNetworkStatus({ silent: true });
+          return;
+        }
+
+        if (st.error || st.state === 'error' || st.state === 'recovery' || (st.state === 'hotspot' && st.last_error)) {
+          const errMsg = st.error || st.last_error || `Connessione a "${ssid}" fallita (ripristinato Hotspot ${state.network.apSsid}).`;
+          setNetFeedback(errMsg, 'error');
+          await refreshNetworkStatus({ silent: true });
+          return;
+        }
+
+        if (st.state === 'hotspot' && st.mode === 'hotspot') {
+          const errMsg = st.error || `Connessione a "${ssid}" non riuscita: il Raspberry Pi ha ripristinato l'Hotspot ${state.network.apSsid}.`;
+          setNetFeedback(errMsg, 'error');
+          await refreshNetworkStatus({ silent: true });
+          return;
+        }
+      } catch (_pollErr) {
+        consecutiveNetErrors += 1;
+        if (consecutiveNetErrors >= 4) {
+          setNetFeedback(
+            `Il Raspberry Pi ha lasciato l'Hotspot per collegarsi a "${ssid}". Collega il telefono a "${ssid}" e apri ${nextUrl} (se fallisce entro ${fallbackSec}s tornerà attivo ${state.network.apSsid} su https://${state.network.apIp}/).`,
+            'info'
+          );
+          return;
+        }
+      }
+    }
+
     setNetFeedback(
-      `${guidance} (Se la connessione non riesce entro ${fallbackSec}s, il Raspberry Pi riattiverà automaticamente l'hotspot ${state.network.apSsid} su ${state.network.apIp}.)`
+      `Timeout verifica connessione a "${ssid}". Controlla la rete "${ssid}" (${nextUrl}) o l'Hotspot ${state.network.apSsid}.`,
+      'error'
     );
-    if (dom['input-wifi-pass']) dom['input-wifi-pass'].value = '';
-    setTimeout(() => {
-      refreshNetworkStatus({ silent: true });
-    }, 6000);
   } catch (err) {
-    setNetFeedback(`Connessione Wi-Fi non avviata: ${err.message}`, true);
+    setNetFeedback(`Connessione a "${ssid}" fallita: ${err.message}`, 'error');
   } finally {
     setNetworkControlsBusy(false);
+    setWifiConnectButtonState(false);
   }
 }
 

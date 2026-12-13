@@ -540,12 +540,14 @@ class NetworkManagerController:
         if not self._has_nmcli or self.simulate:
             self._sim_mode = "client"
             self._sim_ssid = ssid
+            self.last_message = f"Connesso a {ssid} (IP: {self._sim_ip})."
             self.transition_to(NetworkState.CLIENT, f"simulated connect {ssid}")
             return {
                 "ok": True,
                 "simulated": True,
-                "status": "connecting",
+                "status": "connected",
                 "ssid": ssid,
+                "ip": self._sim_ip,
                 "next_url": "https://starfinder.local/",
                 "fallback_ap": self.ap_ssid,
                 "fallback_url": f"https://{self.ap_ip}/",
@@ -806,6 +808,39 @@ class NetworkManagerController:
         self.transition_to(NetworkState.ERROR, "boot hotspot activation failed")
         return "error"
 
+    async def _configure_client_profile_priority(self, profile_name: str, priority: int = 50) -> bool:
+        """Ensure newly connected client Wi-Fi profile auto-connects at boot with high priority."""
+        if not profile_name or profile_name in self._protected_ap_names():
+            return False
+        rc, _, err = await self._run_cmd(
+            [
+                "nmcli",
+                "connection",
+                "modify",
+                profile_name,
+                "connection.autoconnect",
+                "yes",
+                "connection.autoconnect-priority",
+                str(int(priority)),
+            ],
+            timeout=10.0,
+            use_sudo=True,
+        )
+        if rc != 0:
+            logger.warning(
+                "Impossibile impostare autoconnect/priority=%d su profilo '%s': %s",
+                priority,
+                profile_name,
+                err,
+            )
+            return False
+        logger.info(
+            "Profilo Wi-Fi '%s' configurato con autoconnect=yes e autoconnect-priority=%d.",
+            profile_name,
+            priority,
+        )
+        return True
+
     async def _connect_with_fallback(self, ssid: str, password: str, timeout_s: float = 30.0) -> None:
         # Grace delay so HTTP 200 JSON response flushes to the smartphone before wlan0 drops AP
         await asyncio.sleep(0.8)
@@ -829,9 +864,18 @@ class NetworkManagerController:
                 rc_chk, chk_out, _ = await self._run_cmd(
                     ["nmcli", "-t", "-f", "TYPE,STATE,CONNECTION", "dev", "status"], timeout=5.0
                 )
-                if rc_chk == 0 and any(f"wifi:connected:" in ln for ln in chk_out.splitlines()):
+                active_con = ""
+                if rc_chk == 0:
+                    for ln in chk_out.splitlines():
+                        parts = re.split(r"(?<!\\):", ln)
+                        if len(parts) >= 3 and parts[0] == "wifi" and parts[1].strip() == "connected":
+                            active_con = _unescape_nmcli_field(parts[2])
+                            break
+                if active_con:
+                    await self._configure_client_profile_priority(active_con or ssid, priority=50)
+                    ip_addr = self._detect_local_ip_sync()
                     self.last_error = None
-                    self.last_message = f"Connesso a {ssid}."
+                    self.last_message = f"Connesso a {ssid} (IP: {ip_addr})."
                     self.transition_to(NetworkState.CLIENT, f"connected to {ssid}")
                     await self.enforce_known_wifi_limit()
                     return

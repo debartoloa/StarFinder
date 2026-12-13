@@ -12,6 +12,14 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
   - Controllo automatico `vcgencmd get_throttled` con avviso esplicito in caso di undervoltage (`0x50000` o bit di undervoltage attivi).
 - Aggiornati `README.md` e `docs/INSTALL_RASPBERRY_PI.md` con diagnostica alimentazione e URL coerenti (`http://<ip>/`, `http://192.168.4.1/`, `http://starfinder.local/`).
 
+## [v0.4.6] - 2026-12-13
+
+### Added
+- **Feedback UI Wi-Fi con Spinner, Banner Esito Verde/Rosso & Priorità Automatica `50` (`pwa-client/`, `pi-server/`):**
+  - **`pwa-client/js/app.js` & `pwa-client/css/style.css`:** durante la connessione Wi-Fi il pulsante **Connetti al Wi-Fi** resta disabilitato con spinner animato (`"Connessione a [SSID] in corso..."`) mentre il client verifica l'esito su `/api/network/status`; al termine mostra un banner verde (`.inline-feedback.is-success`, `"Connesso a [SSID] (IP: ...)"`) oppure un banner rosso (`.inline-feedback.is-error`) con il messaggio di errore esatto restituito da `nmcli`.
+  - **`pi-server/network_manager.py`:** al collegamento riuscito a una nuova rete Wi-Fi dalla PWA, salva automaticamente il profilo con `connection.autoconnect yes` e `connection.autoconnect-priority 50` (`_configure_client_profile_priority`) così il Raspberry Pi 2 lo preferisce al boot fuori casa.
+  - **`tests/test_network_manager.py`:** aggiunto test unitario su `autoconnect=yes`, `autoconnect-priority=50` e propagazione dell'errore `nmcli` con ripristino Hotspot.
+
 ## [v0.4.5] - 2026-12-13
 
 ### Fixed

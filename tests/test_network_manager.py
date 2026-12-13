@@ -247,6 +247,57 @@ async def test_semantic_update_check_and_run() -> None:
     print(f"[OK] Controllo aggiornamenti con versione semantica ({local_ver}) verificato.")
 
 
+async def test_wifi_connect_sets_autoconnect_priority_50() -> None:
+    nm = NetworkManagerController(REPO_ROOT, simulate=False)
+    nm._has_nmcli = True
+    calls = []
+
+    async def fake_cmd_ok(args, timeout=10.0, use_sudo=False):
+        calls.append(list(args))
+        if args[:4] == ["nmcli", "device", "wifi", "connect"]:
+            return (0, "Device 'wlan0' successfully activated.", "")
+        if args[:3] == ["nmcli", "-t", "-f"] and "dev" in args:
+            return (0, "wifi:connected:Osservatorio-5G", "")
+        if args[:3] == ["nmcli", "connection", "modify"]:
+            return (0, "", "")
+        if args[:3] == ["nmcli", "-t", "-f"] and "connection" in args:
+            return (0, "Osservatorio-5G:802-11-wireless:1733600500:uuid-oss\n", "")
+        return (0, "", "")
+
+    nm._run_cmd = fake_cmd_ok
+    await nm._connect_with_fallback("Osservatorio-5G", "secret-pass", timeout_s=15.0)
+    assert nm.state == NetworkState.CLIENT, nm.state
+    assert nm.last_error is None, nm.last_error
+    assert nm.last_message and "Osservatorio-5G" in nm.last_message, nm.last_message
+    mod_calls = [c for c in calls if c[:3] == ["nmcli", "connection", "modify"]]
+    expected_priority_call = [
+        "nmcli", "connection", "modify", "Osservatorio-5G",
+        "connection.autoconnect", "yes",
+        "connection.autoconnect-priority", "50",
+    ]
+    assert expected_priority_call in mod_calls, f"Attesa configurazione autoconnect/priority=50, ottenuto: {mod_calls}"
+
+    # Failure case: nmcli stderr must propagate into last_error and trigger hotspot recovery
+    nm_fail = NetworkManagerController(REPO_ROOT, simulate=False)
+    nm_fail._has_nmcli = True
+    recovered = []
+
+    async def fake_cmd_fail(args, timeout=10.0, use_sudo=False):
+        if args[:4] == ["nmcli", "device", "wifi", "connect"]:
+            return (4, "", "Error: Secrets were required, but not provided.")
+        if args[:3] == ["nmcli", "connection", "up"]:
+            recovered.append(args[3])
+            return (0, "ok", "")
+        return (0, "", "")
+
+    nm_fail._run_cmd = fake_cmd_fail
+    await nm_fail._connect_with_fallback("Rete-Errata", "wrong", timeout_s=15.0)
+    assert nm_fail.state == NetworkState.HOTSPOT, nm_fail.state
+    assert nm_fail.last_error and "Secrets were required" in nm_fail.last_error, nm_fail.last_error
+    assert len(recovered) == 1
+    print("[OK] Connessione Wi-Fi: autoconnect=yes, priority=50 ed errore nmcli verificati.")
+
+
 def check_live_network_status(host: str, port: int) -> None:
     url = f"http://{host}:{port}/api/network/status"
     with urllib.request.urlopen(url, timeout=4) as resp:
@@ -278,6 +329,7 @@ def main() -> int:
         test_visible_known_selection_and_iw_count()
         asyncio.run(test_supervisor_phases_mocked())
         asyncio.run(test_semantic_update_check_and_run())
+        asyncio.run(test_wifi_connect_sets_autoconnect_priority_50())
         if not args.unit_only:
             check_live_network_status(args.host, args.port)
     except Exception as exc:
