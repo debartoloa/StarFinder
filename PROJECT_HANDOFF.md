@@ -2,129 +2,54 @@
 
 > **Ultimo aggiornamento:** 2026-12-13  
 > **Repository:** `debartoloa/StarFinder` (`origin/main`)  
-> **Versione applicativa attuale:** `v0.4.2` (pre-release in sviluppo attivo; modalità Test Immagini + DB `15°–40°` + StarDrive GoTo)
-
-Questo documento riassume lo stato completo del progetto **StarFinder** (cercatore elettronico Push-To & Plate Solver per telescopi Dobson/manuali) per consentire una ripresa immediata in qualsiasi nuova sessione di sviluppo o test sul campo.
+> **Versione applicativa attuale:** `v0.4.2` (commit `e58dc20`, tag `v0.4.2`)
 
 ---
 
-## 1. Stato Repository & Sincronizzazione Raspberry Pi
+## 1. Stato Attuale & Versione
 
 - **Branch principale:** `main` (allineata con `origin/main`)
-- **Ultimo tag rilasciato:** `v0.4.2`
-- **Ultimi commit rilevanti su `origin/main`:**
-  - `449233e` — Manuale tascabile A6 12 pagine print-ready, QR SVG & booklet A4 4-up (`docs/manual/`)
-  - `fabff2b` — Tab `Live` nella PWA con preview camera on-demand e overlay grafico del plate solver (`v0.2.9`)
-  - `35fa30a` — Anteprime isometriche 3D, vista esplosa e tabella `.3mf` in `hardware/enclosure/`
-  - `6e38e36` — Auto-bootstrap `venv` in `tests/`, Screen Wake Lock nella PWA, icone HD night-vision (`v0.2.8`)
-  - `e109606` — Sanity check gravità (15°), anti-teletrasporto (>10°) e `min_inliers >= 6` nel solver
-  - `466f3ae` — Matematica 3D IMU con proiezione gravità su Azimut, wrap-around Roll ±180° e `imu_mount.json`
-  - `0d69332` — Aggiunta dei 6 file `.3mf` del box e delle slitte Vixen in `hardware/enclosure/stl/`
-  - `1681e17` — Doppio loop notturno 1 FPS (`800 ms` / gain `8.0`) e filtro anti-mosso giroscopico `> 3.0 °/s` (`v0.2.7`)
-  - `9b3b212` — Gestore rete resiliente a 3 fasi con memoria delle ultime 10 reti Wi-Fi note (`v0.2.6`)
-
-> **Nota sync Raspberry Pi 2 (`192.168.8.90`, utente `pi`):** i commit da `466f3ae` in poi (inclusi fix IMU 3D, sanity check solver, Wake Lock/icone `v0.2.8`, tab `Live` `v0.2.9`, anteprime 3D e manuale A6) sono stati lavorati esclusivamente sul repository locale e pushati su `origin/main`. Alla prossima accensione del Raspberry Pi 2, eseguire `~/StarFinder/update.sh` per allineare `/home/pi/StarFinder` e riavviare `starfinder.service`.
-
----
-
-## 2. Architettura Hardware
-
-| Componente | Modello / Specifica | Interfaccia / Note |
-| :--- | :--- | :--- |
-| **SBC** | Raspberry Pi 2 Model B (Raspberry Pi OS) | Alimentazione 5V stabilizzata via Micro-USB (`≥ 2A`) |
-| **Sensore Ottico** | Camera CSI OV5647 (5 MP) con obiettivo M12 | Due profili ottici supportati a caldo: **Standard (~60° FOV)** e **Wide / LED IR smontabili (~77° FOV)** |
-| **Sensore Inerziale (IMU)** | GY-521 / MPU-6050 (Accel + Gyro 6-DoF) | Bus I2C1 (`/dev/i2c-1`, indirizzo `0x68`); supporta qualsiasi orientamento meccanico nel box (anche capovolto con `Roll ≈ ±180°`) |
-| **Connettività** | Wi-Fi USB (`wlan0`, NetworkManager / `nmcli`) | Switch automatico tra le ultime 10 reti note (Modalità Casa) e HotSpot `StarFinder-AP` (`192.168.4.1`, Modalità Campo) |
-| **Montaggio Meccanico** | Slitta Vixen Maschio (`VIXEN_M`) su basetta Femmina (`VIXEN_F`) | Contenitore 3D modulare in PETG fissato sul tubo del telescopio Dobson |
+- **Versione:** `v0.4.2` (centralizzata in `VERSION`, allineata in `pi-server/build_db.py`, `pwa-client/js/app.js`, `pwa-client/index.html`, `pwa-client/sw.js`, `README.md`, `CHANGELOG.md`)
+- **Licenza:** Proprietaria / Solo uso personale non commerciale (`All Rights Reserved`, `Copyright (c) 2026 debartoloa`) in `LICENSE`, con attribuzioni open-source integrali in `THIRD_PARTY_NOTICES.md`.
+- **Architettura Hardware:**
+  - **SBC:** Raspberry Pi 2 Model B (5V ≥ 2A Micro-USB)
+  - **Ottica:** Camera CSI OV5647 (5 MP) — profili DB selezionabili a caldo: `fov30` (`15°–40°`), `fov60` (`50°–65°`), `fov77` (`66°–88°`)
+  - **IMU:** GY-521 / MPU-6050 su I2C1 (`0x68`, solo `smbus2` MIT)
+  - **Motori (opzionale):** modulo esterno **StarDrive** (ESP32-S3 + 2× TMC2209) via USB CDC NDJSON (`115200` baud, `/dev/ttyACM0` / `/dev/ttyUSB0`, `DTR=True`, `RTS=False`)
+  - **Connettività:** Wi-Fi USB (`wlan0`, auto-switch tra 10 reti note e HotSpot `StarFinder-AP` `192.168.4.1`)
+- **Struttura Software:**
+  - `pi-server/`: `ws_server.py` (HTTP/WS :80 + HTTPS/WSS :443), `motor_transport.py`, `motor_controller.py`, `plate_solver.py`, `build_db.py`, `camera_capture.py`, `imu_mpu6050.py`, `network_manager.py`, `guider.py`.
+  - `pwa-client/`: PWA 100% Vanilla HTML/CSS/JS tema OLED night-vision rosso (4 tab: `Push-To`, `Catalogo`, `Live`, `Setup`, Wake Lock, card StarDrive sempre visibili in `Setup` e `Push-To`, card `Informazioni & Licenza`).
+  - `tests/`: suite diagnostica CLI (`run_all.sh`, `test_goto_closed_loop.py`, `test_plate_solve_images.py`, `test_dual_loop.py`, `test_network_manager.py`, `test_live_preview.py`, `test_pwa_assets_and_bootstrap.py`) + dataset `tests/sample_sky/`.
+  - `hardware/`: enclosure `.3mf` e anteprime (`enclosure/`), schema pinout originale SVG (`wiring/img/raspberry-pi-2-model-b-pinout.svg`).
+  - `docs/`: protocollo WS/REST (`PROTOCOLLO_WEBSOCKET.md`), manuale tascabile A6 12 pagine & booklet A4 (`docs/manual/`), logo (`docs/assets/starfinder_logo.jpg`).
 
 ---
 
-## 3. Architettura Software
+## 2. Completato nell'Ultima Sessione
 
-### 3.1 Backend Python (`pi-server/`)
-Gestito dal servizio systemd `starfinder.service` con ambiente virtuale `pi-server/venv` (`--system-site-packages` per `python3-picamera2`).
-
-- **`ws_server.py`**:
-  - Doppio listener simultaneo nello stesso event loop `aiohttp`: **HTTP/WS (porta `80`)** e **HTTPS/WSS (porta `443`)** con certificato autofirmato (`/etc/starfinder/ssl/cert.pem`, scaricabile da `/cert` o `/starfinder.crt`).
-  - **Architettura a doppio loop asincrono**:
-    - *Loop IMU ad alta frequenza* (parallelo e non bloccante): legge sempre l'MPU-6050 reale su `0x68` se presente (anche in `--simulate`), garantendo fluidità del mirino Push-To.
-    - *Loop Camera + Plate Solver notturno* a `1.0 FPS` fisso (`800 ms`, `AnalogueGain = 8.0`) con filtro anti-mosso giroscopico (`slewing: true` se velocità angolare `> 3.0 °/s`).
-  - **Live Preview on-demand**: comando WebSocket `{"type": "set_preview", "enabled": true|false}` (default `false`); quando attivo invia `preview_frame` JPEG base64 (`≤ 480×360`, q=65) e `solver_debug` (`detected_stars`, `matched_stars`, `matched_asterisms`, `reasoning_steps`).
-  - **API REST principali**: `/api/network/status`, `/api/wifi/scan`, `/api/wifi/connect`, `/api/network/hotspot`, `/api/system/update`, `/api/camera/profile` (`GET`/`POST` per switch a caldo tra `fov60` e `fov77`).
-- **`imu_mpu6050.py`**:
-  - Azimut calcolato tramite proiezione scalare del vettore giroscopico sul versore gravità $\hat{g}$, wrap-around angolare sul Roll per sensore capovolto, deadband anti-deriva e calibrazione opzionale `pi-server/data/imu_mount.json`.
-- **`plate_solver.py` & database (`pi-server/data/`)**:
-  - Cataloghi asterismi precompilati `starfinder_fov60.npz` e `starfinder_fov77.npz` (generati da `build_db.py`).
-  - Filtri anti-falsi-positivi: sanity check Altitudine rispetto all'accelerometro (scarto se $|\Delta\text{Alt}| > 15^\circ$ o $\text{Alt} < -5^\circ$), filtro anti-teletrasporto (`> 10°` a telescopio fermo) e soglia `min_inliers >= 6`.
-- **`network_manager.py`**:
-  - Supervisore resiliente a 3 fasi: attesa 15s al boot per aggancio a una delle ultime 10 reti note → attivazione automatica HotSpot `StarFinder` (`192.168.4.1`) → monitoraggio client (`iw dev wlan0 station dump`, mai interrotto con utenti connessi; dopo 3 minuti senza client scansiona e riconnette solo se vede un SSID noto) + fallback a 20–30s su perdita segnale o password errata.
-- **`motor_transport.py` & `motor_controller.py` (Modulo opzionale StarDrive `v0.3.0`):**
-  - Trasporto astratto `MotorTransport` con `UsbSerialTransport` (115200 baud NDJSON, auto-scan `/dev/starfinder_motors` / `/dev/ttyACM*` / `/dev/ttyUSB*`, DTR/RTS safe, hot-plug reconnect), stub `WifiMotorTransport` e `SimulatedMotorTransport`.
-  - FSM GoTo ad anello chiuso (`DISCONNECTED` → `IDLE` → `SLEWING` → `SETTLING` → `VERIFYING` → `NUDGING` max 3× → `TRACKING` / `ERROR`), soglia `0.08°`, aggiornamento tracking Alt-Az ogni 2s e calibrazione passo da cielo.
-- **`camera_capture.py`**: acquisizione tramite `picamera2` (primario) con fallback e modalità `--simulate`.
-- **`setup_pi.sh` / `install.sh` / `update.sh`**: provisioning idempotente (dipendenze `apt` incluso `python3-picamera2`, certificato SSL SAN 10 anni, riavvio automatico `starfinder.service` e verifica porte `80`/`443`).
-
-### 3.2 Frontend PWA (`pwa-client/`)
-Stack **100% Vanilla HTML5 / CSS3 / JS ES6+** (zero build step, zero framework), tema notturno rosso astronomico, installabile su iOS/Android (`manifest.json`, `sw.js`, `.well-known/assetlinks.json`, icone HD `icon-192.png`, `icon-512.png`, `icon-512-maskable.png`, `apple-touch-icon.png`, `favicon.svg`).
-
-- **Header persistente**: stato connessione WS/WSS, pillola cliccabile stato rete (**`CAMPO · Hotspot`** vs **`CASA · <SSID>`**), pillola **Screen Wake Lock** (schermo sempre acceso con re-acquire su `visibilitychange`).
-- **4 Schede nella barra inferiore**:
-  1. **`Push-To`**: mirino astronomico night-vision, frecce direzionali Alt/Az, fusione IMU + Plate Solver, calibrazione 1-Stella.
-  2. **`Live`**: preview camera on-demand con `<canvas>` overlay (stelle rilevate, inliers confermati, asterismi/triangoli, nomi stelle) e pannello testuale *"Ragionamento Plate Solver"* + pausa/controlli esposizione/gain.
-  3. **`Catalogo`**: ricerca Messier/NGC/Stelle con filtro *"Solo sopra l'orizzonte"*.
-  4. **`Setup`**: selettore **Ottica Camera (FOV 60° / 77°)**, segmented control **Connettività (`CAMPO` vs `CASA / AGGIORNA`)** con scansione Wi-Fi e pulsante OTA, acquisizione GPS HTTPS con persistenza `localStorage`.
-
-### 3.3 Suite Diagnostica CLI (`tests/`)
-Tutti gli script Python importano `tests/_venv_bootstrap.py` per auto-attivare trasparentemente `pi-server/venv/bin/python3` anche se lanciati con `python3` di sistema.
-
-- `tests/run_all.sh` — orchestratore automatico (avvia `starfinder.service` per test rete, poi lo ferma per test hardware esclusivi e ripristina lo stato iniziale via `trap EXIT`; supporta `--interactive` / `--orientation` e `--axes`).
-- `tests/test_pwa_connection.py` — HTTP 80, HTTPS 443, WebSocket WS/WSS, `/api/camera/profile`, presenza `.npz`.
-- `tests/test_mpu6050.py`, `tests/test_mpu_orientation.py`, `tests/test_imu_axes.py` — diagnostica bus I2C `0x68`, orientamento 3D e test guidati Altitudine (`≥ 45°`) e Azimut (`≥ 90°`).
-- `tests/test_camera.py`, `tests/test_camera_live.py` — scatto test + streaming MJPEG live su porta `8888` con `--fps` CLI e controllo FPS a caldo (`POST /api/fps`).
-- `tests/test_dual_loop.py`, `tests/test_live_preview.py`, `tests/test_network_manager.py`, `tests/test_pwa_assets_and_bootstrap.py` — test unitari e di integrazione backend/PWA.
+- **`v0.3.0` — Integrazione opzionale StarDrive (Closed-Loop GoTo):** livello astratto `MotorTransport` (`UsbSerialTransport`, stub `WifiMotorTransport`, `SimulatedMotorTransport`), FSM `MotorController` (`SLEWING` → `SETTLING` → `VERIFYING` → `NUDGING` max 3× → `TRACKING`/`ERROR`), integrazione in `ws_server.py` e simulatore browser.
+- **`v0.3.1` — OTA con versione semantica:** introdotto `VERSION`, endpoint `GET /api/update/check` (alias `/api/system/update/check`), messaggi PWA/backend basati su `v0.x.x` al posto dell'hash Git.
+- **`v0.3.2` — Audit licenze e conformità:** creati `LICENSE` (proprietaria non commerciale) e `THIRD_PARTY_NOTICES.md` (testi integrali MIT, MIT-CMU, BSD-2/3-Clause, Apache-2.0); rimossi `python3-smbus` (GPL-2.0), `websockets` e mirror `brickbots/PiFinder`; sostituito il pinout JPG con schema vettoriale SVG originale; aggiornato manuale A6 e rigenerato booklet A4.
+- **`v0.3.3` — Safety lock `DRIVE TO` & Joystick a 8 vie:** blocco di sicurezza `aligned == True` (Plate Solve o Sync 1-Stella via `SET_ALIGNMENT`) sia backend sia UI; pad joystick touch 3×3 con 4 direzioni cardinali + 4 diagonali simultanee (`move_rel` con `d_az` + `d_alt`), pulsante `STOP` centrale e Wake Lock automatico.
+- **`v0.4.0` — Modalità Test Immagini Statiche del Cielo:** `CameraCapture` con `source = "camera" | "test_image"`, API `GET /api/camera/test-images`, `POST /api/camera/test-image` (upload PNG/JPG o sample) e `POST /api/camera/source`, dataset `tests/sample_sky/` (7 foto reali + 2 riferimenti sintetici 60°), banner `MODALITÀ TEST IMMAGINE` nella tab `Live`, test `tests/test_plate_solve_images.py`.
+- **`v0.4.1` — Timeout 8000 ms, preprocessing & DB `fov30`:** timeout regolabile `1000–10000 ms` (default `8000 ms`) per immagini statiche, conversione 8-bit grayscale + resize max `1024 px` + sottrazione mediana locale 16×16, nuovo profilo `fov30` (`15°–40°`), visualizzazione range FOV in UI e ritaglio ~10° `ursa_major_crop_10deg.jpg`.
+- **`v0.4.2` — Ottimizzazioni solver & completamento ESP32-S3 StarDrive:** priorità ai triangoli di stelle più brillanti, hot-reload DB immediato su immagini di test attive, ripristino garantito `fov60` in `test_plate_solve_images.py`, fix `DTR=True`/`RTS=False` per USB CDC ESP32-S3, NDJSON con `"id": N` (`ping`, `get_config`, `set_config`, `slew`, `move_rel` + `speed_deg_s`, `track`, `stop`), REST `/api/stardrive/*` (`status`, `connect`, `config`, `slew`, `nudge`, `stop`) e card **"Motori & GoTo (StarDrive)"** (`Setup`) e **"Controllo Motori StarDrive"** (`Push-To`) rese **sempre visibili**.
+- **Test CLI verificati (tutti exit code 0):** `test_goto_closed_loop.py`, `test_pwa_assets_and_bootstrap.py`, `test_plate_solve_images.py`, `test_dual_loop.py`, `test_network_manager.py --unit-only`.
 
 ---
 
-## 4. Enclosure 3D (`hardware/enclosure/`)
+## 3. Problemi Noti / Attenzioni Operative
 
-Tutti i modelli meccanici pronti allo slicing sono versionati in `hardware/enclosure/stl/` con relative anteprime isometriche in `hardware/enclosure/previews/` e vista esplosa in `hardware/enclosure/assembly_exploded.jpg`:
-
-| File `.3mf` | Componente | Anteprima |
-| :--- | :--- | :--- |
-| `stl/VIXEN_F.3mf` | Basetta / Morsetto a coda di rondine Vixen Femmina (su telescopio) | `previews/VIXEN_F.png` |
-| `stl/VIXEN_M.3mf` | Barra a coda di rondine Vixen Maschio (sotto il box) | `previews/VIXEN_M.png` |
-| `stl/star_finder_box_base.3mf` | Guscio inferiore Raspberry Pi 2 + MPU-6050 | `previews/star_finder_box_base.png` |
-| `stl/star_finder_box_cap.3mf` | Coperchio superiore con feritoia cavo flat CSI | `previews/star_finder_box_cap.png` |
-| `stl/star_finder_cam_box.3mf` | Alloggiamento camera OV5647 | `previews/star_finder_cam_box.png` |
-| `stl/star_finder_cam_cap.3mf` | Coperchio posteriore camera | `previews/star_finder_cam_cap.png` |
-
-Dettagli su dimensioni reali (`X × Y × Z` mm), orientamento sul piatto e parametri di stampa (PETG, layer 0.2 mm, infill 20–30%) sono documentati in `hardware/enclosure/README.md`. La cartella `hardware/enclosure/cad/` è predisposta per eventuali sorgenti `.f3d` / `.step`.
+- **Nessun accesso diretto al Raspberry Pi:** l'aggiornamento sul Pi viene eseguito manualmente dall'utente tramite `~/StarFinder/update.sh`.
+- **Database FOV stretti (~10°):** i frame reali a campo stretto (`~10° FOV`) in `tests/sample_sky/` mostrano correttamente l'estrazione stelle ma richiedono un database dedicato a quel FOV per il match astrometrico (attualmente disponibili `fov30` `15°–40°`, `fov60` `50°–65°`, `fov77` `66°–88°`).
+- **Versioning:** restare in pre-release `v0.x.x` fino a conferma esplicita post-test sul campo prima di promuovere a `v1.0.0`.
 
 ---
 
-## 5. Manuale d'Uso Tascabile A6 (`docs/manual/`)
+## 4. Prossimi Passi Prioritari
 
-Manuale completo pronto per la stampa commerciale (**A6 verticale `105mm × 148mm`, 12 pagine**):
-
-- `docs/manual/manual_a6.html` + `docs/manual/manual_a6.css` — sorgente HTML/CSS print-ready (verificato a 12 pagine esatte senza overflow).
-- `docs/manual/manual_a6_booklet_a4.html` — imposizione **4-up su 3 fogli A4 fronte-retro** (6 facciate → 2 libretti A6 completi per stampa).
-- `docs/manual/build_manual.py` — script zero-dipendenze che rigenera i QR Code SVG (`assets/qr_wifi.svg`, `assets/qr_pwa.svg`) e l'imposizione A4.
-- `docs/manual/assets/` — illustrazioni tecniche (`cover_illustration.jpg`, `assembly_exploded.jpg`), 4 screenshot mobile reali della PWA (`pwa_pushto.png`, `pwa_live.png`, `pwa_catalogo.png`, `pwa_setup.png`) e i 2 QR SVG.
-- `docs/manual/README.md` — istruzioni di rigenerazione e stampa PDF.
-
----
-
-## 6. Prossimi Passi Aperti
-
-1. **Sincronizzazione sul Raspberry Pi 2 (`192.168.8.90`):**
-   - Eseguire `~/StarFinder/update.sh` per portare sul Pi le modifiche `v0.2.8` e `v0.2.9` (fix IMU 3D, sanity check solver, Wake Lock, icone e tab `Live`).
-   - Eseguire `~/StarFinder/tests/run_all.sh` e `~/StarFinder/tests/run_all.sh --axes` per validare sul dispositivo fisico l'orientamento 3D dell'MPU-6050 nel box definitivo.
-2. **Calibrazione & Test sul Campo (Notturno):**
-   - Eseguire la messa a fuoco fine all'infinito della ghiera M12 della OV5647 utilizzando la nuova tab **`Live`** (o `test_camera_live.py --fps 10`).
-   - Verificare sotto cielo stellato reale il tasso di aggancio del plate solver con entrambi gli obiettivi (`60°` e `77°`), confermando le soglie (`800 ms`, gain `8.0`, `min_inliers >= 6`, sanity check `15°`, slew `3.0 °/s`).
-   - Calibrare eventuale `pitch_offset_deg` / `yaw_sign` in `pi-server/data/imu_mount.json` sul tubo Dobson.
-3. **Stampa & Verifica Manuale A6:**
-   - Stampare una copia di prova da `docs/manual/manual_a6_booklet_a4.html` (A4 fronte-retro lato lungo) per verificare margini, piegatura e leggibilità dei QR Code su smartphone iOS/Android.
-4. **Rilascio Stabile `v1.0.0` (solo dopo test sul campo):**
-   - Eventuale aggiunta dei sorgenti CAD (`.f3d`/`.step`) in `hardware/enclosure/cad/`.
-   - Solo dopo conferma esplicita post-test notturno sul campo, promuovere `APP_VERSION`, `CHANGELOG.md` e tag Git da `v0.2.x` a `v1.0.0`.
+1. Eseguire `~/StarFinder/update.sh` sul Raspberry Pi 2 per allineare `/home/pi/StarFinder` a `v0.4.2` (`e58dc20`), verificare `GET /api/stardrive/status` e la connessione USB con l'ESP32-S3 su `/dev/ttyACM0` (`DTR=True`) dalla scheda **Setup**.
+2. Testare sul dispositivo fisico **StarDrive** il blocco di sicurezza `DRIVE TO` (prima/dopo `Plate Solve` o `SYNC`), il joystick a 8 direzioni (incluso diagonale simultaneo), lettura/salvataggio parametri NVS (`set_config`) ed eseguire `~/StarFinder/tests/run_all.sh`.
+3. Eseguire calibrazione e test notturno sul campo: fuoco infinito OV5647 dalla tab `Live`, tasso di aggancio plate solver sui profili `fov60`/`fov77`/`fov30`, Sync 1-Stella e GoTo ad anello chiuso con inseguimento siderale.
+4. Stampare e verificare `docs/manual/manual_a6_booklet_a4.html` (A4 fronte-retro) e valutare la promozione a `v1.0.0` solo dopo conferma post-test.
