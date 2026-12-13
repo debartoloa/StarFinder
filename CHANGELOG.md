@@ -12,6 +12,14 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
   - Controllo automatico `vcgencmd get_throttled` con avviso esplicito in caso di undervoltage (`0x50000` o bit di undervoltage attivi).
 - Aggiornati `README.md` e `docs/INSTALL_RASPBERRY_PI.md` con diagnostica alimentazione e URL coerenti (`http://<ip>/`, `http://192.168.4.1/`, `http://starfinder.local/`).
 
+## [v0.4.2] - 2026-12-13
+
+### Fixed
+- **Priorità Stelle Brillanti, Hot-Reload DB & Ripristino Profilo nei Test (`pi-server/`, `tests/`):**
+  - **`pi-server/plate_solver.py`:** ordinata la ricerca dei triangoli in ordine stretto di luminosità (prima tutti i triangoli tra le stelle più brillanti per flusso, fino a mag ~4.7), scalato `min_sep`/`max_sep` in proporzione al FOV attivo (`fov30`/`fov60`/`fov77`) e limitati i centroidi passati a `tetra3` ai 20 più luminosi per evitare stalli su foto reali ricche di stelle deboli.
+  - **`pi-server/ws_server.py`:** al cambio profilo da Setup (`set_camera_profile`), azzerati `_last_valid_solve` / `_imu_anchor` e rieseguito immediatamente il plate solving in memoria se è attiva un'immagine di test (`source == "test_image"`), senza richiedere riavvio del servizio.
+  - **`tests/test_plate_solve_images.py`:** garantito il ripristino automatico al profilo `fov60` in un blocco `try...finally` (anche se `camera_profile.json` era rimasto su `fov30`) e aggiunta la verifica dell'hot-switch `fov30`.
+
 ## [v0.4.1] - 2026-12-13
 
 ### Added

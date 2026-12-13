@@ -626,8 +626,9 @@ class PlateSolver:
     ) -> Dict[str, object]:
         t0 = time.perf_counter()
         eff_timeout = float(solve_timeout if solve_timeout is not None else self.solve_timeout)
-        # Tetra3 expects (y, x) centroids
-        centroids_yx = centroids_xy[:, ::-1]
+        # Tetra3 expects (y, x) centroids sorted by brightness (flux descending);
+        # cap to top 20 brightest stars so faint background stars don't stall pattern search
+        centroids_yx = centroids_xy[:20, ::-1]
         res = self._tetra3.solve_from_centroids(
             star_centroids=centroids_yx,
             size=size_hw,
@@ -812,8 +813,8 @@ class PlateSolver:
         # Tolerance for ratio matching & FOV gate scale
         ratio_tol = max(self.match_max_error * 2.5, 0.012)
         dmax_rel_tol = (self.fov_max_error / max(fov_est, 1.0)) + 0.04
-        min_sep = math.radians(2.8)
-        max_sep = math.radians(44.0)
+        min_sep = math.radians(max(1.2, min(2.8, fov_est * 0.045)))
+        max_sep = math.radians(min(58.0, max(25.0, fov_est * 0.85)))
         bins = self.hash_bins
         bin_radius = max(1, int(math.ceil(ratio_tol * bins)))
 
@@ -827,27 +828,29 @@ class PlateSolver:
         candidates_tested = 0
         timed_out = False
 
-        # Iterate over brightest image star triangles
-        for a in range(m):
+        # Iterate query triangles in strict brightness-rank order:
+        # test all triangles among the top 3, 4, 5, 6... brightest centroids first
+        # (prevents faint background stars from delaying or drowning bright constellation patterns)
+        for c in range(2, m):
             if (time.perf_counter() - t0) * 1000.0 > eff_timeout:
                 timed_out = True
                 break
-            for b in range(a + 1, m):
-                d_ab = float(ang_mat[a, b])
-                if d_ab < min_sep or d_ab > max_sep:
+            for a in range(c):
+                d_ac = float(ang_mat[a, c])
+                if d_ac < min_sep or d_ac > max_sep:
                     continue
-                for c in range(b + 1, m):
+                for b in range(a + 1, c):
                     if (time.perf_counter() - t0) * 1000.0 > eff_timeout:
                         timed_out = True
                         break
 
+                    d_ab = float(ang_mat[a, b])
                     d_bc = float(ang_mat[b, c])
-                    d_ac = float(ang_mat[a, c])
                     if (
-                        d_bc < min_sep
+                        d_ab < min_sep
+                        or d_ab > max_sep
+                        or d_bc < min_sep
                         or d_bc > max_sep
-                        or d_ac < min_sep
-                        or d_ac > max_sep
                     ):
                         continue
 

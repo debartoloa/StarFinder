@@ -155,47 +155,74 @@ def run_api_test_image_e2e() -> None:
                 time.sleep(0.25)
         assert ready, "ws_server --simulate non pronto entro 10s"
 
-        # 1. GET /api/camera/profile (verify fov30/fov60/fov77, fov_range & default 8000ms timeout)
+        def _post_profile(profile_id: str) -> Dict[str, Any]:
+            req_p = urllib.request.Request(
+                f"http://{host}:{port}/api/camera/profile",
+                data=json.dumps({"profile": profile_id}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req_p, timeout=30) as r:
+                return json.loads(r.read().decode("utf-8"))
+
+        # 1. GET /api/camera/profile (verify fov30/fov60/fov77 & default 8000ms timeout)
         with urllib.request.urlopen(f"http://{host}:{port}/api/camera/profile", timeout=5) as r:
             prof_info = json.loads(r.read().decode("utf-8"))
-        assert prof_info.get("ok") is True and prof_info.get("fov_range") == "50°–65°", prof_info
+        assert prof_info.get("ok") is True, prof_info
         assert prof_info.get("test_solve_timeout_ms") == 8000, prof_info
         prof_ids = [p["id"] for p in prof_info.get("profiles", [])]
         assert "fov30" in prof_ids and "fov60" in prof_ids and "fov77" in prof_ids, prof_ids
 
-        # 2. GET /api/camera/test-images
-        with urllib.request.urlopen(f"http://{host}:{port}/api/camera/test-images", timeout=5) as r:
-            listing = json.loads(r.read().decode("utf-8"))
-        assert listing.get("ok") is True, listing
-        names = [i["filename"] for i in listing.get("images", [])]
-        assert "orion_fov60_synthetic.png" in names and "ursa_major_crop_10deg.jpg" in names, names
+        try:
+            # Ensure fov60 is active for the 60-deg reference test image (even if camera_profile.json was on fov30)
+            if prof_info.get("active_profile") != "fov60":
+                prof_info = _post_profile("fov60")
+            assert prof_info.get("active_profile") == "fov60" and prof_info.get("fov_range") == "50°–65°", prof_info
 
-        # 3. POST /api/camera/test-image (sample + custom solve_timeout_ms)
-        req = urllib.request.Request(
-            f"http://{host}:{port}/api/camera/test-image",
-            data=json.dumps({"sample": "orion_fov60_synthetic.png", "solve_timeout_ms": 8000}).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=10) as r:
-            res = json.loads(r.read().decode("utf-8"))
-        assert res.get("ok") is True, res
-        assert res["camera_source"]["source"] == "test_image", res
-        assert res["telemetry"]["solved"] is True, res
-        assert res["telemetry"]["alt"] is not None and res["telemetry"]["az"] is not None, res
-        assert res["aligned"] is True, "L'immagine di test risolta deve sbloccare aligned=True!"
+            # 2. GET /api/camera/test-images
+            with urllib.request.urlopen(f"http://{host}:{port}/api/camera/test-images", timeout=5) as r:
+                listing = json.loads(r.read().decode("utf-8"))
+            assert listing.get("ok") is True, listing
+            names = [i["filename"] for i in listing.get("images", [])]
+            assert "orion_fov60_synthetic.png" in names and "ursa_major_crop_10deg.jpg" in names, names
 
-        # 3. Restore live camera via POST /api/camera/source
-        req2 = urllib.request.Request(
-            f"http://{host}:{port}/api/camera/source",
-            data=json.dumps({"source": "camera"}).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        with urllib.request.urlopen(req2, timeout=10) as r:
-            res2 = json.loads(r.read().decode("utf-8"))
-        assert res2.get("ok") is True and res2["camera_source"]["source"] == "camera", res2
-        print("[OK] API /api/camera/test-images, /api/camera/test-image e ripristino camera verificati.")
+            # 3. POST /api/camera/test-image (sample + custom solve_timeout_ms)
+            req = urllib.request.Request(
+                f"http://{host}:{port}/api/camera/test-image",
+                data=json.dumps({"sample": "orion_fov60_synthetic.png", "solve_timeout_ms": 8000}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=15) as r:
+                res = json.loads(r.read().decode("utf-8"))
+            assert res.get("ok") is True, res
+            assert res["camera_source"]["source"] == "test_image", res
+            assert res["telemetry"]["solved"] is True, res
+            assert res["telemetry"]["alt"] is not None and res["telemetry"]["az"] is not None, res
+            assert res["aligned"] is True, "L'immagine di test risolta deve sbloccare aligned=True!"
+
+            # 4. Hot-switch profile to fov30 and verify DB range updates in memory without restart
+            prof30 = _post_profile("fov30")
+            assert prof30.get("ok") is True and prof30.get("active_profile") == "fov30", prof30
+            assert prof30.get("fov_range") == "15°–40°", prof30
+
+            # 5. Restore live camera via POST /api/camera/source
+            req2 = urllib.request.Request(
+                f"http://{host}:{port}/api/camera/source",
+                data=json.dumps({"source": "camera"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req2, timeout=10) as r:
+                res2 = json.loads(r.read().decode("utf-8"))
+            assert res2.get("ok") is True and res2["camera_source"]["source"] == "camera", res2
+            print("[OK] API /api/camera/test-images, /api/camera/test-image, hot-switch fov30 e ripristino camera verificati.")
+        finally:
+            # Always restore default profile fov60 so subsequent tests never inherit fov30
+            try:
+                _post_profile("fov60")
+            except Exception:
+                pass
     finally:
         proc.terminate()
         try:

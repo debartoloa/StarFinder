@@ -459,6 +459,8 @@ class StarFinderServer:
                 self.db_path = target_db
                 self.active_profile_id = pid
                 self._custom_db_override = False
+                self._last_valid_solve = None
+                self._imu_anchor = None
                 if self.camera is not None and self.camera._renderer is not None:
                     self.camera.fov_deg = fov_est
                     self.camera._renderer.fov_deg = fov_est
@@ -468,6 +470,13 @@ class StarFinderServer:
             self.last_telemetry["fov_deg"] = fov_est
             self.last_telemetry["camera_profile"] = pid
             await self.broadcast(self.last_telemetry)
+
+            # If a static test sky image is active, re-solve immediately with the newly loaded DB
+            if self.camera is not None and getattr(self.camera, "source", "camera") == "test_image":
+                wait_timeout = max(12.0, (self.test_solve_timeout_ms / 1000.0) + 4.0)
+                await self._force_immediate_plate_solve(timeout_s=wait_timeout)
+                await self.broadcast(self.motors.get_status())
+
             logger.info("Hot-switched camera profile -> %s (FOV=%.1f°, DB=%s)", pid, fov_est, target_db.name)
             return self.get_camera_profile_info()
 
