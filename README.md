@@ -1,4 +1,4 @@
-# StarFinder (`v0.3.1`)
+# StarFinder (`v0.3.2`)
 
 Sistema open-source di puntamento astronomico **Push-To** basato su **plate solving offline**, progettato per funzionare su hardware compatto a basso costo (**Raspberry Pi 2 Model B** + camera **OV5647 NoIR** con supporto multi-ottica **FOV 60° Standard** e **FOV 77° Wide / LED IR smontabili**) e controllabile da qualsiasi smartphone o tablet tramite una **Progressive Web App (PWA)** ottimizzata per la visione notturna.
 
@@ -43,7 +43,7 @@ StarFinder/
 ├── pwa-client/                 # Frontend PWA Vanilla HTML5 / CSS3 / ES6+ JS (zero framework)
 │   ├── index.html              # Interfaccia OLED Pure Black (#000000) + Night Red (#FF1E1E)
 │   ├── manifest.json           # Manifest PWA store-ready (standalone, icone & screenshot)
-│   ├── sw.js                   # Service Worker Network-First (starfinder-v0.3.1)
+│   ├── sw.js                   # Service Worker Network-First (starfinder-v0.3.2)
 │   ├── css/style.css           # Stili Night Vision, dimmer globale e safe-area iOS Standalone
 │   └── js/
 │       ├── app.js              # Controller UI, FSM, WebSocket client, Wake Lock & Simulatore interno
@@ -225,4 +225,9 @@ sudo systemctl stop starfinder
 
 ## Licenza
 
-Progetto open-source rilasciato sotto licenza **MIT**.
+**Proprietaria — Uso Personale Non Commerciale (`All Rights Reserved`, `Copyright (c) 2026 debartoloa`).**
+
+Il codice sorgente, la documentazione, gli schemi hardware e i file CAD/3D del contenitore sono di proprietà esclusiva dell'autore. L'uso è consentito solo per scopi personali, didattici e hobbistici non commerciali; è vietata qualsiasi riproduzione, distribuzione, modifica o sfruttamento commerciale senza autorizzazione scritta.
+
+- Testo completo della licenza: [LICENSE](./LICENSE)
+- Componenti open-source di terze parti e attribuzioni scientifiche: [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)

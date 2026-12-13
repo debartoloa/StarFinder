@@ -28,7 +28,7 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
-APP_VERSION = "v0.3.1"
+APP_VERSION = "v0.3.2"
 DEFAULT_DATA_DIR = Path(__file__).resolve().parent / "data"
 DEFAULT_OUTPUT = DEFAULT_DATA_DIR / "starfinder_fov60.npz"
 
@@ -59,7 +59,7 @@ CAMERA_PROFILES: Dict[str, Dict[str, object]] = {
 
 HIPPARCOS_URLS = [
     "https://cdsarc.cds.unistra.fr/ftp/cats/I/239/hip_main.dat",
-    "https://raw.githubusercontent.com/brickbots/PiFinder/release/astro_data/hip_main.dat",
+    "https://cdsarc.u-strasbg.fr/ftp/cats/I/239/hip_main.dat",
 ]
 
 logging.basicConfig(

@@ -38,13 +38,8 @@ def _open_smbus(bus_num: int):
         from smbus2 import SMBus  # type: ignore
 
         return SMBus(bus_num), "smbus2"
-    except ImportError:
-        try:
-            from smbus import SMBus  # type: ignore
-
-            return SMBus(bus_num), "smbus"
-        except ImportError as exc:
-            raise RuntimeError("Nessuna libreria smbus2 o smbus installata nel Python corrente.") from exc
+    except ImportError as exc:
+        raise RuntimeError("Libreria smbus2 non installata nel Python corrente (pip install smbus2).") from exc
 
 
 def main() -> int:

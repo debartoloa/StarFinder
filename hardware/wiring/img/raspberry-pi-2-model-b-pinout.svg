@@ -1,0 +1,174 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 520" width="860" height="520" role="img" aria-labelledby="title desc">
+  <title id="title">StarFinder — Raspberry Pi 2 Model B GPIO Pinout (I2C1 &amp; UART0)</title>
+  <desc id="desc">Custom schematic pinout of the Raspberry Pi 2 Model B 40-pin header highlighting the pins used by StarFinder for MPU-6050 (I2C1) and Meade LX200 (UART0).</desc>
+
+  <defs>
+    <style>
+      .bg { fill: #0d1117; }
+      .card { fill: #161b22; stroke: #30363d; stroke-width: 1.5; }
+      .title { fill: #f0f6fc; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; font-size: 20px; font-weight: 700; }
+      .subtitle { fill: #8b949e; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; font-size: 12.5px; }
+      .section { fill: #e6edf3; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; font-size: 13px; font-weight: 700; }
+      .pin-label { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; fill: #c9d1d9; }
+      .pin-label-hi { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; font-weight: 700; fill: #ffffff; }
+      .pin-num { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 9.5px; fill: #0d1117; font-weight: 700; text-anchor: middle; dominant-baseline: central; }
+      .pin-default { fill: #484f58; stroke: #8b949e; stroke-width: 1.2; }
+      .pin-3v3 { fill: #f59e0b; stroke: #fde68a; stroke-width: 1.8; }
+      .pin-i2c { fill: #3b82f6; stroke: #93c5fd; stroke-width: 1.8; }
+      .pin-uart { fill: #10b981; stroke: #6ee7b7; stroke-width: 1.8; }
+      .pin-gnd { fill: #ef4444; stroke: #fca5a5; stroke-width: 1.8; }
+      .pin-gnd-opt { fill: #7f1d1d; stroke: #ef4444; stroke-width: 1.4; stroke-dasharray: 2 1; }
+      .legend-text { fill: #c9d1d9; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; font-size: 11.5px; }
+      .wire-i2c { stroke: #3b82f6; stroke-width: 2.2; fill: none; }
+      .wire-3v3 { stroke: #f59e0b; stroke-width: 2.2; fill: none; }
+      .wire-gnd { stroke: #ef4444; stroke-width: 2.2; fill: none; }
+      .wire-uart { stroke: #10b981; stroke-width: 2.2; fill: none; }
+      .footer { fill: #6e7681; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; font-size: 10.5px; }
+    </style>
+  </defs>
+
+  <!-- Background -->
+  <rect class="bg" x="0" y="0" width="860" height="520" rx="14"/>
+
+  <!-- Title -->
+  <text class="title" x="30" y="38">StarFinder — Raspberry Pi 2 Model B (Header 40-Pin)</text>
+  <text class="subtitle" x="30" y="58">Collegamenti I2C1 (IMU MPU-6050 GY-521) e UART0 (Meade LX200 / DobsonPilot) — Livelli logici esclusivi 3.3V</text>
+
+  <!-- Center 40-pin Header Container -->
+  <rect class="card" x="260" y="78" width="160" height="398" rx="10"/>
+  <text class="section" x="340" y="100" text-anchor="middle">J8 (40-Pin)</text>
+
+  <!-- Left External Block: MPU-6050 (GY-521) -->
+  <rect class="card" x="30" y="88" width="180" height="175" rx="10"/>
+  <text class="section" x="120" y="112" text-anchor="middle">MPU-6050 (GY-521)</text>
+  <text class="subtitle" x="120" y="128" text-anchor="middle">Bus I2C1 · Indirizzo 0x68</text>
+  <text class="pin-label-hi" x="195" y="152" text-anchor="end">VCC (3.3V)</text>
+  <text class="pin-label-hi" x="195" y="176" text-anchor="end">SDA</text>
+  <text class="pin-label-hi" x="195" y="200" text-anchor="end">SCL</text>
+  <text class="pin-label-hi" x="195" y="224" text-anchor="end">GND</text>
+  <text class="pin-label" x="195" y="248" text-anchor="end">AD0 (opz. GND)</text>
+
+  <!-- Left Wires to Pins 1,3,5,9 -->
+  <path class="wire-3v3" d="M210,148 L242,148 L242,120 L316,120"/>
+  <path class="wire-i2c" d="M210,172 L236,172 L236,138 L316,138"/>
+  <path class="wire-i2c" d="M210,196 L230,196 L230,156 L316,156"/>
+  <path class="wire-gnd" d="M210,220 L224,220 L224,192 L316,192"/>
+
+  <!-- Left Legend Card -->
+  <rect class="card" x="30" y="290" width="180" height="145" rx="10"/>
+  <text class="section" x="46" y="314">Legenda Pin</text>
+  <circle class="pin-3v3" cx="52" cy="336" r="7"/>
+  <text class="legend-text" x="68" y="340">3.3V Alimentazione</text>
+  <circle class="pin-i2c" cx="52" cy="360" r="7"/>
+  <text class="legend-text" x="68" y="364">I2C1 (SDA / SCL)</text>
+  <circle class="pin-uart" cx="52" cy="384" r="7"/>
+  <text class="legend-text" x="68" y="388">UART0 (TXD / RXD 3.3V)</text>
+  <circle class="pin-gnd" cx="52" cy="408" r="7"/>
+  <text class="legend-text" x="68" y="412">GND Massa comune</text>
+
+  <!-- Right External Block: UART0 LX200 -->
+  <rect class="card" x="470" y="88" width="215" height="150" rx="10"/>
+  <text class="section" x="577" y="112" text-anchor="middle">Controller LX200 / DobsonPilot</text>
+  <text class="subtitle" x="577" y="128" text-anchor="middle">UART0 (/dev/serial0) · 3.3V 8N1</text>
+  <text class="pin-label-hi" x="485" y="156">GND</text>
+  <text class="pin-label-hi" x="485" y="182">RX (3.3V) ◄ TXD0</text>
+  <text class="pin-label-hi" x="485" y="208">TX (3.3V) ► RXD0</text>
+
+  <!-- Right Wires to Pins 6, 8, 10 -->
+  <path class="wire-gnd" d="M364,156 L445,156 L445,152 L470,152"/>
+  <path class="wire-uart" d="M364,174 L452,174 L452,178 L470,178"/>
+  <path class="wire-uart" d="M364,192 L459,192 L459,204 L470,204"/>
+
+  <!-- Right Warning / CSI Card -->
+  <rect class="card" x="470" y="265" width="360" height="170" rx="10"/>
+  <text class="section" x="488" y="290">Note Hardware Importanti</text>
+  <text class="legend-text" x="488" y="314">• Camera CSI (OV5647): connettore flat 15-pin tra</text>
+  <text class="legend-text" x="498" y="330">HDMI e jack audio (rinforzo blu lato Ethernet).</text>
+  <text class="legend-text" x="488" y="354">• Tutti i GPIO lavorano esclusivamente a 3.3V.</text>
+  <text class="legend-text" x="498" y="370">Mai collegare segnali 5V o RS-232 diretti.</text>
+  <text class="legend-text" x="488" y="394">• StarDrive (motori ESP32): collegamento diretto</text>
+  <text class="legend-text" x="498" y="410">via porta USB (/dev/ttyACM* / /dev/ttyUSB*).</text>
+
+  <!-- 20 Rows x 2 Columns Header Pins -->
+  <!-- Odd pins on left (x=316), Even pins on right (x=364), y = 120 + (row * 18) -->
+  <g id="pins">
+    <!-- Row 0: 1, 2 -->
+    <circle class="pin-3v3" cx="316" cy="120" r="7.5"/><text class="pin-num" x="316" y="120">1</text>
+    <text class="pin-label-hi" x="303" y="124" text-anchor="end">3.3V</text>
+    <circle class="pin-default" cx="364" cy="120" r="7"/><text class="pin-num" x="364" y="120">2</text>
+    <text class="pin-label" x="377" y="124">5V</text>
+
+    <!-- Row 1: 3, 4 -->
+    <circle class="pin-i2c" cx="316" cy="138" r="7.5"/><text class="pin-num" x="316" y="138">3</text>
+    <text class="pin-label-hi" x="303" y="142" text-anchor="end">SDA1</text>
+    <circle class="pin-default" cx="364" cy="138" r="7"/><text class="pin-num" x="364" y="138">4</text>
+    <text class="pin-label" x="377" y="142">5V</text>
+
+    <!-- Row 2: 5, 6 -->
+    <circle class="pin-i2c" cx="316" cy="156" r="7.5"/><text class="pin-num" x="316" y="156">5</text>
+    <text class="pin-label-hi" x="303" y="160" text-anchor="end">SCL1</text>
+    <circle class="pin-gnd" cx="364" cy="156" r="7.5"/><text class="pin-num" x="364" y="156">6</text>
+    <text class="pin-label-hi" x="377" y="160">GND</text>
+
+    <!-- Row 3: 7, 8 -->
+    <circle class="pin-default" cx="316" cy="174" r="7"/><text class="pin-num" x="316" y="174">7</text>
+    <text class="pin-label" x="303" y="178" text-anchor="end">GP4</text>
+    <circle class="pin-uart" cx="364" cy="174" r="7.5"/><text class="pin-num" x="364" y="174">8</text>
+    <text class="pin-label-hi" x="377" y="178">TXD0</text>
+
+    <!-- Row 4: 9, 10 -->
+    <circle class="pin-gnd" cx="316" cy="192" r="7.5"/><text class="pin-num" x="316" y="192">9</text>
+    <text class="pin-label-hi" x="303" y="196" text-anchor="end">GND</text>
+    <circle class="pin-uart" cx="364" cy="192" r="7.5"/><text class="pin-num" x="364" y="192">10</text>
+    <text class="pin-label-hi" x="377" y="196">RXD0</text>
+
+    <!-- Row 5..19 remaining pins (standard reference) -->
+    <circle class="pin-default" cx="316" cy="210" r="6.5"/><text class="pin-num" x="316" y="210">11</text><text class="pin-label" x="303" y="214" text-anchor="end">GP17</text>
+    <circle class="pin-default" cx="364" cy="210" r="6.5"/><text class="pin-num" x="364" y="210">12</text><text class="pin-label" x="377" y="214">GP18</text>
+
+    <circle class="pin-default" cx="316" cy="228" r="6.5"/><text class="pin-num" x="316" y="228">13</text><text class="pin-label" x="303" y="232" text-anchor="end">GP27</text>
+    <circle class="pin-gnd-opt" cx="364" cy="228" r="6.5"/><text class="pin-num" x="364" y="228">14</text><text class="pin-label" x="377" y="232">GND</text>
+
+    <circle class="pin-default" cx="316" cy="246" r="6.5"/><text class="pin-num" x="316" y="246">15</text><text class="pin-label" x="303" y="250" text-anchor="end">GP22</text>
+    <circle class="pin-default" cx="364" cy="246" r="6.5"/><text class="pin-num" x="364" y="246">16</text><text class="pin-label" x="377" y="250">GP23</text>
+
+    <circle class="pin-default" cx="316" cy="264" r="6.5"/><text class="pin-num" x="316" y="264">17</text><text class="pin-label" x="303" y="268" text-anchor="end">3.3V</text>
+    <circle class="pin-default" cx="364" cy="264" r="6.5"/><text class="pin-num" x="364" y="264">18</text><text class="pin-label" x="377" y="268">GP24</text>
+
+    <circle class="pin-default" cx="316" cy="282" r="6.5"/><text class="pin-num" x="316" y="282">19</text><text class="pin-label" x="303" y="286" text-anchor="end">GP10</text>
+    <circle class="pin-default" cx="364" cy="282" r="6.5"/><text class="pin-num" x="364" y="282">20</text><text class="pin-label" x="377" y="286">GND</text>
+
+    <circle class="pin-default" cx="316" cy="300" r="6.5"/><text class="pin-num" x="316" y="300">21</text><text class="pin-label" x="303" y="304" text-anchor="end">GP9</text>
+    <circle class="pin-default" cx="364" cy="300" r="6.5"/><text class="pin-num" x="364" y="300">22</text><text class="pin-label" x="377" y="304">GP25</text>
+
+    <circle class="pin-default" cx="316" cy="318" r="6.5"/><text class="pin-num" x="316" y="318">23</text><text class="pin-label" x="303" y="322" text-anchor="end">GP11</text>
+    <circle class="pin-default" cx="364" cy="318" r="6.5"/><text class="pin-num" x="364" y="318">24</text><text class="pin-label" x="377" y="322">GP8</text>
+
+    <circle class="pin-default" cx="316" cy="336" r="6.5"/><text class="pin-num" x="316" y="336">25</text><text class="pin-label" x="303" y="340" text-anchor="end">GND</text>
+    <circle class="pin-default" cx="364" cy="336" r="6.5"/><text class="pin-num" x="364" y="336">26</text><text class="pin-label" x="377" y="340">GP7</text>
+
+    <circle class="pin-default" cx="316" cy="354" r="6.5"/><text class="pin-num" x="316" y="354">27</text><text class="pin-label" x="303" y="358" text-anchor="end">ID_SD</text>
+    <circle class="pin-default" cx="364" cy="354" r="6.5"/><text class="pin-num" x="364" y="354">28</text><text class="pin-label" x="377" y="358">ID_SC</text>
+
+    <circle class="pin-default" cx="316" cy="372" r="6.5"/><text class="pin-num" x="316" y="372">29</text><text class="pin-label" x="303" y="376" text-anchor="end">GP5</text>
+    <circle class="pin-default" cx="364" cy="372" r="6.5"/><text class="pin-num" x="364" y="372">30</text><text class="pin-label" x="377" y="376">GND</text>
+
+    <circle class="pin-default" cx="316" cy="390" r="6.5"/><text class="pin-num" x="316" y="390">31</text><text class="pin-label" x="303" y="394" text-anchor="end">GP6</text>
+    <circle class="pin-default" cx="364" cy="390" r="6.5"/><text class="pin-num" x="364" y="390">32</text><text class="pin-label" x="377" y="394">GP12</text>
+
+    <circle class="pin-default" cx="316" cy="408" r="6.5"/><text class="pin-num" x="316" y="408">33</text><text class="pin-label" x="303" y="412" text-anchor="end">GP13</text>
+    <circle class="pin-default" cx="364" cy="408" r="6.5"/><text class="pin-num" x="364" y="408">34</text><text class="pin-label" x="377" y="412">GND</text>
+
+    <circle class="pin-default" cx="316" cy="426" r="6.5"/><text class="pin-num" x="316" y="426">35</text><text class="pin-label" x="303" y="430" text-anchor="end">GP19</text>
+    <circle class="pin-default" cx="364" cy="426" r="6.5"/><text class="pin-num" x="364" y="426">36</text><text class="pin-label" x="377" y="430">GP16</text>
+
+    <circle class="pin-default" cx="316" cy="444" r="6.5"/><text class="pin-num" x="316" y="444">37</text><text class="pin-label" x="303" y="448" text-anchor="end">GP26</text>
+    <circle class="pin-default" cx="364" cy="444" r="6.5"/><text class="pin-num" x="364" y="444">38</text><text class="pin-label" x="377" y="448">GP20</text>
+
+    <circle class="pin-default" cx="316" cy="462" r="6.5"/><text class="pin-num" x="316" y="462">39</text><text class="pin-label" x="303" y="466" text-anchor="end">GND</text>
+    <circle class="pin-default" cx="364" cy="462" r="6.5"/><text class="pin-num" x="364" y="462">40</text><text class="pin-label" x="377" y="466">GP21</text>
+  </g>
+
+  <!-- Footer -->
+  <text class="footer" x="30" y="500">© 2026 debartoloa — StarFinder Hardware Wiring Diagram (Original SVG, All Rights Reserved)</text>
+</svg>

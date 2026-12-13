@@ -12,6 +12,20 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
   - Controllo automatico `vcgencmd get_throttled` con avviso esplicito in caso di undervoltage (`0x50000` o bit di undervoltage attivi).
 - Aggiornati `README.md` e `docs/INSTALL_RASPBERRY_PI.md` con diagnostica alimentazione e URL coerenti (`http://<ip>/`, `http://192.168.4.1/`, `http://starfinder.local/`).
 
+## [v0.3.2] - 2026-12-13
+
+### Added
+- **Licenza Proprietaria & Conformità Open-Source (`LICENSE`, `THIRD_PARTY_NOTICES.md`):**
+  - Aggiunto `LICENSE` nella root (Proprietaria / Solo uso personale non commerciale, `All Rights Reserved`, `Copyright (c) 2026 debartoloa`).
+  - Aggiunto `THIRD_PARTY_NOTICES.md` con tabella dipendenze, crediti scientifici (ESA Hipparcos CDS I/239, Jean Meeus, Paul Schlyter) e testi integrali delle licenze MIT, MIT-CMU, BSD-2/3-Clause e Apache-2.0 (`esa/tetra3`, `aiohttp`, `OpenCV`).
+  - Aggiunta la card **Informazioni & Licenza** nella scheda `Setup` della PWA (`pwa-client/index.html`).
+  - Sostituito lo schema pinout raster con uno schema vettoriale originale SVG (`hardware/wiring/img/raspberry-pi-2-model-b-pinout.svg`).
+
+### Changed
+- Rimossi `python3-smbus` (GPL-2.0) e `websockets` da `install.sh` e rimosso il fallback `import smbus` in `pi-server/imu_mpu6050.py` e `tests/test_mpu6050.py` (ora solo `smbus2`, MIT).
+- Rimosso il mirror fallback `brickbots/PiFinder` da `HIPPARCOS_URLS` in `pi-server/build_db.py`, mantenendo solo i server ufficiali CDS.
+- Aggiornati `README.md`, `docs/manual/manual_a6.html` e `docs/manual/manual_a6_booklet_a4.html` alla nuova licenza proprietaria e versione `v0.3.2`.
+
 ## [v0.3.1] - 2026-12-12
 
 ### Changed

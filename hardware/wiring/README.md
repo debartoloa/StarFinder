@@ -22,7 +22,7 @@ Documentazione hardware per l'unità ottica **StarFinder** basata su Raspberry P
 
 ### Pinout di riferimento — Raspberry Pi 2 Model B (Header 40-pin & Connettori)
 
-![Pinout Raspberry Pi 2 Model B](./img/raspberry-pi-2-model-b-pinout.jpg)
+![Pinout Raspberry Pi 2 Model B (Schema Originale SVG)](./img/raspberry-pi-2-model-b-pinout.svg)
 
 Il modulo **MPU6050 (GY-521)** comunica tramite bus **I2C1** a 3.3V:
 

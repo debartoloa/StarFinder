@@ -84,7 +84,6 @@ sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
   python3-opencv \
   python3-numpy \
   python3-scipy \
-  python3-smbus \
   python3-serial \
   i2c-tools \
   libopenblas-dev \
@@ -142,7 +141,7 @@ fi
 
 info "Aggiornamento pip e installazione dipendenze Python + Tetra3..."
 "${VENV_DIR}/bin/pip" install --upgrade pip
-"${VENV_DIR}/bin/pip" install aiohttp websockets Pillow tqdm
+"${VENV_DIR}/bin/pip" install aiohttp Pillow tqdm
 if [[ -f "${PI_SERVER_DIR}/requirements.txt" ]]; then
   "${VENV_DIR}/bin/pip" install -r "${PI_SERVER_DIR}/requirements.txt"
 fi

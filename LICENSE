@@ -1,0 +1,42 @@
+StarFinder — Proprietary License (Personal Non-Commercial Use Only)
+Copyright (c) 2026 debartoloa. All rights reserved.
+
+This software, including its source code, Progressive Web App (PWA), backend
+services, algorithms, scripts, documentation, pocket manuals, wiring diagrams,
+and 3D enclosure / mechanical CAD/3MF files (collectively, the "Work"), is the
+exclusive property of debartoloa ("Author").
+
+1. PERMITTED USE (NON-COMMERCIAL / PERSONAL)
+   Permission is granted to individuals to view, download, install, and use the
+   Work solely for personal, educational, and hobbyist astronomical observation
+   purposes, strictly on a non-commercial basis, provided that this copyright
+   notice and license remain intact in all copies.
+
+2. RESTRICTIONS
+   Without the prior express written permission of the Author, you may NOT:
+   - Use the Work, in whole or in part, for any commercial, revenue-generating,
+     or business purpose (including selling hardware kits, pre-flashed SD cards,
+     enclosures, services, or subscriptions incorporating the Work).
+   - Reproduce, redistribute, republish, sublicense, rent, lease, or transfer
+     copies of the Work to third parties.
+   - Modify, adapt, fork for redistribution, or create derivative works based on
+     the Work for public or commercial distribution.
+   - Remove, alter, or obscure any copyright, trademark, or proprietary notices.
+
+3. COMMERCIAL LICENSING
+   All commercial rights are exclusively reserved by the Author. To request a
+   commercial license or written authorization, contact the Author via the
+   official repository (https://github.com/debartoloa/StarFinder).
+
+4. THIRD-PARTY COMPONENTS
+   Third-party open-source libraries, packages, and scientific catalogs used or
+   referenced by StarFinder remain subject to their respective licenses, as
+   documented in THIRD_PARTY_NOTICES.md.
+
+5. DISCLAIMER OF WARRANTY & LIMITATION OF LIABILITY
+   THE WORK IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHOR BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY, WHETHER IN AN
+   ACTION OF CONTRACT, TORT, OR OTHERWISE, ARISING FROM, OUT OF, OR IN
+   CONNECTION WITH THE WORK OR THE USE OR OTHER DEALINGS IN THE WORK.

@@ -197,23 +197,17 @@ class MPU6050Reader:
         self._last_sample_t: float = 0.0
 
     def open(self) -> bool:
-        """Probe `/dev/i2c-<bus>` at `0x68` and wake the MPU-6050."""
-        smbus_cls = None
+        """Probe `/dev/i2c-<bus>` at `0x68` and wake the MPU-6050 (uses smbus2, MIT license)."""
         try:
             from smbus2 import SMBus  # type: ignore
 
             smbus_cls = SMBus
-        except ImportError:
-            try:
-                from smbus import SMBus  # type: ignore
-
-                smbus_cls = SMBus
-            except ImportError as exc:
-                self.present = False
-                self.source = "none"
-                self.last_error = f"Neither smbus2 nor smbus installed: {exc}"
-                logger.info("IMU disabled (%s)", self.last_error)
-                return False
+        except ImportError as exc:
+            self.present = False
+            self.source = "none"
+            self.last_error = f"smbus2 not installed: {exc}"
+            logger.info("IMU disabled (%s)", self.last_error)
+            return False
 
         try:
             bus = smbus_cls(self.bus_num)
