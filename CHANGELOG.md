@@ -12,6 +12,13 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
   - Controllo automatico `vcgencmd get_throttled` con avviso esplicito in caso di undervoltage (`0x50000` o bit di undervoltage attivi).
 - Aggiornati `README.md` e `docs/INSTALL_RASPBERRY_PI.md` con diagnostica alimentazione e URL coerenti (`http://<ip>/`, `http://192.168.4.1/`, `http://starfinder.local/`).
 
+## [v0.4.3] - 2026-12-13
+
+### Fixed
+- **Allineamento Overlay Canvas Panoramico, Filtro PSF Anti-Rumore JPEG & FOV Asse Maggiore (`pwa-client/`, `pi-server/`):**
+  - **`pwa-client/js/app.js` & `pwa-client/sw.js`:** calcolato il rettangolo effettivo renderizzato dall'immagine (`drawX`, `drawY`, `drawW`, `drawH`) in base a `naturalWidth / naturalHeight` (`object-fit: contain`) e aggiunto redraw su evento `load` di `live-preview-img`, eliminando il disallineamento dei cerchietti centroidi sulle bande nere di immagini panoramiche (21:9, 16:9) o quadrate (1:1). Cache SW aggiornata a `starfinder-v0.4.3`.
+  - **`pi-server/plate_solver.py`:** aggiunto filtro gaussiano separabile 2D pure-NumPy (`sigma = 1.1 px`) prima della ricerca dei picchi locali, rigetto rumore isolato da 1 pixel, area minima PSF (`>= 4 px`), filtro eccentricità da momenti del secondo ordine (`<= 0.92`), ordinamento per flusso integrato decrescente e normalizzazione FOV coerente sull'asse maggiore (`max(width, height)`).
+
 ## [v0.4.2] - 2026-12-13
 
 ### Added
@@ -26,9 +33,6 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
   - **`pi-server/plate_solver.py`:** ordinata la ricerca dei triangoli in ordine stretto di luminosità (prima tutti i triangoli tra le stelle più brillanti per flusso, fino a mag ~4.7), scalato `min_sep`/`max_sep` in proporzione al FOV attivo (`fov30`/`fov60`/`fov77`) e limitati i centroidi passati a `tetra3` ai 20 più luminosi per evitare stalli su foto reali ricche di stelle deboli.
   - **`pi-server/ws_server.py`:** al cambio profilo da Setup (`set_camera_profile`), azzerati `_last_valid_solve` / `_imu_anchor` e rieseguito immediatamente il plate solving in memoria se è attiva un'immagine di test (`source == "test_image"`), senza richiedere riavvio del servizio.
   - **`tests/test_plate_solve_images.py`:** garantito il ripristino automatico al profilo `fov60` in un blocco `try...finally` (anche se `camera_profile.json` era rimasto su `fov30`) e aggiunta la verifica dell'hot-switch `fov30`.
-- **Allineamento Overlay Canvas Panoramico, Filtro PSF Anti-Rumore JPEG & FOV Asse Maggiore (`pwa-client/`, `pi-server/`):**
-  - **`pwa-client/js/app.js` & `pwa-client/sw.js`:** calcolato il rettangolo effettivo renderizzato dall'immagine (`drawX`, `drawY`, `drawW`, `drawH`) in base a `naturalWidth / naturalHeight` (`object-fit: contain`) e aggiunto redraw su evento `load` di `live-preview-img`, eliminando il disallineamento dei cerchietti centroidi sulle bande nere di immagini panoramiche (21:9, 16:9) o quadrate (1:1). Cache SW aggiornata a `starfinder-v0.4.2-r2`.
-  - **`pi-server/plate_solver.py`:** aggiunto filtro gaussiano separabile 2D pure-NumPy (`sigma = 1.1 px`) prima della ricerca dei picchi locali, rigetto rumore isolato da 1 pixel, area minima PSF (`>= 4 px`), filtro eccentricità da momenti del secondo ordine (`<= 0.92`), ordinamento per flusso integrato decrescente e normalizzazione FOV coerente sull'asse maggiore (`max(width, height)`).
 
 ## [v0.4.1] - 2026-12-13
 
