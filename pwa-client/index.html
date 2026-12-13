@@ -20,7 +20,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
   <link rel="icon" href="./icons/favicon.ico" sizes="any">
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png">
-  <link rel="stylesheet" href="./css/style.css?v=0.4.6">
+  <link rel="stylesheet" href="./css/style.css?v=0.4.7">
 </head>
 <body>
   <!-- Software OLED Brightness Dimmer Overlay (15% - 100%) -->
@@ -41,7 +41,7 @@
           </svg>
           <div class="brand-text">
             <h1 class="app-title">StarFinder</h1>
-            <span id="app-version-badge" class="version-badge">v0.4.6</span>
+            <span id="app-version-badge" class="version-badge">v0.4.7</span>
           </div>
         </div>
 
@@ -135,71 +135,104 @@
           </div>
         </article>
 
-        <!-- Push-To Guidance HUD -->
+        <!-- Push-To Guidance HUD (Restyled Night-Amber Cross Grid) -->
         <article class="card guidance-card">
-          <div class="guidance-grid">
+          <div class="card-header-row">
+            <h3 class="card-title card-title-with-icon">
+              <svg class="card-title-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <circle cx="12" cy="12" r="9"></circle>
+                <circle cx="12" cy="12" r="2"></circle>
+                <line x1="12" y1="2" x2="12" y2="6"></line>
+                <line x1="12" y1="18" x2="12" y2="22"></line>
+                <line x1="2" y1="12" x2="6" y2="12"></line>
+                <line x1="18" y1="12" x2="22" y2="12"></line>
+              </svg>
+              <span>Guida Direzionale Push-To</span>
+            </h3>
+          </div>
+
+          <div class="guidance-cross-grid">
             <!-- UP Arrow (Alt+) -->
             <div id="arrow-up" class="dir-indicator dir-up" aria-label="Sposta telescopio in alto">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="18 15 12 9 6 15"></polyline>
+              <svg class="dir-double-arrow" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <polygon points="12 3 19 11 5 11"></polygon>
+                <polygon points="12 11 19 19 5 19"></polygon>
               </svg>
-              <span class="dir-label">SU (Alt)</span>
+              <span class="dir-label">SU</span>
               <span id="delta-alt-up" class="dir-value">--</span>
             </div>
 
-            <!-- Middle Row: LEFT, RETICLE, RIGHT -->
-            <div class="guidance-mid-row">
-              <div id="arrow-left" class="dir-indicator dir-left" aria-label="Sposta telescopio a sinistra">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                  <polyline points="15 18 9 12 15 6"></polyline>
-                </svg>
-                <span class="dir-label">SINISTRA</span>
-                <span id="delta-az-left" class="dir-value">--</span>
-              </div>
+            <!-- LEFT Arrow (Az-) -->
+            <div id="arrow-left" class="dir-indicator dir-left" aria-label="Sposta telescopio a sinistra">
+              <svg class="dir-double-arrow" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <polygon points="3 12 11 5 11 19"></polygon>
+                <polygon points="11 12 19 5 19 19"></polygon>
+              </svg>
+              <span class="dir-label">SINISTRA</span>
+              <span id="delta-az-left" class="dir-value">--</span>
+            </div>
 
-              <!-- Live Reticle / Bull's-Eye -->
-              <div id="reticle-box" class="reticle-box" role="img" aria-label="Mirino Push-To">
-                <svg class="reticle-svg" viewBox="0 0 160 160">
-                  <circle cx="80" cy="80" r="72" class="reticle-ring outer"></circle>
-                  <circle cx="80" cy="80" r="46" class="reticle-ring mid"></circle>
-                  <circle cx="80" cy="80" r="18" class="reticle-ring inner"></circle>
-                  <line x1="80" y1="6" x2="80" y2="62" class="reticle-cross"></line>
-                  <line x1="80" y1="98" x2="80" y2="154" class="reticle-cross"></line>
-                  <line x1="6" y1="80" x2="62" y2="80" class="reticle-cross"></line>
-                  <line x1="98" y1="80" x2="154" y2="80" class="reticle-cross"></line>
-                  <!-- Target vector marker -->
-                  <circle id="reticle-target-dot" cx="80" cy="80" r="6" class="reticle-dot"></circle>
-                </svg>
-                <div id="reticle-status-text" class="reticle-status">IN ATTESA</div>
-              </div>
+            <!-- Live Reticle / Bull's-Eye -->
+            <div id="reticle-box" class="reticle-box" role="img" aria-label="Mirino Push-To">
+              <svg class="reticle-svg" viewBox="0 0 160 160">
+                <circle cx="80" cy="80" r="72" class="reticle-ring outer"></circle>
+                <circle cx="80" cy="80" r="46" class="reticle-ring mid"></circle>
+                <circle cx="80" cy="80" r="18" class="reticle-ring inner"></circle>
+                <line x1="143.00" y1="80.00" x2="152.00" y2="80.00" class="reticle-ticks"></line>
+                <line x1="141.90" y1="105.64" x2="146.52" y2="107.55" class="reticle-ticks"></line>
+                <line x1="124.55" y1="124.55" x2="130.91" y2="130.91" class="reticle-ticks"></line>
+                <line x1="105.64" y1="141.90" x2="107.55" y2="146.52" class="reticle-ticks"></line>
+                <line x1="80.00" y1="143.00" x2="80.00" y2="152.00" class="reticle-ticks"></line>
+                <line x1="54.36" y1="141.90" x2="52.45" y2="146.52" class="reticle-ticks"></line>
+                <line x1="35.45" y1="124.55" x2="29.09" y2="130.91" class="reticle-ticks"></line>
+                <line x1="18.10" y1="105.64" x2="13.48" y2="107.55" class="reticle-ticks"></line>
+                <line x1="17.00" y1="80.00" x2="8.00" y2="80.00" class="reticle-ticks"></line>
+                <line x1="18.10" y1="54.36" x2="13.48" y2="52.45" class="reticle-ticks"></line>
+                <line x1="35.45" y1="35.45" x2="29.09" y2="29.09" class="reticle-ticks"></line>
+                <line x1="54.36" y1="18.10" x2="52.45" y2="13.48" class="reticle-ticks"></line>
+                <line x1="80.00" y1="17.00" x2="80.00" y2="8.00" class="reticle-ticks"></line>
+                <line x1="105.64" y1="18.10" x2="107.55" y2="13.48" class="reticle-ticks"></line>
+                <line x1="124.55" y1="35.45" x2="130.91" y2="29.09" class="reticle-ticks"></line>
+                <line x1="141.90" y1="54.36" x2="146.52" y2="52.45" class="reticle-ticks"></line>
+                <line x1="80" y1="8" x2="80" y2="62" class="reticle-cross"></line>
+                <line x1="80" y1="98" x2="80" y2="152" class="reticle-cross"></line>
+                <line x1="8" y1="80" x2="62" y2="80" class="reticle-cross"></line>
+                <line x1="98" y1="80" x2="152" y2="80" class="reticle-cross"></line>
+                <!-- Target vector marker -->
+                <circle id="reticle-target-dot" cx="80" cy="80" r="6" class="reticle-dot"></circle>
+              </svg>
+              <div id="reticle-status-text" class="reticle-status">IN ATTESA</div>
+            </div>
 
-              <div id="arrow-right" class="dir-indicator dir-right" aria-label="Sposta telescopio a destra">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                  <polyline points="9 18 15 12 9 6"></polyline>
-                </svg>
-                <span class="dir-label">DESTRA</span>
-                <span id="delta-az-right" class="dir-value">--</span>
-              </div>
+            <!-- RIGHT Arrow (Az+) -->
+            <div id="arrow-right" class="dir-indicator dir-right" aria-label="Sposta telescopio a destra">
+              <svg class="dir-double-arrow" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <polygon points="21 12 13 5 13 19"></polygon>
+                <polygon points="13 12 5 5 5 19"></polygon>
+              </svg>
+              <span class="dir-label">DESTRA</span>
+              <span id="delta-az-right" class="dir-value">--</span>
             </div>
 
             <!-- DOWN Arrow (Alt-) -->
             <div id="arrow-down" class="dir-indicator dir-down" aria-label="Sposta telescopio in basso">
-              <span id="delta-alt-down" class="dir-value">--</span>
-              <span class="dir-label">GIÙ (Alt)</span>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="6 9 12 15 18 9"></polyline>
+              <svg class="dir-double-arrow" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <polygon points="12 21 19 13 5 13"></polygon>
+                <polygon points="12 13 19 5 5 5"></polygon>
               </svg>
+              <span class="dir-label">GIÙ</span>
+              <span id="delta-alt-down" class="dir-value">--</span>
             </div>
           </div>
 
           <div class="delta-summary-row">
             <div class="delta-pill">
-              <span>ΔAzimut:</span>
-              <strong id="summary-daz">--° --'</strong>
+              <span>Δ ALTITUDINE:</span>
+              <strong id="summary-dalt">--° --'</strong>
             </div>
             <div class="delta-pill">
-              <span>ΔAltitudine:</span>
-              <strong id="summary-dalt">--° --'</strong>
+              <span>Δ AZIMUT:</span>
+              <strong id="summary-daz">--° --'</strong>
             </div>
           </div>
         </article>
@@ -372,67 +405,63 @@
                 <button class="chip-btn joy-speed-btn" data-joy-step="5.0" data-joy-speed="4.0" data-joy-label="RAPIDO · 5.0°" type="button">Rapido (5.0°)</button>
               </div>
 
-              <div class="joystick-grid mt-8" role="group" aria-label="Pad direzionale a 8 vie">
-                <button class="joy-btn joy-diag" type="button" data-daz="-1" data-dalt="1" aria-label="Sopra-Sinistra (+Alt, -Az)" disabled>
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <line x1="17" y1="17" x2="7" y2="7"></line>
-                    <polyline points="7 16 7 7 16 7"></polyline>
-                  </svg>
-                </button>
-                <button class="joy-btn joy-cardinal" type="button" data-daz="0" data-dalt="1" aria-label="Sopra (+Alt)" disabled>
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <line x1="12" y1="19" x2="12" y2="5"></line>
-                    <polyline points="5 12 12 5 19 12"></polyline>
-                  </svg>
-                  <span class="joy-axis-tag">+Alt</span>
-                </button>
-                <button class="joy-btn joy-diag" type="button" data-daz="1" data-dalt="1" aria-label="Sopra-Destra (+Alt, +Az)" disabled>
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <line x1="7" y1="17" x2="17" y2="7"></line>
-                    <polyline points="8 7 17 7 17 16"></polyline>
-                  </svg>
-                </button>
-
-                <button class="joy-btn joy-cardinal" type="button" data-daz="-1" data-dalt="0" aria-label="Sinistra (-Az)" disabled>
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <line x1="19" y1="12" x2="5" y2="12"></line>
-                    <polyline points="12 19 5 12 12 5"></polyline>
-                  </svg>
-                  <span class="joy-axis-tag">−Az</span>
-                </button>
-                <button id="btn-joy-stop" class="joy-btn joy-stop" type="button" aria-label="STOP immediato motori" disabled>
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <rect x="6" y="6" width="12" height="12" rx="1.5"></rect>
-                  </svg>
-                  <span>STOP</span>
-                </button>
-                <button class="joy-btn joy-cardinal" type="button" data-daz="1" data-dalt="0" aria-label="Destra (+Az)" disabled>
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <line x1="5" y1="12" x2="19" y2="12"></line>
-                    <polyline points="12 5 19 12 12 19"></polyline>
-                  </svg>
-                  <span class="joy-axis-tag">+Az</span>
-                </button>
-
-                <button class="joy-btn joy-diag" type="button" data-daz="-1" data-dalt="-1" aria-label="Sotto-Sinistra (-Alt, -Az)" disabled>
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <line x1="17" y1="7" x2="7" y2="17"></line>
-                    <polyline points="16 17 7 17 7 8"></polyline>
-                  </svg>
-                </button>
-                <button class="joy-btn joy-cardinal" type="button" data-daz="0" data-dalt="-1" aria-label="Sotto (-Alt)" disabled>
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <line x1="12" y1="5" x2="12" y2="19"></line>
-                    <polyline points="19 12 12 19 5 12"></polyline>
-                  </svg>
-                  <span class="joy-axis-tag">−Alt</span>
-                </button>
-                <button class="joy-btn joy-diag" type="button" data-daz="1" data-dalt="-1" aria-label="Sotto-Destra (-Alt, +Az)" disabled>
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <line x1="7" y1="7" x2="17" y2="17"></line>
-                    <polyline points="17 8 17 17 8 17"></polyline>
-                  </svg>
-                </button>
+              <div class="radial-joystick-wrap mt-8">
+                <div class="radial-joystick" role="group" aria-label="Joystick radiale a 8 direzioni">
+                  <button class="joy-btn radial-sector sec-n" type="button" data-daz="0" data-dalt="1" aria-label="Sopra (+Alt)" disabled>
+                    <svg viewBox="0 0 252 252" aria-hidden="true">
+                      <path class="sector-path" d="M 85.94 12.88 A 120 120 0 0 1 166.06 12.88 L 144.03 75.10 A 54 54 0 0 0 107.97 75.10 Z"></path>
+                      <text class="sector-label" x="126.00" y="39.00">N</text>
+                    </svg>
+                  </button>
+                  <button class="joy-btn radial-sector sec-ne" type="button" data-daz="1" data-dalt="1" aria-label="Sopra-Destra (+Alt, +Az)" disabled>
+                    <svg viewBox="0 0 252 252" aria-hidden="true">
+                      <path class="sector-path" d="M 177.66 17.69 A 120 120 0 0 1 234.31 74.34 L 174.74 102.75 A 54 54 0 0 0 149.25 77.26 Z"></path>
+                      <text class="sector-label" x="187.52" y="64.48">NE</text>
+                    </svg>
+                  </button>
+                  <button class="joy-btn radial-sector sec-e" type="button" data-daz="1" data-dalt="0" aria-label="Destra (+Az)" disabled>
+                    <svg viewBox="0 0 252 252" aria-hidden="true">
+                      <path class="sector-path" d="M 239.12 85.94 A 120 120 0 0 1 239.12 166.06 L 176.90 144.03 A 54 54 0 0 0 176.90 107.97 Z"></path>
+                      <text class="sector-label" x="213.00" y="126.00">E</text>
+                    </svg>
+                  </button>
+                  <button class="joy-btn radial-sector sec-se" type="button" data-daz="1" data-dalt="-1" aria-label="Sotto-Destra (-Alt, +Az)" disabled>
+                    <svg viewBox="0 0 252 252" aria-hidden="true">
+                      <path class="sector-path" d="M 234.31 177.66 A 120 120 0 0 1 177.66 234.31 L 149.25 174.74 A 54 54 0 0 0 174.74 149.25 Z"></path>
+                      <text class="sector-label" x="187.52" y="187.52">SE</text>
+                    </svg>
+                  </button>
+                  <button class="joy-btn radial-sector sec-s" type="button" data-daz="0" data-dalt="-1" aria-label="Sotto (-Alt)" disabled>
+                    <svg viewBox="0 0 252 252" aria-hidden="true">
+                      <path class="sector-path" d="M 166.06 239.12 A 120 120 0 0 1 85.94 239.12 L 107.97 176.90 A 54 54 0 0 0 144.03 176.90 Z"></path>
+                      <text class="sector-label" x="126.00" y="213.00">S</text>
+                    </svg>
+                  </button>
+                  <button class="joy-btn radial-sector sec-sw" type="button" data-daz="-1" data-dalt="-1" aria-label="Sotto-Sinistra (-Alt, -Az)" disabled>
+                    <svg viewBox="0 0 252 252" aria-hidden="true">
+                      <path class="sector-path" d="M 74.34 234.31 A 120 120 0 0 1 17.69 177.66 L 77.26 149.25 A 54 54 0 0 0 102.75 174.74 Z"></path>
+                      <text class="sector-label" x="64.48" y="187.52">SW</text>
+                    </svg>
+                  </button>
+                  <button class="joy-btn radial-sector sec-w" type="button" data-daz="-1" data-dalt="0" aria-label="Sinistra (-Az)" disabled>
+                    <svg viewBox="0 0 252 252" aria-hidden="true">
+                      <path class="sector-path" d="M 12.88 166.06 A 120 120 0 0 1 12.88 85.94 L 75.10 107.97 A 54 54 0 0 0 75.10 144.03 Z"></path>
+                      <text class="sector-label" x="39.00" y="126.00">W</text>
+                    </svg>
+                  </button>
+                  <button class="joy-btn radial-sector sec-nw" type="button" data-daz="-1" data-dalt="1" aria-label="Sopra-Sinistra (+Alt, -Az)" disabled>
+                    <svg viewBox="0 0 252 252" aria-hidden="true">
+                      <path class="sector-path" d="M 17.69 74.34 A 120 120 0 0 1 74.34 17.69 L 102.75 77.26 A 54 54 0 0 0 77.26 102.75 Z"></path>
+                      <text class="sector-label" x="64.48" y="64.48">NW</text>
+                    </svg>
+                  </button>
+                  <button id="btn-joy-stop" class="joy-btn radial-center-stop" type="button" aria-label="STOP immediato motori" disabled>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <rect x="6" y="6" width="12" height="12" rx="1.5"></rect>
+                    </svg>
+                    <span>STOP</span>
+                  </button>
+                </div>
               </div>
             </div>
           </details>
@@ -1082,6 +1111,19 @@
     </nav>
   </div>
 
-  <script type="module" src="./js/app.js?v=0.4.6"></script>
+  <script type="module" src="./js/app.js?v=0.4.7"></script>
+  <script>
+    (function () {
+      const selectors = '.radial-sector, .radial-center-stop';
+      document.querySelectorAll(selectors).forEach((el) => {
+        el.addEventListener('pointerdown', () => {
+          if (!el.disabled) el.classList.add('pressed');
+        });
+        ['pointerup', 'pointercancel', 'pointerleave'].forEach((evt) => {
+          el.addEventListener(evt, () => el.classList.remove('pressed'));
+        });
+      });
+    })();
+  </script>
 </body>
 </html>

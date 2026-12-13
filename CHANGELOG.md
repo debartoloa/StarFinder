@@ -12,6 +12,13 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
   - Controllo automatico `vcgencmd get_throttled` con avviso esplicito in caso di undervoltage (`0x50000` o bit di undervoltage attivi).
 - Aggiornati `README.md` e `docs/INSTALL_RASPBERRY_PI.md` con diagnostica alimentazione e URL coerenti (`http://<ip>/`, `http://192.168.4.1/`, `http://starfinder.local/`).
 
+## [v0.4.7] - 2026-12-13
+
+### Changed
+- **Restyling UI Notturno Ambra Scuro, Griglia a Croce Push-To & Joystick Radiale a 8 Settori (`pwa-client/`):**
+  - **`pwa-client/css/style.css`:** adottata la palette notturna ad alta leggibilità e zero abbagliamento con sfondo nero/blu-notte `#080A0F`, card `#11151E` (`border-radius: 12px`), riquadri interni `#161B26`, testi/telemetria in ambra scuro (`#B87A32` valori/titoli, `#8F704B` testo standard, `#5E5044` etichette secondarie, `#CC9146` highlight) e accenti rosso cremisi (`#C42E30` / `#9E2224`) su `STOP`, bordo `Allinea (1-Stella)`, punto centrale del mirino e tab attiva in basso.
+  - **`pwa-client/index.html`:** ridisegnata la **Guida Direzionale Push-To** in griglia a croce 3×3 centrata (mirino SVG con 16 tacche graduate, riquadri `SU`/`SINISTRA`/`DESTRA`/`GIÙ` con doppie frecce SVG e barra inferiore `Δ ALTITUDINE` / `Δ AZIMUT`) e trasformato il **Joystick Manuale** in anello radiale circolare SVG a 8 settori (`N`, `NE`, `E`, `SE`, `S`, `SW`, `W`, `NW`) attorno al tasto centrale `STOP`, con feedback tattile `.pressed` e `touch-action: none`.
+
 ## [v0.4.6] - 2026-12-13
 
 ### Added
