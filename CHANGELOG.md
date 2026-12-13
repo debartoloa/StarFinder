@@ -12,6 +12,13 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
   - Controllo automatico `vcgencmd get_throttled` con avviso esplicito in caso di undervoltage (`0x50000` o bit di undervoltage attivi).
 - Aggiornati `README.md` e `docs/INSTALL_RASPBERRY_PI.md` con diagnostica alimentazione e URL coerenti (`http://<ip>/`, `http://192.168.4.1/`, `http://starfinder.local/`).
 
+## [v0.4.5] - 2026-12-13
+
+### Fixed
+- **Verifica & Generazione Completa dei 3 Database FOV (`fov30`, `fov60`, `fov77`):**
+  - **`update.sh` & `install.sh`:** inclusa la verifica e la generazione automatica (anti-OOM) di `starfinder_fov30.npz` (`--profile fov30`, range `15°–40°`) insieme a `starfinder_fov60.npz` (`50°–65°`) e `starfinder_fov77.npz` (`66°–88°`), con riga riepilogativa `Database : fov30 OK · fov60 OK · fov77 OK` a fine esecuzione. Corretto anche il riferimento `${DB_FILE}` non definito in `install.sh` → `${DB_FILE_FOV60}`.
+  - **`tests/test_pwa_connection.py`:** estesa la verifica presenza DB e la validazione di `/api/camera/profile` a tutti e 3 i profili (`fov30`, `fov60`, `fov77`).
+
 ## [v0.4.4] - 2026-12-13
 
 ### Added

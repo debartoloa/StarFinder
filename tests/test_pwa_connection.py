@@ -21,14 +21,16 @@ import aiohttp
 
 def check_star_databases() -> Tuple[bool, str]:
     data_dir = Path(__file__).resolve().parent.parent / "pi-server" / "data"
+    fov30 = data_dir / "starfinder_fov30.npz"
     fov60 = data_dir / "starfinder_fov60.npz"
     fov77 = data_dir / "starfinder_fov77.npz"
-    missing = [p.name for p in (fov60, fov77) if not p.is_file()]
+    missing = [p.name for p in (fov30, fov60, fov77) if not p.is_file()]
     if missing:
         return False, f"Database stellari mancanti in {data_dir}: {', '.join(missing)}"
     return (
         True,
-        f"Database presenti: {fov60.name} ({fov60.stat().st_size // 1024} KB), "
+        f"Database presenti: {fov30.name} ({fov30.stat().st_size // 1024} KB), "
+        f"{fov60.name} ({fov60.stat().st_size // 1024} KB), "
         f"{fov77.name} ({fov77.stat().st_size // 1024} KB)",
     )
 
@@ -44,7 +46,7 @@ async def check_camera_profile_api(session: aiohttp.ClientSession, url: str, ver
             ids = {p.get("id") for p in data.get("profiles", []) if isinstance(p, dict)}
             active = data.get("active_profile")
             fov_deg = data.get("fov_deg")
-            if not data.get("ok") or active not in ("fov60", "fov77") or not {"fov60", "fov77"}.issubset(ids):
+            if not data.get("ok") or active not in ("fov30", "fov60", "fov77") or not {"fov30", "fov60", "fov77"}.issubset(ids):
                 return False, f"Risposta /api/camera/profile incompleta: {data}"
             return True, f"active={active} (FOV {fov_deg}°) · profili={sorted(ids)} ({ms:.0f} ms)"
     except Exception as exc:

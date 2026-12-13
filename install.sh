@@ -14,6 +14,7 @@ REPO_URL="https://github.com/debartoloa/StarFinder.git"
 INSTALL_DIR="${HOME}/StarFinder"
 PI_SERVER_DIR="${INSTALL_DIR}/pi-server"
 VENV_DIR="${PI_SERVER_DIR}/venv"
+DB_FILE_FOV30="${PI_SERVER_DIR}/data/starfinder_fov30.npz"
 DB_FILE_FOV60="${PI_SERVER_DIR}/data/starfinder_fov60.npz"
 DB_FILE_FOV77="${PI_SERVER_DIR}/data/starfinder_fov77.npz"
 SWAP_FILE="/var/swap_build"
@@ -153,11 +154,11 @@ info "Installazione ESA Tetra3 (plate solver) nel virtualenv..."
 ok "Ambiente Python e Tetra3 installati."
 
 # ------------------------------------------------------------------------------
-# 4. Generazione Idempotente & Anti-OOM dei Database Stellari FOV 60° & 77°
+# 4. Generazione Idempotente & Anti-OOM dei Database Stellari FOV 30°, 60° & 77°
 # ------------------------------------------------------------------------------
-info "4/7 — Verifica database stellari FOV 60° & 77°..."
-if [[ -f "${DB_FILE_FOV60}" && -f "${DB_FILE_FOV77}" ]]; then
-  ok "Database stellari già presenti (FOV 60° & FOV 77°): salto rigenerazione."
+info "4/7 — Verifica database stellari FOV 30° (15°–40°), 60° (50°–65°) & 77° (66°–88°)..."
+if [[ -f "${DB_FILE_FOV30}" && -f "${DB_FILE_FOV60}" && -f "${DB_FILE_FOV77}" ]]; then
+  ok "Database stellari già presenti (FOV 30°, FOV 60° & FOV 77°): salto rigenerazione."
 else
   TOTAL_RAM_MB="$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 2048)"
   info "RAM di sistema rilevata: ${TOTAL_RAM_MB} MB."
@@ -174,13 +175,18 @@ else
     ok "Swap temporaneo da 1 GB attivo."
   fi
 
+  if [[ ! -f "${DB_FILE_FOV30}" ]]; then
+    info "Generazione database stellare Medio Campo (FOV 28°, range 15°–40°, mag<=6.0)..."
+    "${VENV_DIR}/bin/python" "${PI_SERVER_DIR}/build_db.py" --profile fov30
+    ok "Database stellare FOV 30° generato: ${DB_FILE_FOV30}"
+  fi
   if [[ ! -f "${DB_FILE_FOV60}" ]]; then
-    info "Generazione database stellare OV5647 Standard (FOV 60°, mag<=6.0)..."
+    info "Generazione database stellare OV5647 Standard (FOV 60°, range 50°–65°, mag<=6.0)..."
     "${VENV_DIR}/bin/python" "${PI_SERVER_DIR}/build_db.py" --profile fov60
     ok "Database stellare FOV 60° generato: ${DB_FILE_FOV60}"
   fi
   if [[ ! -f "${DB_FILE_FOV77}" ]]; then
-    info "Generazione database stellare OV5647 Wide / LED IR (FOV 77°, mag<=6.0)..."
+    info "Generazione database stellare OV5647 Wide / LED IR (FOV 77°, range 66°–88°, mag<=6.0)..."
     "${VENV_DIR}/bin/python" "${PI_SERVER_DIR}/build_db.py" --profile fov77
     ok "Database stellare FOV 77° generato: ${DB_FILE_FOV77}"
   fi
@@ -188,6 +194,10 @@ else
   # Rimuove immediatamente lo swap temporaneo subito dopo la build
   cleanup_temp_swap
 fi
+
+DB_STATUS_FOV30=$([[ -f "${DB_FILE_FOV30}" ]] && echo "fov30 OK" || echo "fov30 MANCANTE")
+DB_STATUS_FOV60=$([[ -f "${DB_FILE_FOV60}" ]] && echo "fov60 OK" || echo "fov60 MANCANTE")
+DB_STATUS_FOV77=$([[ -f "${DB_FILE_FOV77}" ]] && echo "fov77 OK" || echo "fov77 MANCANTE")
 
 # ------------------------------------------------------------------------------
 # 5. Certificato SSL autofirmato (/etc/starfinder/ssl) & servizio systemd (:80 + :443)
@@ -235,7 +245,7 @@ Type=simple
 User=${CURRENT_USER}
 SupplementaryGroups=i2c video
 WorkingDirectory=${PI_SERVER_DIR}
-ExecStart=${VENV_DIR}/bin/python ${PI_SERVER_DIR}/ws_server.py --host 0.0.0.0 --port 80 --ssl-port 443 --db ${DB_FILE}
+ExecStart=${VENV_DIR}/bin/python ${PI_SERVER_DIR}/ws_server.py --host 0.0.0.0 --port 80 --ssl-port 443 --db ${DB_FILE_FOV60}
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 Restart=always
@@ -440,7 +450,7 @@ echo -e "${GREEN}${BOLD}========================================================
 echo -e "  Hotspot Wi-Fi : ${BOLD}${AP_SSID}${NC}  (Password: ${BOLD}${AP_PSK}${NC}) — ${HOTSPOT_STATUS}"
 echo -e "  PWA (Hotspot) : ${BOLD}http://${AP_IP}${NC}  oppure  ${BOLD}http://starfinder.local${NC}"
 echo -e "  PWA (LAN)     : ${BOLD}http://${LOCAL_IP}${NC}"
-echo -e "  Database      : ${DB_FILE}"
+echo -e "  Database      : ${BOLD}${DB_STATUS_FOV30} · ${DB_STATUS_FOV60} · ${DB_STATUS_FOV77}${NC}"
 echo -e "  Aggiornamento : ${BOLD}~/StarFinder/update.sh${NC}"
 echo -e "  Stato / Log   : sudo systemctl status ${SERVICE_NAME} | journalctl -u ${SERVICE_NAME} -f"
 echo ""

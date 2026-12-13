@@ -10,6 +10,7 @@ set -euo pipefail
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PI_SERVER_DIR="${REPO_DIR}/pi-server"
 VENV_DIR="${PI_SERVER_DIR}/venv"
+DB_FILE_FOV30="${PI_SERVER_DIR}/data/starfinder_fov30.npz"
 DB_FILE_FOV60="${PI_SERVER_DIR}/data/starfinder_fov60.npz"
 DB_FILE_FOV77="${PI_SERVER_DIR}/data/starfinder_fov77.npz"
 SWAP_FILE="/var/swap_build"
@@ -95,10 +96,10 @@ else
   ok "Nessuna modifica a pi-server/requirements.txt: salto pip install."
 fi
 
-if [[ -f "${DB_FILE_FOV60}" && -f "${DB_FILE_FOV77}" ]]; then
-  ok "Database stellari presenti (FOV 60° & FOV 77°)."
+if [[ -f "${DB_FILE_FOV30}" && -f "${DB_FILE_FOV60}" && -f "${DB_FILE_FOV77}" ]]; then
+  ok "Database stellari presenti (FOV 30° [15°–40°], FOV 60° [50°–65°] & FOV 77° [66°–88°])."
 else
-  warn "Database stellare mancante (FOV 60° o FOV 77°): avvio rigenerazione..."
+  warn "Database stellare mancante (FOV 30°, 60° o 77°): avvio rigenerazione..."
   TOTAL_RAM_MB="$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 2048)"
   if [[ "${TOTAL_RAM_MB}" -lt 1536 ]]; then
     warn "RAM < 1.5 GB (${TOTAL_RAM_MB} MB): attivo temporaneamente 1 GB di swap (${SWAP_FILE}) anti-OOM..."
@@ -115,16 +116,24 @@ else
   if [[ ! -x "${PYTHON_BIN}" ]]; then
     PYTHON_BIN="python3"
   fi
+  if [[ ! -f "${DB_FILE_FOV30}" ]]; then
+    "${PYTHON_BIN}" "${PI_SERVER_DIR}/build_db.py" --profile fov30
+    ok "Database stellare FOV 30° (15°–40°) generato: ${DB_FILE_FOV30}"
+  fi
   if [[ ! -f "${DB_FILE_FOV60}" ]]; then
     "${PYTHON_BIN}" "${PI_SERVER_DIR}/build_db.py" --profile fov60
-    ok "Database stellare FOV 60° generato: ${DB_FILE_FOV60}"
+    ok "Database stellare FOV 60° (50°–65°) generato: ${DB_FILE_FOV60}"
   fi
   if [[ ! -f "${DB_FILE_FOV77}" ]]; then
     "${PYTHON_BIN}" "${PI_SERVER_DIR}/build_db.py" --profile fov77
-    ok "Database stellare FOV 77° generato: ${DB_FILE_FOV77}"
+    ok "Database stellare FOV 77° (66°–88°) generato: ${DB_FILE_FOV77}"
   fi
   cleanup_temp_swap
 fi
+
+DB_STATUS_FOV30=$([[ -f "${DB_FILE_FOV30}" ]] && echo "fov30 OK" || echo "fov30 MANCANTE")
+DB_STATUS_FOV60=$([[ -f "${DB_FILE_FOV60}" ]] && echo "fov60 OK" || echo "fov60 MANCANTE")
+DB_STATUS_FOV77=$([[ -f "${DB_FILE_FOV77}" ]] && echo "fov77 OK" || echo "fov77 MANCANTE")
 
 # ------------------------------------------------------------------------------
 # 4. Certificato SSL idempotente, riavvio automatico systemd & riepilogo
@@ -233,6 +242,7 @@ echo -e "${GREEN}${BOLD}========================================================
 echo -e "${GREEN}${BOLD}  Aggiornamento StarFinder completato!${NC}"
 echo -e "${GREEN}${BOLD}==============================================================${NC}"
 echo -e "  Revisione     : ${BOLD}${OLD_REV} -> ${NEW_REV}${NC}"
+echo -e "  Database      : ${BOLD}${DB_STATUS_FOV30} · ${DB_STATUS_FOV60} · ${DB_STATUS_FOV77}${NC}"
 echo -e "  Servizio      : ${BOLD}${SERVICE_STATUS}${NC}"
 echo -e "  Porte         : ${BOLD}${PORTS_STATUS}${NC}"
 echo -e "  PWA (Hotspot) : ${BOLD}https://${AP_IP}/${NC}  oppure  ${BOLD}https://starfinder.local/${NC}"

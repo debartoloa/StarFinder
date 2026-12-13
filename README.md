@@ -1,4 +1,4 @@
-# StarFinder (`v0.4.4`)
+# StarFinder (`v0.4.5`)
 
 Sistema open-source di puntamento astronomico **Push-To** basato su **plate solving offline**, progettato per funzionare su hardware compatto a basso costo (**Raspberry Pi 2 Model B** + camera **OV5647 NoIR** con supporto multi-ottica **FOV 60° Standard** e **FOV 77° Wide / LED IR smontabili**) e controllabile da qualsiasi smartphone o tablet tramite una **Progressive Web App (PWA)** ottimizzata per la visione notturna.
 
@@ -43,7 +43,7 @@ StarFinder/
 ├── pwa-client/                 # Frontend PWA Vanilla HTML5 / CSS3 / ES6+ JS (zero framework)
 │   ├── index.html              # Interfaccia OLED Pure Black (#000000) + Night Red (#FF1E1E)
 │   ├── manifest.json           # Manifest PWA store-ready (standalone, icone & screenshot)
-│   ├── sw.js                   # Service Worker Network-First (starfinder-v0.4.4)
+│   ├── sw.js                   # Service Worker Network-First (starfinder-v0.4.5)
 │   ├── icons/                  # Set icone PWA opache night-vision (180/192/512/maskable/32/ico)
 │   ├── css/style.css           # Stili Night Vision, dimmer globale e safe-area iOS Standalone
 │   └── js/
@@ -104,7 +104,7 @@ StarFinder/
 ## Ottiche Camera Multi-FOV (`60°` / `77°`) & Modalità Rete dalla PWA
 
 - **Switch Ottica a Caldo (`Ottica Camera (FOV)` nella scheda Setup):**
-  - Supporta due profili pre-calibrati con database dedicati (`pi-server/data/starfinder_fov60.npz` e `pi-server/data/starfinder_fov77.npz`):
+  - Supporta tre profili pre-calibrati con database dedicati (`pi-server/data/starfinder_fov30.npz`, `starfinder_fov60.npz` e `starfinder_fov77.npz`):
     - **`60° · OV5647 Standard`** (default)
     - **`77° · OV5647 Wide (LED smontabili)`**
   - La selezione dalla PWA (`GET`/`POST /api/camera/profile`) salva la preferenza in `pi-server/data/camera_profile.json` e ricarica a caldo il database nel plate solver aggiornando `fov_deg` nella telemetria WebSocket **senza riavviare il servizio**.
