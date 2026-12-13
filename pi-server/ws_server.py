@@ -202,6 +202,7 @@ class StarFinderServer:
         )
         self._imu_anchor: Optional[Dict[str, float]] = None
         self._last_valid_solve: Optional[Tuple[float, float]] = None
+        self.manual_aligned: bool = False
         self.false_match_count: int = 0
         self._solve_task: Optional[asyncio.Task] = None
         self._imu_task: Optional[asyncio.Task] = None
@@ -243,6 +244,7 @@ class StarFinderServer:
             force_plate_solve=self._force_immediate_plate_solve,
             get_observer_location=lambda: dict(self.observer_location),
             on_status_change=self.broadcast,
+            is_aligned=self.is_aligned,
         )
 
         # Observer location state (updated by client via SET_LOCATION)
@@ -747,6 +749,16 @@ class StarFinderServer:
             return dict(self.last_telemetry)
         return None
 
+    def is_aligned(self) -> bool:
+        """True when StarFinder has a valid Plate Solve or manual 1-Star Sync alignment."""
+        if self.manual_aligned:
+            return True
+        if self._last_valid_solve is not None:
+            return True
+        if self.last_telemetry and self.last_telemetry.get("solved"):
+            return True
+        return False
+
     async def _force_immediate_plate_solve(self, timeout_s: float = 12.0) -> Optional[Dict[str, Any]]:
         """Trigger an immediate camera capture + plate solve for closed-loop optical verification."""
         if self.camera is None or self.solver is None:
@@ -1047,9 +1059,29 @@ class StarFinderServer:
                 await ws.send_json({"type": "ERROR", "for": msg_type, "error": str(exc)})
             return
 
+        if msg_type == "SET_ALIGNMENT":
+            aligned = bool(data.get("aligned", False))
+            self.manual_aligned = aligned
+            self.motors.set_manual_aligned(aligned)
+            logger.info("Manual alignment state updated: aligned=%s", aligned)
+            await ws.send_json(
+                {
+                    "type": "ACK",
+                    "for": "SET_ALIGNMENT",
+                    "aligned": self.is_aligned(),
+                    "motor": self.motors.get_status(),
+                }
+            )
+            return
+
         if msg_type in (
             "GOTO_START",
+            "DRIVE_TO",
+            "SLEW",
             "GOTO_STOP",
+            "MOTOR_MOVE_REL",
+            "MOTOR_JOYSTICK",
+            "MOVE_REL",
             "MOTOR_TRACK",
             "MOTOR_ENABLE",
             "MOTOR_GET_CONFIG",
@@ -1069,9 +1101,9 @@ class StarFinderServer:
     async def _dispatch_motor_command(self, msg_type: str, data: Dict[str, Any]) -> Dict[str, Any]:
         if msg_type == "MOTOR_STATUS":
             return self.motors.get_status()
-        if msg_type == "GOTO_START":
+        if msg_type in ("GOTO_START", "DRIVE_TO", "SLEW"):
             if data.get("ra") is None or data.get("dec") is None:
-                raise ValueError("GOTO_START richiede 'ra' e 'dec' del bersaglio.")
+                raise ValueError("GOTO_START/DRIVE_TO richiede 'ra' e 'dec' del bersaglio.")
             return await self.motors.start_goto(
                 target_ra=float(data["ra"]),
                 target_dec=float(data["dec"]),
@@ -1080,6 +1112,11 @@ class StarFinderServer:
                 offset_alt=float(data.get("offset_alt") or 0.0),
                 tolerance_deg=float(data["tolerance_deg"]) if data.get("tolerance_deg") is not None else None,
             )
+        if msg_type in ("MOTOR_MOVE_REL", "MOTOR_JOYSTICK", "MOVE_REL"):
+            d_az = float(data.get("d_az", 0.0))
+            d_alt = float(data.get("d_alt", 0.0))
+            mode = str(data.get("mode") or "nudge")
+            return await self.motors.manual_move_rel(d_az=d_az, d_alt=d_alt, mode=mode)
         if msg_type == "GOTO_STOP":
             return await self.motors.emergency_stop(str(data.get("reason") or "Stop di emergenza da PWA"))
         if msg_type == "MOTOR_TRACK":
@@ -1171,6 +1208,7 @@ class StarFinderServer:
                 "false_matches": self.false_match_count,
                 "camera_profile": self.get_camera_profile_info(),
                 "imu": self.imu.get_sample(),
+                "aligned": self.is_aligned(),
                 "guide": self.guider.get_status(),
                 "motor": self.motors.get_status(),
                 "https": {

@@ -12,6 +12,14 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
   - Controllo automatico `vcgencmd get_throttled` con avviso esplicito in caso di undervoltage (`0x50000` o bit di undervoltage attivi).
 - Aggiornati `README.md` e `docs/INSTALL_RASPBERRY_PI.md` con diagnostica alimentazione e URL coerenti (`http://<ip>/`, `http://192.168.4.1/`, `http://starfinder.local/`).
 
+## [v0.3.3] - 2026-12-13
+
+### Added
+- **Blocco di Sicurezza `DRIVE TO` & Pad Joystick Manuale a 8 Direzioni per StarDrive (`pi-server/`, `pwa-client/`, `tests/`):**
+  - **Safety Gate Allineamento (Backend & Frontend):** `MotorController.start_goto()` e gli endpoint WebSocket/REST (`goto_start`, `drive_to`, `slew`) rifiutano il comando con errore esplicito se il telescopio non è allineato (`aligned == False`: nessun Plate Solve valido né Sync 1-Stella). Nella PWA il pulsante **`DRIVE TO`** resta disabilitato con avviso esplicito finché l'allineamento non è completato, sincronizzando lo stato via comando WebSocket `SET_ALIGNMENT`.
+  - **Joystick Manuale a 8 Vie (`pwa-client/`, `pi-server/`):** quando StarDrive è connesso, mostra il pad touch 3×3 OLED rosso con 4 direzioni cardinali (`+Alt`, `-Alt`, `-Az`, `+Az`), 4 direzioni diagonali (singolo comando `move_rel` simultaneo con `d_az` e `d_alt`), pulsante centrale **`STOP`** ad alta visibilità e selettore velocità/passo (**Fine `0.25°`**, **Medio `1.0°`**, **Rapido `5.0°`**). Sempre utilizzabile anche prima dell'allineamento per centrare la prima stella di calibrazione, con attivazione automatica di `WakeLock`.
+  - **Test CLI (`tests/test_goto_closed_loop.py`):** aggiunta la verifica del blocco `DRIVE TO` con `aligned=False`, dello sblocco con `aligned=True` e dell'invio simultaneo `d_az` + `d_alt` nei movimenti diagonali (unit + WebSocket E2E).
+
 ## [v0.3.2] - 2026-12-13
 
 ### Added

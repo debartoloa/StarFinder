@@ -162,6 +162,7 @@ class MotorController:
         force_plate_solve: Optional[Callable[[float], Awaitable[Optional[Dict[str, Any]]]]] = None,
         get_observer_location: Optional[Callable[[], Dict[str, Any]]] = None,
         on_status_change: Optional[Callable[[Dict[str, Any]], Any]] = None,
+        is_aligned: Optional[Callable[[], bool]] = None,
         target_tolerance_deg: float = 0.08,
         max_nudge_attempts: int = 3,
         settle_time_s: float = 0.6,
@@ -174,6 +175,8 @@ class MotorController:
         self._force_plate_solve = force_plate_solve
         self._get_observer_location = get_observer_location
         self._on_status_change = on_status_change
+        self._is_aligned_cb = is_aligned
+        self._manual_aligned: bool = False
 
         self.target_tolerance_deg: float = max(0.01, float(target_tolerance_deg))
         self.max_nudge_attempts: int = max(1, int(max_nudge_attempts))
@@ -226,6 +229,22 @@ class MotorController:
         return self.transport.connected and self.state != GoToState.DISCONNECTED
 
     @property
+    def aligned(self) -> bool:
+        """True when telescope has a valid Plate Solve or manual 1-Star Sync alignment."""
+        if self._is_aligned_cb is not None:
+            return bool(self._is_aligned_cb())
+        if self._manual_aligned:
+            return True
+        if self._get_current_position is not None:
+            pos = self._get_current_position()
+            return bool(pos and pos.get("solved"))
+        return False
+
+    def set_manual_aligned(self, aligned: bool) -> None:
+        self._manual_aligned = bool(aligned)
+        self._emit_status()
+
+    @property
     def is_plate_solver_suspended(self) -> bool:
         """True while mount is slewing, nudging, or settling to prevent streaked frames."""
         return self.state in (GoToState.SLEWING, GoToState.NUDGING, GoToState.SETTLING)
@@ -263,6 +282,7 @@ class MotorController:
         return {
             "type": "MOTOR_STATUS",
             "connected": self.is_connected,
+            "aligned": self.aligned,
             "state": self.state.value,
             "firmware": self.firmware_version,
             "motors_enabled": self.motors_enabled,
@@ -591,6 +611,10 @@ class MotorController:
         """Start closed-loop GoTo toward (target_ra, target_dec) with optional 1-Star offset."""
         if not self.is_connected:
             raise RuntimeError("StarDrive non connesso: impossibile avviare GoTo.")
+        if not self.aligned:
+            raise RuntimeError(
+                "Telescopio non allineato: esegui prima un Plate Solve valido o la calibrazione Sync 1-Stella per abilitare DRIVE TO."
+            )
 
         if tolerance_deg is not None:
             self.target_tolerance_deg = max(0.01, float(tolerance_deg))
@@ -827,6 +851,60 @@ class MotorController:
             except Exception as exc:
                 self._fail_goto(f"Errore calcolo inseguimento siderale: {exc}")
                 return
+
+    async def manual_move_rel(
+        self,
+        d_az: float,
+        d_alt: float,
+        mode: str = "nudge",
+    ) -> Dict[str, Any]:
+        """
+        Execute a manual relative joystick/nudge move on Az and/or Alt.
+        Always allowed when StarDrive is connected (even before alignment) so the user
+        can center the first alignment star. Supports simultaneous diagonal (d_az, d_alt).
+        """
+        if not self.is_connected:
+            raise RuntimeError("StarDrive non connesso: impossibile eseguire movimento manuale.")
+
+        d_az_f = float(d_az)
+        d_alt_f = float(d_alt)
+        if abs(d_az_f) < 1e-6 and abs(d_alt_f) < 1e-6:
+            return self.get_status()
+
+        await self._cancel_active_tasks()
+        self.tracking["enabled"] = False
+        self.last_error = None
+        self.motors_enabled = True
+
+        self.transition_to(
+            GoToState.SLEWING,
+            f"Joystick manuale (ΔAz {d_az_f:+.2f}°, ΔAlt {d_alt_f:+.2f}°)",
+        )
+        self._emit_status()
+
+        ok = await self.move_rel(d_az=d_az_f, d_alt=d_alt_f, mode=str(mode or "nudge"))
+        if not ok:
+            err = f"Invio movimento manuale fallito: {self.transport.last_error or 'errore seriale'}"
+            self._fail_goto(err)
+            raise RuntimeError(err)
+
+        self._goto_task = asyncio.create_task(
+            self._wait_manual_move_complete(),
+            name="stardrive-manual-move",
+        )
+        return self.get_status()
+
+    async def _wait_manual_move_complete(self) -> None:
+        try:
+            arrived = await self._wait_for_arrived(min(30.0, self.move_timeout_s))
+            if not arrived:
+                self._fail_goto("Timeout attesa completamento movimento manuale da StarDrive.")
+                return
+            if self.is_connected:
+                self.transition_to(GoToState.IDLE, "Movimento manuale completato")
+                self._emit_status()
+        except asyncio.CancelledError:
+            raise
 
     # ------------------------------------------------------------------
     # Sky Step Calibration ("Calibra Passo da Cielo")

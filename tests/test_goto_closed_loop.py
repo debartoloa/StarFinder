@@ -346,6 +346,62 @@ async def test_emergency_stop() -> None:
     print("[OK] 4. Stop di emergenza (`cmd: stop, emergency: true`) verificato.")
 
 
+async def test_alignment_safety_lock_and_diagonal_joystick() -> None:
+    lat, lon = 45.4642, 9.1900
+    now = datetime.now(timezone.utc)
+    start_ra, start_dec = altaz_to_radec(40.0, 180.0, lat, lon, now)
+    target_ra, target_dec = altaz_to_radec(50.0, 190.0, lat, lon, now)
+
+    transport = MockNDJSONTransport(auto_reply_moves=True, move_delay_s=0.02)
+    aligned_flag = {"value": False}
+
+    ctrl = MotorController(
+        transport=transport,
+        get_current_position=lambda: {"solved": aligned_flag["value"], "ra": start_ra, "dec": start_dec},
+        force_plate_solve=None,
+        get_observer_location=lambda: {"lat": lat, "lon": lon},
+        is_aligned=lambda: aligned_flag["value"],
+    )
+    await ctrl.start()
+    assert ctrl.aligned is False
+
+    # 1. DRIVE TO MUST be rejected when aligned == False (no move_rel sent!)
+    blocked = False
+    try:
+        await ctrl.start_goto(target_ra=target_ra, target_dec=target_dec, target_name="BlockedTarget")
+    except RuntimeError as exc:
+        assert "non allineato" in str(exc).lower(), str(exc)
+        blocked = True
+    assert blocked, "start_goto doveva essere bloccato con aligned == False!"
+    assert not any(c.get("cmd") == "move_rel" for c in transport.sent), "Nessun move_rel doveva partire!"
+
+    # 2. Diagonal manual joystick move MUST work even when aligned == False
+    #    and emit ONE single move_rel with both d_az and d_alt populated
+    await ctrl.manual_move_rel(d_az=-1.0, d_alt=1.0, mode="nudge")
+    deadline = time.monotonic() + 1.0
+    while time.monotonic() < deadline and ctrl.state != GoToState.IDLE:
+        await asyncio.sleep(0.01)
+    assert ctrl.state == GoToState.IDLE, f"Atteso IDLE dopo joystick diagonale, ottenuto {ctrl.state}"
+    diag_cmds = [c for c in transport.sent if c.get("cmd") == "move_rel"]
+    assert len(diag_cmds) == 1, f"Atteso esattamente 1 comando move_rel diagonale, trovati: {diag_cmds}"
+    assert diag_cmds[0]["d_az"] == -1.0 and diag_cmds[0]["d_alt"] == 1.0, diag_cmds[0]
+
+    # 3. Once aligned == True, DRIVE TO is permitted
+    aligned_flag["value"] = True
+    assert ctrl.aligned is True
+    transport.auto_reply_moves = False
+    status = await ctrl.start_goto(target_ra=target_ra, target_dec=target_dec, target_name="AllowedTarget")
+    assert status["aligned"] is True
+    deadline2 = time.monotonic() + 1.0
+    while time.monotonic() < deadline2 and ctrl.state != GoToState.SLEWING:
+        await asyncio.sleep(0.01)
+    assert ctrl.state == GoToState.SLEWING, f"Atteso SLEWING con aligned == True, ottenuto {ctrl.state}"
+
+    await ctrl.emergency_stop("Cleanup")
+    await ctrl.shutdown()
+    print("[OK] 4b. Blocco sicurezza DRIVE TO (aligned=False/True) e joystick diagonale simultaneo verificati.")
+
+
 async def test_transports_and_math() -> None:
     assert abs(wrap_delta_az(359.0, 1.0) - 2.0) < 1e-6
     assert abs(wrap_delta_az(1.0, 359.0) + 2.0) < 1e-6
@@ -453,6 +509,16 @@ async def test_ws_server_simulate_e2e() -> None:
                 assert saw_slew, "Stato SLEWING non osservato via WebSocket"
                 assert reached_tracking, "Stato TRACKING non raggiunto via WebSocket"
 
+                # Test diagonal joystick move over WebSocket
+                await ws.send_json({"type": "motor_move_rel", "d_az": -0.5, "d_alt": 0.5, "mode": "nudge"})
+                joy_ack = False
+                deadline_joy = time.monotonic() + 4.0
+                while time.monotonic() < deadline_joy and not joy_ack:
+                    msg = await ws.receive_json(timeout=max(0.2, deadline_joy - time.monotonic()))
+                    if msg.get("type") == "ACK" and msg.get("for") == "MOTOR_MOVE_REL":
+                        joy_ack = True
+                assert joy_ack, "ACK MOTOR_MOVE_REL diagonale non ricevuto"
+
                 # Stop via goto_stop
                 await ws.send_json({"type": "goto_stop"})
                 stopped = False
@@ -477,6 +543,7 @@ async def run_all() -> None:
     await test_closed_loop_slew_nudge_track_with_wraparound()
     await test_solver_failure_and_max_nudges_error()
     await test_emergency_stop()
+    await test_alignment_safety_lock_and_diagonal_joystick()
     await test_transports_and_math()
     await test_ws_server_simulate_e2e()
 

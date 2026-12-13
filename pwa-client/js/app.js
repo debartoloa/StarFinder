@@ -33,7 +33,7 @@ import {
   getDefaultWsUrl,
 } from './storage.js';
 
-export const APP_VERSION = 'v0.3.2';
+export const APP_VERSION = 'v0.3.3';
 
 /**
  * Explicit Finite State Machine (FSM)
@@ -127,12 +127,15 @@ const state = {
   // StarDrive External Motor Controller (ESP32 + 2x TMC2209)
   motor: {
     connected: false,
+    aligned: false,
     state: 'DISCONNECTED', // DISCONNECTED | IDLE | SLEWING | SETTLING | VERIFYING | NUDGING | TRACKING | ERROR
     firmware: null,
     motorsEnabled: true,
     statusMessage: 'StarDrive non connesso',
     lastError: null,
     busy: false,
+    joyStepDeg: 1.0,
+    joyStepLabel: 'MEDIO · 1.0°',
     target: null,
     progress: {
       rem_az: 0,
@@ -317,12 +320,17 @@ function cacheDom() {
     'motor-status-text',
     'motor-telemetry-detail',
     'motor-error-box',
+    'motor-align-lock-hint',
     'btn-motor-goto',
     'btn-motor-stop',
     'btn-motor-track',
     'motor-track-label',
     'btn-motor-unlock',
     'motor-unlock-label',
+    'motor-joystick-details',
+    'joystick-step-badge',
+    'motor-joystick-panel',
+    'btn-joy-stop',
     'card-motor-setup',
     'motor-config-details',
     'motor-setup-sub',
@@ -617,6 +625,15 @@ function connectWebSocket() {
     transitionTo(AppState.LIVE, { detail: `Connesso a ${url}` });
     sendLocationPacket();
     sendCameraPacket();
+    if (state.config.offset) {
+      sendWsJson({
+        type: 'SET_ALIGNMENT',
+        aligned: true,
+        offset_az: Number(state.config.offset.dAz || 0),
+        offset_alt: Number(state.config.offset.dAlt || 0),
+        star_name: state.config.offset.starName || '',
+      });
+    }
     if (state.activeView === 'view-live') {
       setLivePreviewEnabled(true);
     }
@@ -855,6 +872,7 @@ function handleTelemetryMessage(msg) {
     handleLivePreviewTelemetry(msg);
   }
   renderPushToHud();
+  renderMotorUi();
 }
 
 function getRawSolvedAltAz(now = new Date()) {
@@ -1033,13 +1051,23 @@ function performOneStarAlign() {
 
   const offset = computeAlignmentOffset(rawAltAz, targetAltAz, state.activeTarget.name);
   state.config.offset = saveOffset(offset);
+  sendWsJson({
+    type: 'SET_ALIGNMENT',
+    aligned: true,
+    offset_az: offset.dAz,
+    offset_alt: offset.dAlt,
+    star_name: offset.starName,
+  });
   transitionTo(prevState, { alignedTo: state.activeTarget.name });
   renderPushToHud();
+  renderMotorUi();
 }
 
 function resetAlignmentOffset() {
   state.config.offset = saveOffset(null);
+  sendWsJson({ type: 'SET_ALIGNMENT', aligned: false });
   renderPushToHud();
+  renderMotorUi();
 }
 
 /* ==========================================================================
@@ -2148,6 +2176,7 @@ function bindEvents() {
   // StarDrive GoTo Bar & Setup Motor Controls
   if (dom['btn-motor-goto']) dom['btn-motor-goto'].addEventListener('click', triggerMotorGotoStart);
   if (dom['btn-motor-stop']) dom['btn-motor-stop'].addEventListener('click', triggerMotorEmergencyStop);
+  if (dom['btn-joy-stop']) dom['btn-joy-stop'].addEventListener('click', triggerMotorEmergencyStop);
   if (dom['btn-motor-track']) dom['btn-motor-track'].addEventListener('click', triggerMotorToggleTracking);
   if (dom['btn-motor-unlock']) dom['btn-motor-unlock'].addEventListener('click', triggerMotorToggleEnable);
   if (dom['btn-motor-cfg-read']) dom['btn-motor-cfg-read'].addEventListener('click', triggerMotorReadConfig);
@@ -2155,6 +2184,26 @@ function bindEvents() {
   if (dom['btn-motor-calibrate-steps']) {
     dom['btn-motor-calibrate-steps'].addEventListener('click', triggerMotorCalibrateSteps);
   }
+
+  // 8-Way Joystick Speed Selector & Directional Pad
+  document.querySelectorAll('.joy-speed-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const step = Number(btn.dataset.joyStep) || 1.0;
+      const label = btn.dataset.joyLabel || `${step}°`;
+      state.motor.joyStepDeg = step;
+      state.motor.joyStepLabel = label;
+      document.querySelectorAll('.joy-speed-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      if (dom['joystick-step-badge']) dom['joystick-step-badge'].textContent = label;
+    });
+  });
+
+  document.querySelectorAll('.joy-btn[data-daz]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const dirAz = Number(btn.dataset.daz || 0);
+      const dirAlt = Number(btn.dataset.dalt || 0);
+      triggerMotorJoystickMove(dirAz, dirAlt);
+    });
+  });
 
   window.addEventListener('pagehide', () => {
     if (state.live.previewRequested) {
@@ -2182,6 +2231,7 @@ function resetMotorDisconnected(reason = 'StarDrive non connesso') {
 function handleMotorStatusMessage(msg) {
   const m = state.motor;
   m.connected = Boolean(msg.connected && msg.state !== 'DISCONNECTED');
+  if (typeof msg.aligned === 'boolean') m.aligned = msg.aligned;
   m.state = String(msg.state || 'DISCONNECTED');
   m.firmware = msg.firmware || m.firmware;
   if (typeof msg.motors_enabled === 'boolean') m.motorsEnabled = msg.motors_enabled;
@@ -2265,6 +2315,13 @@ function hydrateMotorConfigInputs() {
       dom['motor-override-info'].textContent = 'Override passi/grado: automatico da denti pulegge.';
     }
   }
+}
+
+function isSystemAligned() {
+  const hasSolved = Boolean(state.telemetry && state.telemetry.solved);
+  const hasSync = Boolean(state.config.offset);
+  const backendAligned = Boolean(state.motor.aligned);
+  return hasSolved || hasSync || backendAligned;
 }
 
 function renderMotorUi() {
@@ -2370,9 +2427,18 @@ function renderMotorUi() {
     }
   }
 
+  // Alignment safety gate for DRIVE TO
+  const aligned = isSystemAligned();
+  if (dom['motor-align-lock-hint']) {
+    dom['motor-align-lock-hint'].classList.toggle('hidden', aligned);
+  }
+
   // Buttons state
   if (dom['btn-motor-goto']) {
-    dom['btn-motor-goto'].disabled = isMoving || !state.activeTarget;
+    dom['btn-motor-goto'].disabled = !aligned || isMoving || !state.activeTarget;
+    dom['btn-motor-goto'].title = aligned
+      ? 'Avvia puntamento automatico ad anello chiuso (DRIVE TO)'
+      : 'Allinea prima il telescopio (Sync / Plate Solve) per abilitare DRIVE TO';
   }
   if (dom['motor-track-label']) {
     dom['motor-track-label'].textContent = m.tracking.enabled ? 'Inseguimento: ON' : 'Inseguimento: OFF';
@@ -2385,9 +2451,81 @@ function renderMotorUi() {
   if (dom['motor-unlock-label']) {
     dom['motor-unlock-label'].textContent = m.motorsEnabled ? 'Sblocca Motori' : 'Blocca Motori';
   }
+  // 8-Way Joystick buttons: ALWAYS usable when connected & not actively moving (even before alignment)
+  document.querySelectorAll('.joy-btn[data-daz]').forEach((btn) => {
+    btn.disabled = isMoving;
+  });
+}
+
+function triggerMotorJoystickMove(dirAz, dirAlt) {
+  if (!state.motor.connected || state.motor.state === 'DISCONNECTED') return;
+  if (state.config.wakeLockEnabled) requestWakeLock();
+
+  const step = Number(state.motor.joyStepDeg) || 1.0;
+  const dAz = Number((dirAz * step).toFixed(4));
+  const dAlt = Number((dirAlt * step).toFixed(4));
+  if (Math.abs(dAz) < 1e-6 && Math.abs(dAlt) < 1e-6) return;
+
+  if (state.fsm === AppState.SIMULATING) {
+    runSimulatedJoystickMove(dAz, dAlt);
+    return;
+  }
+
+  state.motor.busy = true;
+  state.motor.lastError = null;
+  state.motor.statusMessage = `Joystick (ΔAz ${dAz >= 0 ? '+' : ''}${dAz.toFixed(2)}°, ΔAlt ${dAlt >= 0 ? '+' : ''}${dAlt.toFixed(2)}°)`;
+  renderMotorUi();
+
+  const ok = sendWsJson({
+    type: 'motor_move_rel',
+    d_az: dAz,
+    d_alt: dAlt,
+    mode: 'nudge',
+  });
+  if (!ok) {
+    state.motor.busy = false;
+    state.motor.lastError = 'WebSocket non connesso: impossibile inviare comando joystick al Raspberry Pi.';
+    renderMotorUi();
+  }
+}
+
+async function runSimulatedJoystickMove(dAz, dAlt) {
+  stopSimulatedStarDrive();
+  stopSimAutoSlew();
+  const token = ++state.motor.simAbortToken;
+  state.motor.motorsEnabled = true;
+  state.motor.tracking.enabled = false;
+  state.motor.lastError = null;
+  state.motor.state = 'SLEWING';
+  state.motor.statusMessage = `Joystick SIM (ΔAz ${dAz >= 0 ? '+' : ''}${dAz.toFixed(2)}°, ΔAlt ${dAlt >= 0 ? '+' : ''}${dAlt.toFixed(2)}°)`;
+  renderMotorUi();
+
+  const steps = 4;
+  for (let i = 1; i <= steps; i++) {
+    await new Promise((r) => setTimeout(r, 55));
+    if (token !== state.motor.simAbortToken) return;
+    state.simScopeAz = normalizeDeg(state.simScopeAz + dAz / steps);
+    state.simScopeAlt = clamp(state.simScopeAlt + dAlt / steps, -89, 89.5);
+    const rem = 1 - i / steps;
+    state.motor.progress.rem_az = Number((dAz * rem).toFixed(3));
+    state.motor.progress.rem_alt = Number((dAlt * rem).toFixed(3));
+    emitSimulatedTelemetry();
+    renderMotorUi();
+  }
+  state.motor.state = 'IDLE';
+  state.motor.progress.rem_az = 0;
+  state.motor.progress.rem_alt = 0;
+  state.motor.statusMessage = 'Movimento joystick completato';
+  renderMotorUi();
 }
 
 function triggerMotorGotoStart() {
+  if (state.config.wakeLockEnabled) requestWakeLock();
+  if (!isSystemAligned()) {
+    state.motor.lastError = 'Allinea prima il telescopio (Sync / Plate Solve) per abilitare DRIVE TO.';
+    renderMotorUi();
+    return;
+  }
   if (!state.activeTarget) {
     state.motor.lastError = 'Seleziona prima un bersaglio dal Catalogo.';
     renderMotorUi();
@@ -2436,6 +2574,7 @@ function triggerMotorEmergencyStop() {
 }
 
 function triggerMotorToggleTracking() {
+  if (state.config.wakeLockEnabled) requestWakeLock();
   const nextEnabled = !state.motor.tracking.enabled;
   const t = state.activeTarget;
   if (state.fsm === AppState.SIMULATING) {

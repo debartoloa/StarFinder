@@ -133,7 +133,9 @@ Quando il plate solving non trova abbastanza corrispondenze (es. cielo coperto, 
 ## 5. Modulo Motori Esterno StarDrive & Closed-Loop GoTo (`v0.3.0`)
 
 ### Comandi WebSocket Client → Server
-- `{"type":"goto_start","ra":83.822,"dec":-5.391,"name":"M42","offset_az":0.0,"offset_alt":0.0,"tolerance_deg":0.08}` — avvia la sequenza chiusa **Slew → Verifica Ottica → Micro-correzioni (max 3) → Inseguimento siderale**.
+- `{"type":"goto_start","ra":83.822,"dec":-5.391,"name":"M42","offset_az":0.0,"offset_alt":0.0,"tolerance_deg":0.08}` (alias `drive_to`, `slew`) — avvia la sequenza chiusa **Slew → Verifica Ottica → Micro-correzioni (max 3) → Inseguimento siderale**. Richiede `aligned == true` (Plate Solve valido o Sync 1-Stella), altrimenti viene rifiutato per sicurezza.
+- `{"type":"motor_move_rel","d_az":-1.0,"d_alt":1.0,"mode":"nudge"}` (alias `motor_joystick`, `move_rel`) — movimento manuale relativo su uno o entrambi gli assi simultaneamente (supporta le 8 direzioni del joystick, sempre consentito anche prima dell'allineamento).
+- `{"type":"SET_ALIGNMENT","aligned":true,"offset_az":0.0,"offset_alt":0.0,"star_name":"Vega"}` — sincronizza lo stato di allineamento manuale 1-Stella tra PWA e server.
 - `{"type":"goto_stop","reason":"..."}` — stop di emergenza immediato (`{"cmd":"stop","emergency":true}` verso ESP32).
 - `{"type":"motor_track","enabled":true,"ra":83.822,"dec":-5.391}` — attiva/disattiva manualmente l'inseguimento siderale Alt-Az.
 - `{"type":"motor_enable","enabled":false}` — blocca o sblocca i motori stepper (movimento manuale libero).

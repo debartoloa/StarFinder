@@ -18,7 +18,7 @@
   <link rel="icon" type="image/svg+xml" href="./favicon.svg">
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
-  <link rel="stylesheet" href="./css/style.css?v=0.3.2">
+  <link rel="stylesheet" href="./css/style.css?v=0.3.3">
 </head>
 <body>
   <!-- Software OLED Brightness Dimmer Overlay (15% - 100%) -->
@@ -39,7 +39,7 @@
           </svg>
           <div class="brand-text">
             <h1 class="app-title">StarFinder</h1>
-            <span id="app-version-badge" class="version-badge">v0.3.2</span>
+            <span id="app-version-badge" class="version-badge">v0.3.3</span>
           </div>
         </div>
 
@@ -233,13 +233,21 @@
 
           <div id="motor-error-box" class="inline-feedback is-error hidden mt-8" role="alert"></div>
 
+          <div id="motor-align-lock-hint" class="inline-warning hidden mt-8" role="status" aria-live="polite">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+            </svg>
+            <span>Allinea prima il telescopio (Sync / Plate Solve) per abilitare DRIVE TO. Il joystick manuale resta attivo.</span>
+          </div>
+
           <div class="btn-grid-2 mt-12">
-            <button id="btn-motor-goto" class="btn btn-primary" type="button">
+            <button id="btn-motor-goto" class="btn btn-primary" type="button" title="Allinea prima il telescopio (Sync / Plate Solve) per abilitare DRIVE TO">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="12" cy="12" r="10"></circle>
                 <polygon points="10 8 16 12 10 16 10 8"></polygon>
               </svg>
-              <span>Drive-To</span>
+              <span>DRIVE TO</span>
             </button>
             <button id="btn-motor-stop" class="btn btn-emergency" type="button">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -262,6 +270,88 @@
               <span id="motor-unlock-label">Sblocca Motori</span>
             </button>
           </div>
+
+          <!-- 8-Way Manual Joystick Pad (Always usable when StarDrive is connected) -->
+          <details id="motor-joystick-details" class="motor-joystick-details mt-12" open>
+            <summary class="motor-details-summary">
+              <span class="joystick-summary-title">Joystick Manuale (8 Direzioni)</span>
+              <span id="joystick-step-badge" class="mini-badge">MEDIO · 1.0°</span>
+            </summary>
+
+            <div id="motor-joystick-panel" class="joystick-panel mt-8">
+              <div class="joystick-speed-row" role="group" aria-label="Velocità passo joystick">
+                <button class="chip-btn joy-speed-btn" data-joy-step="0.25" data-joy-label="FINE · 0.25°" type="button">Fine (0.25°)</button>
+                <button class="chip-btn joy-speed-btn active" data-joy-step="1.0" data-joy-label="MEDIO · 1.0°" type="button">Medio (1.0°)</button>
+                <button class="chip-btn joy-speed-btn" data-joy-step="5.0" data-joy-label="RAPIDO · 5.0°" type="button">Rapido (5.0°)</button>
+              </div>
+
+              <div class="joystick-grid mt-8" role="group" aria-label="Pad direzionale a 8 vie">
+                <!-- Row 1: Up-Left, Up, Up-Right -->
+                <button class="joy-btn joy-diag" type="button" data-daz="-1" data-dalt="1" aria-label="Sopra-Sinistra (+Alt, -Az)">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="17" y1="17" x2="7" y2="7"></line>
+                    <polyline points="7 16 7 7 16 7"></polyline>
+                  </svg>
+                </button>
+                <button class="joy-btn joy-cardinal" type="button" data-daz="0" data-dalt="1" aria-label="Sopra (+Alt)">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="12" y1="19" x2="12" y2="5"></line>
+                    <polyline points="5 12 12 5 19 12"></polyline>
+                  </svg>
+                  <span class="joy-axis-tag">+Alt</span>
+                </button>
+                <button class="joy-btn joy-diag" type="button" data-daz="1" data-dalt="1" aria-label="Sopra-Destra (+Alt, +Az)">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="7" y1="17" x2="17" y2="7"></line>
+                    <polyline points="8 7 17 7 17 16"></polyline>
+                  </svg>
+                </button>
+
+                <!-- Row 2: Left, STOP, Right -->
+                <button class="joy-btn joy-cardinal" type="button" data-daz="-1" data-dalt="0" aria-label="Sinistra (-Az)">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="19" y1="12" x2="5" y2="12"></line>
+                    <polyline points="12 19 5 12 12 5"></polyline>
+                  </svg>
+                  <span class="joy-axis-tag">−Az</span>
+                </button>
+                <button id="btn-joy-stop" class="joy-btn joy-stop" type="button" aria-label="STOP immediato motori">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="6" y="6" width="12" height="12" rx="1.5"></rect>
+                  </svg>
+                  <span>STOP</span>
+                </button>
+                <button class="joy-btn joy-cardinal" type="button" data-daz="1" data-dalt="0" aria-label="Destra (+Az)">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                    <polyline points="12 5 19 12 12 19"></polyline>
+                  </svg>
+                  <span class="joy-axis-tag">+Az</span>
+                </button>
+
+                <!-- Row 3: Down-Left, Down, Down-Right -->
+                <button class="joy-btn joy-diag" type="button" data-daz="-1" data-dalt="-1" aria-label="Sotto-Sinistra (-Alt, -Az)">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="17" y1="7" x2="7" y2="17"></line>
+                    <polyline points="16 17 7 17 7 8"></polyline>
+                  </svg>
+                </button>
+                <button class="joy-btn joy-cardinal" type="button" data-daz="0" data-dalt="-1" aria-label="Sotto (-Alt)">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="12" y1="5" x2="12" y2="19"></line>
+                    <polyline points="19 12 12 19 5 12"></polyline>
+                  </svg>
+                  <span class="joy-axis-tag">−Alt</span>
+                </button>
+                <button class="joy-btn joy-diag" type="button" data-daz="1" data-dalt="-1" aria-label="Sotto-Destra (-Alt, +Az)">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="7" y1="7" x2="17" y2="17"></line>
+                    <polyline points="17 8 17 17 8 17"></polyline>
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </details>
         </article>
 
         <!-- Simulator Quick Slew Pad (Visible only in SIM mode) -->
@@ -896,6 +986,6 @@
     </nav>
   </div>
 
-  <script type="module" src="./js/app.js?v=0.3.2"></script>
+  <script type="module" src="./js/app.js?v=0.3.3"></script>
 </body>
 </html>

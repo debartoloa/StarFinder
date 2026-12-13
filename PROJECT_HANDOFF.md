@@ -2,7 +2,7 @@
 
 > **Ultimo aggiornamento:** 2026-12-13  
 > **Repository:** `debartoloa/StarFinder` (`origin/main`)  
-> **Versione applicativa attuale:** `v0.3.2` (pre-release in sviluppo attivo; licenza proprietaria non commerciale & conformità terze parti)
+> **Versione applicativa attuale:** `v0.3.3` (pre-release in sviluppo attivo; safety lock `DRIVE TO` & joystick 8 vie StarDrive)
 
 Questo documento riassume lo stato completo del progetto **StarFinder** (cercatore elettronico Push-To & Plate Solver per telescopi Dobson/manuali) per consentire una ripresa immediata in qualsiasi nuova sessione di sviluppo o test sul campo.
 
@@ -11,7 +11,7 @@ Questo documento riassume lo stato completo del progetto **StarFinder** (cercato
 ## 1. Stato Repository & Sincronizzazione Raspberry Pi
 
 - **Branch principale:** `main` (allineata con `origin/main`)
-- **Ultimo tag rilasciato:** `v0.3.2`
+- **Ultimo tag rilasciato:** `v0.3.3`
 - **Ultimi commit rilevanti su `origin/main`:**
   - `449233e` — Manuale tascabile A6 12 pagine print-ready, QR SVG & booklet A4 4-up (`docs/manual/`)
   - `fabff2b` — Tab `Live` nella PWA con preview camera on-demand e overlay grafico del plate solver (`v0.2.9`)
