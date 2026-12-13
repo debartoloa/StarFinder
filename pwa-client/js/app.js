@@ -1848,9 +1848,33 @@ function drawLiveOverlay(debug) {
 
   if (!state.live.showOverlay) return;
 
+  // Compute the actual rendered image rectangle inside the canvas (`object-fit: contain`)
+  const img = dom['live-preview-img'];
+  let drawX = 0;
+  let drawY = 0;
+  let drawW = w;
+  let drawH = h;
+  if (img && img.naturalWidth > 0 && img.naturalHeight > 0) {
+    const imgAspect = img.naturalWidth / img.naturalHeight;
+    const canvasAspect = w / h;
+    if (imgAspect > canvasAspect) {
+      // Wider than container (e.g., 21:9 or 16:9 panoramic): letterbox top/bottom
+      drawW = w;
+      drawH = w / imgAspect;
+      drawX = 0;
+      drawY = (h - drawH) * 0.5;
+    } else if (imgAspect < canvasAspect) {
+      // Taller than container (e.g., 1:1 square or portrait): pillarbox left/right
+      drawH = h;
+      drawW = h * imgAspect;
+      drawX = (w - drawW) * 0.5;
+      drawY = 0;
+    }
+  }
+
   // Optical center reticle
-  const cx = w * 0.5;
-  const cy = h * 0.5;
+  const cx = drawX + drawW * 0.5;
+  const cy = drawY + drawH * 0.5;
   ctx.save();
   ctx.strokeStyle = 'rgba(255, 30, 30, 0.45)';
   ctx.lineWidth = 1;
@@ -1880,8 +1904,8 @@ function drawLiveOverlay(debug) {
   ctx.lineWidth = 1.2;
   for (let i = 0; i < detected.length; i += 1) {
     if (matchedIdx.has(i)) continue;
-    const sx = detected[i].x * w;
-    const sy = detected[i].y * h;
+    const sx = drawX + detected[i].x * drawW;
+    const sy = drawY + detected[i].y * drawH;
     ctx.beginPath();
     ctx.arc(sx, sy, 6, 0, Math.PI * 2);
     ctx.stroke();
@@ -1894,9 +1918,9 @@ function drawLiveOverlay(debug) {
   for (const tri of asterisms) {
     if (!Array.isArray(tri) || tri.length < 3) continue;
     ctx.beginPath();
-    ctx.moveTo(tri[0].x * w, tri[0].y * h);
+    ctx.moveTo(drawX + tri[0].x * drawW, drawY + tri[0].y * drawH);
     for (let k = 1; k < tri.length; k += 1) {
-      ctx.lineTo(tri[k].x * w, tri[k].y * h);
+      ctx.lineTo(drawX + tri[k].x * drawW, drawY + tri[k].y * drawH);
     }
     ctx.closePath();
     ctx.stroke();
@@ -1909,13 +1933,13 @@ function drawLiveOverlay(debug) {
   ctx.font = 'bold 11px monospace';
   for (let i = 0; i < matched.length; i += 1) {
     const m = matched[i];
-    const sx = m.x * w;
-    const sy = m.y * h;
+    const sx = drawX + m.x * drawW;
+    const sy = drawY + m.y * drawH;
     ctx.beginPath();
     ctx.arc(sx, sy, 9, 0, Math.PI * 2);
     ctx.stroke();
     if (m.name && i < 8) {
-      ctx.fillText(String(m.name), Math.min(w - 60, sx + 11), Math.max(12, sy - 6));
+      ctx.fillText(String(m.name), Math.min(drawX + drawW - 60, sx + 11), Math.max(drawY + 12, sy - 6));
     }
   }
   ctx.restore();
@@ -2191,6 +2215,13 @@ function bindEvents() {
   if (dom['btn-wifi-connect']) dom['btn-wifi-connect'].addEventListener('click', connectSelectedWifi);
   if (dom['btn-net-hotspot']) dom['btn-net-hotspot'].addEventListener('click', switchToHotspotMode);
   if (dom['btn-sys-update']) dom['btn-sys-update'].addEventListener('click', triggerSystemUpdate);
+
+  // Live Tab: Redraw overlay when image aspect ratio updates (e.g. 21:9 / 16:9 / 1:1 test images)
+  if (dom['live-preview-img']) {
+    dom['live-preview-img'].addEventListener('load', () => {
+      drawLiveOverlay(state.live.lastDebug);
+    });
+  }
 
   // Live Tab: Freeze, Overlay Toggle & Quick Exposure/Gain Sliders
   if (dom['btn-live-freeze']) {

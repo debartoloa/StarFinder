@@ -3,7 +3,7 @@
  * Aligned with APP_VERSION = 'v0.4.2'
  */
 
-const CACHE_NAME = 'starfinder-v0.4.2';
+const CACHE_NAME = 'starfinder-v0.4.2-r2';
 
 const CORE_ASSETS = [
   './',

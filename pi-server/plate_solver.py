@@ -123,7 +123,8 @@ def project_stars_to_image(
 
     idx_front = np.where(in_front)[0]
     vc = v_cam[idx_front]
-    f_px = (width * 0.5) / math.tan(math.radians(fov_deg) * 0.5)
+    major_dim = float(max(width, height))
+    f_px = (major_dim * 0.5) / math.tan(math.radians(fov_deg) * 0.5)
     x = (width * 0.5) + f_px * (vc[:, 0] / vc[:, 2])
     y = (height * 0.5) + f_px * (vc[:, 1] / vc[:, 2])
 
@@ -138,8 +139,13 @@ def centroids_to_unit_vectors(
     height: int,
     fov_deg: float,
 ) -> np.ndarray:
-    """Convert (N, 2) pixel centroids (x, y) to (N, 3) unit vectors in camera frame."""
-    f_px = (width * 0.5) / math.tan(math.radians(fov_deg) * 0.5)
+    """Convert (N, 2) pixel centroids (x, y) to (N, 3) unit vectors in camera frame.
+
+    Angular scale is always normalized against the major image axis (`max(width, height)`)
+    so panoramic (21:9, 16:9), 4:3, square, and portrait frames map consistently to DB FOV.
+    """
+    major_dim = float(max(width, height))
+    f_px = (major_dim * 0.5) / math.tan(math.radians(fov_deg) * 0.5)
     vx = (centroids_xy[:, 0] - width * 0.5) / f_px
     vy = (centroids_xy[:, 1] - height * 0.5) / f_px
     vz = np.ones_like(vx)
@@ -242,24 +248,53 @@ class AttitudeSmoother:
 
 
 # ---------------------------------------------------------------------------
-# 8-bit Grayscale Star Centroid Extractor (Pure NumPy, Hot-Pixel Rejection)
+# 8-bit Grayscale Star Centroid Extractor (Pure NumPy, PSF & Hot-Pixel Filter)
 # ---------------------------------------------------------------------------
+
+def _gaussian_blur_2d(gray: np.ndarray, sigma: float = 1.1) -> np.ndarray:
+    """Fast pure-NumPy separable 2D Gaussian filter to suppress JPEG/readout noise."""
+    if sigma <= 0.0:
+        return gray
+    radius = max(1, int(math.ceil(2.5 * sigma)))
+    xs = np.arange(-radius, radius + 1, dtype=np.float32)
+    kernel = np.exp(-0.5 * (xs / float(sigma)) ** 2)
+    kernel /= float(np.sum(kernel))
+
+    h, w = gray.shape
+    pad_x = np.pad(gray, ((0, 0), (radius, radius)), mode="edge")
+    tmp = np.zeros_like(gray, dtype=np.float32)
+    for i, coeff in enumerate(kernel):
+        tmp += coeff * pad_x[:, i : i + w]
+
+    pad_y = np.pad(tmp, ((radius, radius), (0, 0)), mode="edge")
+    out = np.zeros_like(gray, dtype=np.float32)
+    for i, coeff in enumerate(kernel):
+        out += coeff * pad_y[i : i + h, :]
+    return out
+
 
 def extract_centroids(
     image: np.ndarray,
     threshold_sigma: float = 6.0,
     max_stars: int = 30,
-    min_pixels: int = 2,
+    min_pixels: int = 4,
     min_neighbor_ratio: float = 0.22,
     window_radius: int = 3,
     min_separation_px: float = 6.0,
+    psf_sigma: float = 1.1,
+    max_eccentricity: float = 0.92,
 ) -> Tuple[np.ndarray, np.ndarray, Dict[str, float]]:
     """
     Extract sub-pixel star centroids from an 8-bit grayscale image.
 
+    Applies a light separable Gaussian PSF filter (`psf_sigma ~ 1.0–1.2 px`) before
+    local-peak detection to suppress JPEG compression noise and isolated 1-pixel spikes,
+    rejects centroids with small area (`< min_pixels`) or high eccentricity, and sorts
+    surviving stars by integrated flux descending.
+
     Returns:
         centroids_xy: (M, 2) float64 array of (x, y) sub-pixel coordinates,
-                      sorted by total flux descending.
+                      sorted by total integrated flux descending.
         fluxes:       (M,) float64 array of background-subtracted star fluxes.
         stats:        dict with background, sigma, raw_peaks, rejected_hot_pixels.
     """
@@ -271,16 +306,24 @@ def extract_centroids(
 
     h, w = gray.shape
 
+    # Light Gaussian PSF smoothing before peak detection (anti-JPEG / hot-pixel noise)
+    smooth = _gaussian_blur_2d(gray, sigma=psf_sigma)
+
     # Fast robust background & noise estimation on a 2x2 strided subsample
-    sample = gray[::2, ::2]
+    sample = smooth[::2, ::2]
     bg_median = float(np.median(sample))
     mad = float(np.median(np.abs(sample - bg_median)))
     sigma_bg = max(1.4826 * mad, 1.0)
     thresh = bg_median + float(threshold_sigma) * sigma_bg
 
+    raw_sample = gray[::2, ::2]
+    raw_bg_median = float(np.median(raw_sample))
+    raw_mad = float(np.median(np.abs(raw_sample - raw_bg_median)))
+    raw_sigma_bg = max(1.4826 * raw_mad, 1.0)
+
     # Mask pixels above threshold (excluding border)
     pad = window_radius + 1
-    inner = gray[pad : h - pad, pad : w - pad]
+    inner = smooth[pad : h - pad, pad : w - pad]
     above = inner > thresh
 
     if not np.any(above):
@@ -295,13 +338,13 @@ def extract_centroids(
             },
         )
 
-    # 3x3 local maximum detection via pure-NumPy slicing (very fast on Pi 2)
+    # 3x3 local maximum detection on Gaussian-filtered frame via pure-NumPy slicing
     is_peak = above.copy()
     for dy in (-1, 0, 1):
         for dx in (-1, 0, 1):
             if dy == 0 and dx == 0:
                 continue
-            nbr = gray[pad + dy : h - pad + dy, pad + dx : w - pad + dx]
+            nbr = smooth[pad + dy : h - pad + dy, pad + dx : w - pad + dx]
             if dy < 0 or (dy == 0 and dx < 0):
                 is_peak &= inner >= nbr
             else:
@@ -324,9 +367,9 @@ def extract_centroids(
             },
         )
 
-    # Sort candidate peaks by peak pixel intensity descending (inspect top 120)
-    peak_vals = gray[ys, xs]
-    order = np.argsort(peak_vals)[::-1][:120]
+    # Sort candidate peaks by smoothed peak intensity descending (inspect top 150)
+    peak_vals = smooth[ys, xs]
+    order = np.argsort(peak_vals)[::-1][:150]
     ys = ys[order]
     xs = xs[order]
 
@@ -335,37 +378,69 @@ def extract_centroids(
     r = window_radius
     grid_rel = np.arange(-r, r + 1, dtype=np.float64)
     gx_rel, gy_rel = np.meshgrid(grid_rel, grid_rel)
+    area_thresh = max(2.0 * sigma_bg, 0.35 * (thresh - bg_median))
 
     for py, px in zip(ys, xs):
-        patch = gray[py - r : py + r + 1, px - r : px + r + 1] - bg_median
-        peak_net = float(patch[r, r])
+        smooth_patch = smooth[py - r : py + r + 1, px - r : px + r + 1] - bg_median
+        peak_net = float(smooth_patch[r, r])
         if peak_net <= 0.0:
             continue
 
-        # Hot-pixel rejection:
-        # 1) 4-connected neighbors must hold a realistic fraction of the PSF energy
-        n4 = (
-            max(0.0, float(patch[r - 1, r]))
-            + max(0.0, float(patch[r + 1, r]))
-            + max(0.0, float(patch[r, r - 1]))
-            + max(0.0, float(patch[r, r + 1]))
+        # 1) Isolated 1-pixel hot-pixel / JPEG spike rejection on raw unsmoothed patch
+        raw_patch = gray[py - r : py + r + 1, px - r : px + r + 1] - raw_bg_median
+        raw_core3 = raw_patch[r - 1 : r + 2, r - 1 : r + 2]
+        local_idx = int(np.argmax(raw_core3))
+        ry, rx = divmod(local_idx, 3)
+        ry_p = r - 1 + ry
+        rx_p = r - 1 + rx
+        raw_peak = float(raw_patch[ry_p, rx_p])
+        if raw_peak <= 0.0:
+            rejected_hot += 1
+            continue
+        n4_raw = (
+            max(0.0, float(raw_patch[ry_p - 1, rx_p]))
+            + max(0.0, float(raw_patch[ry_p + 1, rx_p]))
+            + max(0.0, float(raw_patch[ry_p, rx_p - 1]))
+            + max(0.0, float(raw_patch[ry_p, rx_p + 1]))
         )
-        # 2) At least `min_pixels` pixels in the 3x3 core must exceed half-threshold
-        core3 = patch[r - 1 : r + 2, r - 1 : r + 2]
-        n_above = int(np.sum(core3 > max(2.0 * sigma_bg, 0.35 * (thresh - bg_median))))
-
-        if n_above < min_pixels or (n4 / peak_net) < min_neighbor_ratio:
+        raw_above = int(np.sum(raw_core3 > max(2.0 * raw_sigma_bg, 0.25 * raw_peak)))
+        if raw_above < 2 or (n4_raw / raw_peak) < min_neighbor_ratio:
             rejected_hot += 1
             continue
 
-        # Background-subtracted positive weights inside window
-        weights = np.maximum(patch - 1.5 * sigma_bg, 0.0)
+        # 2) Minimum PSF footprint area (>= min_pixels, default 4 px)
+        n_area = int(np.sum(smooth_patch > area_thresh))
+        if n_area < min_pixels:
+            rejected_hot += 1
+            continue
+
+        # 3) Background-subtracted positive weights & integrated flux
+        weights = np.maximum(smooth_patch - 1.5 * sigma_bg, 0.0)
         flux = float(np.sum(weights))
         if flux <= 0.0:
             continue
 
-        cx = float(px) + float(np.sum(weights * gx_rel) / flux)
-        cy = float(py) + float(np.sum(weights * gy_rel) / flux)
+        dx_c = float(np.sum(weights * gx_rel) / flux)
+        dy_c = float(np.sum(weights * gy_rel) / flux)
+        cx = float(px) + dx_c
+        cy = float(py) + dy_c
+
+        # 4) Second-moment PSF eccentricity filter (rejects streaks / block-edge artifacts)
+        w_norm = weights / flux
+        dx_m = gx_rel - dx_c
+        dy_m = gy_rel - dy_c
+        m_xx = float(np.sum(w_norm * dx_m * dx_m))
+        m_yy = float(np.sum(w_norm * dy_m * dy_m))
+        m_xy = float(np.sum(w_norm * dx_m * dy_m))
+        tr = m_xx + m_yy
+        disc = math.sqrt(max(0.0, (m_xx - m_yy) ** 2 + 4.0 * m_xy * m_xy))
+        lam1 = 0.5 * (tr + disc)
+        lam2 = max(0.0, 0.5 * (tr - disc))
+        if lam1 > 1e-6:
+            ecc = math.sqrt(max(0.0, 1.0 - (lam2 / lam1)))
+            if ecc > max_eccentricity:
+                rejected_hot += 1
+                continue
 
         # Suppress duplicate detections within min_separation_px
         too_close = False
@@ -376,7 +451,7 @@ def extract_centroids(
         if not too_close:
             candidates.append((cx, cy, flux))
 
-    # Sort final centroids by flux descending
+    # Sort final centroids by integrated flux descending
     candidates.sort(key=lambda c: c[2], reverse=True)
     candidates = candidates[:max_stars]
 
@@ -763,7 +838,8 @@ class PlateSolver:
             if denom > 1e-6:
                 f_opt = float(np.sum(dx_px * rx_cat + dy_px * ry_cat)) / denom
                 if f_opt > 10.0:
-                    fov_ref = math.degrees(2.0 * math.atan((width * 0.5) / f_opt))
+                    major_dim = float(max(width, height))
+                    fov_ref = math.degrees(2.0 * math.atan((major_dim * 0.5) / f_opt))
                     # Re-estimate R with refined FOV camera vectors
                     cam_vecs_ref = centroids_to_unit_vectors(
                         centroids_xy[det_ids], width, height, fov_ref
