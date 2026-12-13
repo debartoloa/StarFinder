@@ -8,17 +8,15 @@ Sistema open-source di puntamento astronomico **Push-To** basato su **plate solv
 
 StarFinder separa nettamente il calcolo ottico a bordo telescopio dall'interfaccia utente su smartphone, comunicando su rete Wi-Fi locale (`StarFinder-AP` in Modalità Campo oppure Wi-Fi domestico in Modalità Casa/Aggiorna) tramite **HTTP/WS (`:80`)** e **HTTPS/WSS (`:443`)**:
 
-```text
-┌─────────────────────────────────────────┐       Wi-Fi (Campo AP / Casa)         ┌──────────────────────────────────────────┐
-│     Raspberry Pi 2 Optical Unit         │ ◄─── WebSocket JSON (/ws, :80/:443) ─►│     Smartphone Night-Vision PWA          │
-│                                         │                                       │                                          │
-│ • Camera OV5647 NoIR (FOV 60° / 77°)    │   SET_LOCATION / SET_CAMERA / API     │ • Tema OLED Pure Black + Night Red       │
-│ • Plate Solving Offline (Tetra3/NumPy)  │ ────────────────────────────────────► │ • GPS (HTTPS) & Tempo Siderale (LST)     │
-│ • Switch FOV 60°/77° a caldo + OTA      │ ◄──────────────────────────────────── │ • Pillola Rete (CAMPO / CASA) + Wi-Fi UI │
-│ • Fusione live IMU MPU-6050 I2C (0x68)  │   TELEMETRY (RA, Dec, Alt, Az, FOV)   │ • Catalogo 110 Messier + NGC + Pianeti   │
-└─────────────────────────────────────────┘                                       │ • Frecce Push-To & Sync 1-Stella         │
-                                                                                  └──────────────────────────────────────────┘
-```
+![Architettura Ibrida StarFinder](docs/images/architettura-starfinder.png)
+
+---
+
+## Funzionalità Principali — Interfaccia Utente (PWA)
+
+- **Interfaccia Notturna Adattiva:** Palette nativa ambra/oro ad alta leggibilità sul campo con slider di transizione fluida (0% → 100%) verso il Rosso Astronomico Puro OLED per la massima preservazione dell'adattamento al buio.
+- **Guida Direzionale Push-To Potenziata:** Doppie frecce direzionali ad alta visibilità (`▲▲`, `▼▼`, `◄◄`, `►►`) con indicatori di scostamento e reticolo di puntamento in tempo reale.
+- **Joystick Manuale a 8 Settori:** Tastierino radiale ergonomico (`N`, `NE`, `E`, `SE`, `S`, `SW`, `W`, `NW`) per il controllo manuale immediato dei motori StarDrive con micro-step.
 
 ---
 
@@ -41,11 +39,11 @@ StarFinder/
 │   └── setup_pi.sh             # Setup dipendenze (incl. python3-picamera2), SSL e Hotspot Wi-Fi
 │
 ├── pwa-client/                 # Frontend PWA Vanilla HTML5 / CSS3 / ES6+ JS (zero framework)
-│   ├── index.html              # Interfaccia OLED Pure Black (#000000) + Night Red (#FF1E1E)
+│   ├── index.html              # Interfaccia Notturna Adattiva (Ambra → Rosso Puro OLED) + filtro anti-flash
 │   ├── manifest.json           # Manifest PWA store-ready (standalone, icone & screenshot)
 │   ├── sw.js                   # Service Worker Network-First (starfinder-v0.4.8)
 │   ├── icons/                  # Set icone PWA opache night-vision (180/192/512/maskable/32/ico)
-│   ├── css/style.css           # Stili Night Vision, dimmer globale e safe-area iOS Standalone
+│   ├── css/style.css           # Stili Night Vision adattivi, croce Push-To, joystick radiale 8 settori e safe-area iOS
 │   └── js/
 │       ├── app.js              # Controller UI, FSM, WebSocket client, Wake Lock & Simulatore interno
 │       ├── astro_math.js       # JD, GMST/LST, RA/Dec ↔ Alt/Az, Offset Sync 1-Stella
