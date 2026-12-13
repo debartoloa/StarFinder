@@ -14,6 +14,13 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
 
 ## [v0.4.2] - 2026-12-13
 
+### Added
+- **Completamento Integrazione Seriale & UI StarDrive (ESP32-S3 via USB NDJSON):**
+  - **`pi-server/motor_transport.py` & `pi-server/motor_controller.py`:** abilitato `DTR=True` / `RTS=False` per la USB CDC nativa dell'ESP32-S3 (`/dev/ttyACM*`), aggiunta numerazione sequenziale `id` su tutti i comandi NDJSON (`ping`, `get_config`, `set_config`, `slew`, `move_rel` con `speed_deg_s`, `track` con `enable`/`rate_az`/`rate_alt`, `stop`), supporto risposte sia `evt` sia `ok`/`id` e metodo `reconnect(port)` con lista porte disponibili.
+  - **`pi-server/ws_server.py`:** esposti gli endpoint REST `/api/stardrive/status`, `/api/stardrive/connect`, `/api/stardrive/config` (`GET`/`POST`), `/api/stardrive/slew` (con blocco sicurezza `aligned == True`), `/api/stardrive/nudge` e `/api/stardrive/stop`, oltre al comando WebSocket `MOTOR_CONNECT`.
+  - **`pwa-client/index.html` & `pwa-client/js/app.js`:** rese sempre visibili la card **"Motori & GoTo (StarDrive)"** nella scheda **Setup** (subito sotto *Camera & Plate Solver*, con selettore porta seriale, pulsante **Connetti / Riconnetti** e parametri NVS `steps_per_deg_az`/`alt`, `max_speed_deg_s`, `accel_deg_s2`, `invert_az`/`alt` + **Salva su ESP32**) e la card **"Controllo Motori StarDrive"** nella scheda **Push-To** (subito sotto *Calibrazione Digitale 1-Stella*, con **`DRIVE TO`**, **`STOP`** e **Joystick a 8 direzioni** con `speed_deg_s`).
+  - **`tests/test_goto_closed_loop.py`:** esteso con test su `id`/`set_config` NVS, `speed_deg_s` diagonale e REST `/api/stardrive/*`.
+
 ### Fixed
 - **Priorità Stelle Brillanti, Hot-Reload DB & Ripristino Profilo nei Test (`pi-server/`, `tests/`):**
   - **`pi-server/plate_solver.py`:** ordinata la ricerca dei triangoli in ordine stretto di luminosità (prima tutti i triangoli tra le stelle più brillanti per flusso, fino a mag ~4.7), scalato `min_sep`/`max_sep` in proporzione al FOV attivo (`fov30`/`fov60`/`fov77`) e limitati i centroidi passati a `tetra3` ai 20 più luminosi per evitare stalli su foto reali ricche di stelle deboli.

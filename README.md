@@ -195,7 +195,7 @@ curl -sSL https://raw.githubusercontent.com/debartoloa/StarFinder/main/install.s
 
 ## Test CLI sul Raspberry Pi (`tests/`)
 
-Per verificare rapidamente rete/PWA, MPU-6050 e camera OV5647 direttamente dal terminale del Raspberry Pi:
+Per verificare rapidamente rete/PWA, MPU-6050, camera OV5647 e **StarDrive** (REST `/api/stardrive/*`, NDJSON `115200` baud su `/dev/ttyACM*` / `/dev/ttyUSB*`, `DTR=True`) direttamente dal terminale del Raspberry Pi:
 
 ```bash
 # Suite automatica (PWA 80/443 + WS/WSS, MPU-6050 I2C, scatto camera)

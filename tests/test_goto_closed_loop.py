@@ -82,15 +82,21 @@ class MockNDJSONTransport(MotorTransport):
         if cmd == "ping":
             self._loop.call_soon(
                 self._dispatch_event,
-                {"evt": "hello", "fw": "StarDrive-Mock v0.1.0", "protocol": 1, "enabled": True},
+                {"id": payload.get("id"), "ok": True, "evt": "hello", "fw": "StarDrive-Mock v0.1.0", "protocol": 1, "enabled": True},
             )
         elif cmd == "get_config":
-            self._loop.call_soon(self._dispatch_event, {"evt": "config", "ok": True, **self.config})
-        elif cmd == "config":
+            self._loop.call_soon(self._dispatch_event, {"id": payload.get("id"), "evt": "config", "ok": True, **self.config})
+        elif cmd in ("config", "set_config"):
             for k in list(self.config.keys()):
                 if k in payload:
                     self.config[k] = payload[k]
-            self._loop.call_soon(self._dispatch_event, {"evt": "config", "ok": True, **self.config})
+            if "invert_az" in payload:
+                self.config["invert_az"] = bool(payload["invert_az"])
+                self.config["inv_az"] = self.config["invert_az"]
+            if "invert_alt" in payload:
+                self.config["invert_alt"] = bool(payload["invert_alt"])
+                self.config["inv_alt"] = self.config["invert_alt"]
+            self._loop.call_soon(self._dispatch_event, {"id": payload.get("id"), "evt": "config", "ok": True, **self.config})
         elif cmd == "enable":
             self._loop.call_soon(
                 self._dispatch_event,
@@ -148,11 +154,13 @@ async def test_handshake_and_config() -> None:
     assert ok is True
     assert ctrl.state == GoToState.IDLE
     assert ctrl.firmware_version == "StarDrive-Mock v0.1.0"
-    assert any(c.get("cmd") == "ping" for c in transport.sent)
+    assert any(c.get("cmd") == "ping" and isinstance(c.get("id"), int) for c in transport.sent)
 
-    # Update pulley teeth and motion config
+    # Update NVS + pulley config using set_config
     updated = await ctrl.set_config(
         {
+            "steps_per_deg_az": 142.22,
+            "steps_per_deg_alt": 124.44,
             "teeth_wheel_az": 320,
             "teeth_motor_az": 16,
             "teeth_wheel_alt": 280,
@@ -160,17 +168,22 @@ async def test_handshake_and_config() -> None:
             "microsteps": 16,
             "max_speed_deg_s": 5.5,
             "accel_deg_s2": 10.0,
-            "inv_az": True,
-            "inv_alt": False,
+            "invert_az": True,
+            "invert_alt": False,
         }
     )
+    assert any(c.get("cmd") == "set_config" and isinstance(c.get("id"), int) for c in transport.sent)
+    assert updated["steps_per_deg_az"] == 142.22
+    assert updated["steps_per_deg_alt"] == 124.44
     assert updated["teeth_wheel_az"] == 320
     assert updated["teeth_motor_az"] == 16
     assert updated["teeth_wheel_alt"] == 280
+    assert updated["invert_az"] is True
     assert updated["inv_az"] is True
 
     readback = await ctrl.get_config()
     assert readback["teeth_wheel_az"] == 320
+    assert readback["steps_per_deg_az"] == 142.22
     assert readback["max_speed_deg_s"] == 5.5
 
     # Unlock motors (enable: false)
@@ -246,7 +259,10 @@ async def test_closed_loop_slew_nudge_track_with_wraparound() -> None:
 
     # Wait for at least 2 tracking updates
     await asyncio.sleep(0.25)
-    track_cmds = [c for c in transport.sent if c.get("cmd") == "track" and c.get("enabled") is True]
+    track_cmds = [
+        c for c in transport.sent
+        if c.get("cmd") == "track" and (c.get("enable") is True or c.get("enabled") is True)
+    ]
     assert len(track_cmds) >= 2, f"Attesi >= 2 aggiornamenti tracking, trovati {len(track_cmds)}"
     assert "rate_az_arcsec" in track_cmds[0] and "rate_alt_arcsec" in track_cmds[0]
 
@@ -376,8 +392,8 @@ async def test_alignment_safety_lock_and_diagonal_joystick() -> None:
     assert not any(c.get("cmd") == "move_rel" for c in transport.sent), "Nessun move_rel doveva partire!"
 
     # 2. Diagonal manual joystick move MUST work even when aligned == False
-    #    and emit ONE single move_rel with both d_az and d_alt populated
-    await ctrl.manual_move_rel(d_az=-1.0, d_alt=1.0, mode="nudge")
+    #    and emit ONE single move_rel with both d_az and d_alt + speed_deg_s populated
+    await ctrl.manual_move_rel(d_az=-1.0, d_alt=1.0, mode="nudge", speed_deg_s=2.0)
     deadline = time.monotonic() + 1.0
     while time.monotonic() < deadline and ctrl.state != GoToState.IDLE:
         await asyncio.sleep(0.01)
@@ -385,6 +401,7 @@ async def test_alignment_safety_lock_and_diagonal_joystick() -> None:
     diag_cmds = [c for c in transport.sent if c.get("cmd") == "move_rel"]
     assert len(diag_cmds) == 1, f"Atteso esattamente 1 comando move_rel diagonale, trovati: {diag_cmds}"
     assert diag_cmds[0]["d_az"] == -1.0 and diag_cmds[0]["d_alt"] == 1.0, diag_cmds[0]
+    assert diag_cmds[0].get("speed_deg_s") == 2.0, diag_cmds[0]
 
     # 3. Once aligned == True, DRIVE TO is permitted
     aligned_flag["value"] = True
@@ -509,8 +526,29 @@ async def test_ws_server_simulate_e2e() -> None:
                 assert saw_slew, "Stato SLEWING non osservato via WebSocket"
                 assert reached_tracking, "Stato TRACKING non raggiunto via WebSocket"
 
+                # Test REST /api/stardrive/* endpoints
+                async with session.get(f"http://{host}:{port}/api/stardrive/status") as r:
+                    assert r.status == 200
+                    st_data = await r.json()
+                    assert st_data["connected"] is True and "available_ports" in st_data["transport"]
+
+                async with session.post(f"http://{host}:{port}/api/stardrive/config", json={"steps_per_deg_az": 100.5, "invert_az": True}) as r:
+                    assert r.status == 200
+                    cfg_data = await r.json()
+                    assert cfg_data["ok"] is True and cfg_data["config"]["steps_per_deg_az"] == 100.5
+
+                async with session.post(f"http://{host}:{port}/api/stardrive/nudge", json={"d_az": -0.5, "d_alt": 0.5, "speed_deg_s": 2.0}) as r:
+                    assert r.status == 200
+                    nudge_data = await r.json()
+                    assert nudge_data["ok"] is True
+
+                async with session.post(f"http://{host}:{port}/api/stardrive/stop", json={"reason": "REST test"}) as r:
+                    assert r.status == 200
+                    stop_data = await r.json()
+                    assert stop_data["ok"] is True and stop_data["motor"]["state"] == "IDLE"
+
                 # Test diagonal joystick move over WebSocket
-                await ws.send_json({"type": "motor_move_rel", "d_az": -0.5, "d_alt": 0.5, "mode": "nudge"})
+                await ws.send_json({"type": "motor_move_rel", "d_az": -0.5, "d_alt": 0.5, "speed_deg_s": 1.5, "mode": "nudge"})
                 joy_ack = False
                 deadline_joy = time.monotonic() + 4.0
                 while time.monotonic() < deadline_joy and not joy_ack:

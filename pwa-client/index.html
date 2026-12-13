@@ -202,158 +202,6 @@
           </div>
         </article>
 
-        <!-- StarDrive Motorized GoTo Bar (Visible only when StarDrive is connected) -->
-        <article id="motor-goto-card" class="card motor-goto-card hidden" aria-label="Controllo Motori StarDrive GoTo">
-          <div class="card-header-row">
-            <div class="motor-title-group">
-              <h3 class="card-title">StarDrive GoTo</h3>
-              <span id="motor-fw-meta" class="motor-fw-meta">USB</span>
-            </div>
-            <span id="motor-state-badge" class="mini-badge motor-badge-idle">IDLE</span>
-          </div>
-
-          <!-- Closed-Loop Phase Stepper -->
-          <div id="motor-phase-stepper" class="motor-stepper mt-8" aria-label="Avanzamento puntamento ad anello chiuso">
-            <span id="motor-step-slew" class="motor-step">Slew</span>
-            <span class="motor-step-sep">→</span>
-            <span id="motor-step-verify" class="motor-step">Verifica Ottica</span>
-            <span class="motor-step-sep">→</span>
-            <span id="motor-step-nudge" class="motor-step">Micro-corr.</span>
-            <span class="motor-step-sep">→</span>
-            <span id="motor-step-track" class="motor-step">In Target</span>
-          </div>
-
-          <div class="motor-progress-strip mt-8">
-            <span id="motor-progress-spinner" class="spinner hidden" aria-hidden="true"></span>
-            <div class="motor-progress-text">
-              <strong id="motor-status-text">Pronto per il puntamento GoTo.</strong>
-              <span id="motor-telemetry-detail" class="motor-telemetry-detail">Motori pronti</span>
-            </div>
-          </div>
-
-          <div id="motor-error-box" class="inline-feedback is-error hidden mt-8" role="alert"></div>
-
-          <div id="motor-align-lock-hint" class="inline-warning hidden mt-8" role="status" aria-live="polite">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-              <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-            </svg>
-            <span>Allinea prima il telescopio (Sync / Plate Solve) per abilitare DRIVE TO. Il joystick manuale resta attivo.</span>
-          </div>
-
-          <div class="btn-grid-2 mt-12">
-            <button id="btn-motor-goto" class="btn btn-primary" type="button" title="Allinea prima il telescopio (Sync / Plate Solve) per abilitare DRIVE TO">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="10"></circle>
-                <polygon points="10 8 16 12 10 16 10 8"></polygon>
-              </svg>
-              <span>DRIVE TO</span>
-            </button>
-            <button id="btn-motor-stop" class="btn btn-emergency" type="button">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="6" y="6" width="12" height="12" rx="1"></rect>
-              </svg>
-              <span>STOP Emergenza</span>
-            </button>
-            <button id="btn-motor-track" class="btn btn-secondary" type="button">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="9"></circle>
-                <polyline points="12 7 12 12 15 15"></polyline>
-              </svg>
-              <span id="motor-track-label">Inseguimento: OFF</span>
-            </button>
-            <button id="btn-motor-unlock" class="btn btn-secondary" type="button">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-                <path d="M7 11V7a5 5 0 0 1 9.9-1"></path>
-              </svg>
-              <span id="motor-unlock-label">Sblocca Motori</span>
-            </button>
-          </div>
-
-          <!-- 8-Way Manual Joystick Pad (Always usable when StarDrive is connected) -->
-          <details id="motor-joystick-details" class="motor-joystick-details mt-12" open>
-            <summary class="motor-details-summary">
-              <span class="joystick-summary-title">Joystick Manuale (8 Direzioni)</span>
-              <span id="joystick-step-badge" class="mini-badge">MEDIO · 1.0°</span>
-            </summary>
-
-            <div id="motor-joystick-panel" class="joystick-panel mt-8">
-              <div class="joystick-speed-row" role="group" aria-label="Velocità passo joystick">
-                <button class="chip-btn joy-speed-btn" data-joy-step="0.25" data-joy-label="FINE · 0.25°" type="button">Fine (0.25°)</button>
-                <button class="chip-btn joy-speed-btn active" data-joy-step="1.0" data-joy-label="MEDIO · 1.0°" type="button">Medio (1.0°)</button>
-                <button class="chip-btn joy-speed-btn" data-joy-step="5.0" data-joy-label="RAPIDO · 5.0°" type="button">Rapido (5.0°)</button>
-              </div>
-
-              <div class="joystick-grid mt-8" role="group" aria-label="Pad direzionale a 8 vie">
-                <!-- Row 1: Up-Left, Up, Up-Right -->
-                <button class="joy-btn joy-diag" type="button" data-daz="-1" data-dalt="1" aria-label="Sopra-Sinistra (+Alt, -Az)">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <line x1="17" y1="17" x2="7" y2="7"></line>
-                    <polyline points="7 16 7 7 16 7"></polyline>
-                  </svg>
-                </button>
-                <button class="joy-btn joy-cardinal" type="button" data-daz="0" data-dalt="1" aria-label="Sopra (+Alt)">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <line x1="12" y1="19" x2="12" y2="5"></line>
-                    <polyline points="5 12 12 5 19 12"></polyline>
-                  </svg>
-                  <span class="joy-axis-tag">+Alt</span>
-                </button>
-                <button class="joy-btn joy-diag" type="button" data-daz="1" data-dalt="1" aria-label="Sopra-Destra (+Alt, +Az)">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <line x1="7" y1="17" x2="17" y2="7"></line>
-                    <polyline points="8 7 17 7 17 16"></polyline>
-                  </svg>
-                </button>
-
-                <!-- Row 2: Left, STOP, Right -->
-                <button class="joy-btn joy-cardinal" type="button" data-daz="-1" data-dalt="0" aria-label="Sinistra (-Az)">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <line x1="19" y1="12" x2="5" y2="12"></line>
-                    <polyline points="12 19 5 12 12 5"></polyline>
-                  </svg>
-                  <span class="joy-axis-tag">−Az</span>
-                </button>
-                <button id="btn-joy-stop" class="joy-btn joy-stop" type="button" aria-label="STOP immediato motori">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <rect x="6" y="6" width="12" height="12" rx="1.5"></rect>
-                  </svg>
-                  <span>STOP</span>
-                </button>
-                <button class="joy-btn joy-cardinal" type="button" data-daz="1" data-dalt="0" aria-label="Destra (+Az)">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <line x1="5" y1="12" x2="19" y2="12"></line>
-                    <polyline points="12 5 19 12 12 19"></polyline>
-                  </svg>
-                  <span class="joy-axis-tag">+Az</span>
-                </button>
-
-                <!-- Row 3: Down-Left, Down, Down-Right -->
-                <button class="joy-btn joy-diag" type="button" data-daz="-1" data-dalt="-1" aria-label="Sotto-Sinistra (-Alt, -Az)">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <line x1="17" y1="7" x2="7" y2="17"></line>
-                    <polyline points="16 17 7 17 7 8"></polyline>
-                  </svg>
-                </button>
-                <button class="joy-btn joy-cardinal" type="button" data-daz="0" data-dalt="-1" aria-label="Sotto (-Alt)">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <line x1="12" y1="5" x2="12" y2="19"></line>
-                    <polyline points="19 12 12 19 5 12"></polyline>
-                  </svg>
-                  <span class="joy-axis-tag">−Alt</span>
-                </button>
-                <button class="joy-btn joy-diag" type="button" data-daz="1" data-dalt="-1" aria-label="Sotto-Destra (-Alt, +Az)">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <line x1="7" y1="7" x2="17" y2="17"></line>
-                    <polyline points="17 8 17 17 8 17"></polyline>
-                  </svg>
-                </button>
-              </div>
-            </div>
-          </details>
-        </article>
-
         <!-- Simulator Quick Slew Pad (Visible only in SIM mode) -->
         <article id="sim-slew-card" class="card sim-slew-card hidden">
           <div class="card-header-row">
@@ -437,6 +285,155 @@
               <span>Reset Offset</span>
             </button>
           </div>
+        </article>
+
+        <!-- Controllo Motori StarDrive (Always visible below 1-Star Calibration) -->
+        <article id="motor-goto-card" class="card motor-goto-card" aria-label="Controllo Motori StarDrive">
+          <div class="card-header-row">
+            <div class="motor-title-group">
+              <h3 class="card-title">Controllo Motori StarDrive</h3>
+              <span id="motor-fw-meta" class="motor-fw-meta">USB</span>
+            </div>
+            <span id="motor-state-badge" class="mini-badge motor-badge-idle">NON RILEVATO</span>
+          </div>
+
+          <!-- Closed-Loop Phase Stepper -->
+          <div id="motor-phase-stepper" class="motor-stepper mt-8" aria-label="Avanzamento puntamento ad anello chiuso">
+            <span id="motor-step-slew" class="motor-step">Slew</span>
+            <span class="motor-step-sep">→</span>
+            <span id="motor-step-verify" class="motor-step">Verifica Ottica</span>
+            <span class="motor-step-sep">→</span>
+            <span id="motor-step-nudge" class="motor-step">Micro-corr.</span>
+            <span class="motor-step-sep">→</span>
+            <span id="motor-step-track" class="motor-step">In Target</span>
+          </div>
+
+          <div class="motor-progress-strip mt-8">
+            <span id="motor-progress-spinner" class="spinner hidden" aria-hidden="true"></span>
+            <div class="motor-progress-text">
+              <strong id="motor-status-text">StarDrive non rilevato — collegalo via USB e configura in Setup.</strong>
+              <span id="motor-telemetry-detail" class="motor-telemetry-detail">In attesa di ESP32-S3 (/dev/ttyACM0)</span>
+            </div>
+          </div>
+
+          <div id="motor-error-box" class="inline-feedback is-error hidden mt-8" role="alert"></div>
+
+          <div id="motor-align-lock-hint" class="inline-warning hidden mt-8" role="status" aria-live="polite">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+            </svg>
+            <span>Allinea prima il telescopio (Sync / Plate Solve) per abilitare DRIVE TO. Il joystick manuale resta attivo.</span>
+          </div>
+
+          <div class="btn-grid-2 mt-12">
+            <button id="btn-motor-goto" class="btn btn-primary" type="button" disabled title="Allinea prima il telescopio (Sync / Plate Solve) per abilitare DRIVE TO">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="10"></circle>
+                <polygon points="10 8 16 12 10 16 10 8"></polygon>
+              </svg>
+              <span>DRIVE TO</span>
+            </button>
+            <button id="btn-motor-stop" class="btn btn-emergency" type="button" disabled>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="6" y="6" width="12" height="12" rx="1"></rect>
+              </svg>
+              <span>STOP</span>
+            </button>
+            <button id="btn-motor-track" class="btn btn-secondary" type="button" disabled>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9"></circle>
+                <polyline points="12 7 12 12 15 15"></polyline>
+              </svg>
+              <span id="motor-track-label">Inseguimento: OFF</span>
+            </button>
+            <button id="btn-motor-unlock" class="btn btn-secondary" type="button" disabled>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                <path d="M7 11V7a5 5 0 0 1 9.9-1"></path>
+              </svg>
+              <span id="motor-unlock-label">Sblocca Motori</span>
+            </button>
+          </div>
+
+          <!-- 8-Way Manual Joystick Pad (Always usable when StarDrive is connected) -->
+          <details id="motor-joystick-details" class="motor-joystick-details mt-12" open>
+            <summary class="motor-details-summary">
+              <span class="joystick-summary-title">Joystick Manuale (8 Direzioni)</span>
+              <span id="joystick-step-badge" class="mini-badge">MEDIO · 1.0°</span>
+            </summary>
+
+            <div id="motor-joystick-panel" class="joystick-panel mt-8">
+              <div class="joystick-speed-row" role="group" aria-label="Velocità passo joystick">
+                <button class="chip-btn joy-speed-btn" data-joy-step="0.25" data-joy-speed="0.5" data-joy-label="FINE · 0.25°" type="button">Fine (0.25°)</button>
+                <button class="chip-btn joy-speed-btn active" data-joy-step="1.0" data-joy-speed="2.0" data-joy-label="MEDIO · 1.0°" type="button">Medio (1.0°)</button>
+                <button class="chip-btn joy-speed-btn" data-joy-step="5.0" data-joy-speed="4.0" data-joy-label="RAPIDO · 5.0°" type="button">Rapido (5.0°)</button>
+              </div>
+
+              <div class="joystick-grid mt-8" role="group" aria-label="Pad direzionale a 8 vie">
+                <button class="joy-btn joy-diag" type="button" data-daz="-1" data-dalt="1" aria-label="Sopra-Sinistra (+Alt, -Az)" disabled>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="17" y1="17" x2="7" y2="7"></line>
+                    <polyline points="7 16 7 7 16 7"></polyline>
+                  </svg>
+                </button>
+                <button class="joy-btn joy-cardinal" type="button" data-daz="0" data-dalt="1" aria-label="Sopra (+Alt)" disabled>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="12" y1="19" x2="12" y2="5"></line>
+                    <polyline points="5 12 12 5 19 12"></polyline>
+                  </svg>
+                  <span class="joy-axis-tag">+Alt</span>
+                </button>
+                <button class="joy-btn joy-diag" type="button" data-daz="1" data-dalt="1" aria-label="Sopra-Destra (+Alt, +Az)" disabled>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="7" y1="17" x2="17" y2="7"></line>
+                    <polyline points="8 7 17 7 17 16"></polyline>
+                  </svg>
+                </button>
+
+                <button class="joy-btn joy-cardinal" type="button" data-daz="-1" data-dalt="0" aria-label="Sinistra (-Az)" disabled>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="19" y1="12" x2="5" y2="12"></line>
+                    <polyline points="12 19 5 12 12 5"></polyline>
+                  </svg>
+                  <span class="joy-axis-tag">−Az</span>
+                </button>
+                <button id="btn-joy-stop" class="joy-btn joy-stop" type="button" aria-label="STOP immediato motori" disabled>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="6" y="6" width="12" height="12" rx="1.5"></rect>
+                  </svg>
+                  <span>STOP</span>
+                </button>
+                <button class="joy-btn joy-cardinal" type="button" data-daz="1" data-dalt="0" aria-label="Destra (+Az)" disabled>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                    <polyline points="12 5 19 12 12 19"></polyline>
+                  </svg>
+                  <span class="joy-axis-tag">+Az</span>
+                </button>
+
+                <button class="joy-btn joy-diag" type="button" data-daz="-1" data-dalt="-1" aria-label="Sotto-Sinistra (-Alt, -Az)" disabled>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="17" y1="7" x2="7" y2="17"></line>
+                    <polyline points="16 17 7 17 7 8"></polyline>
+                  </svg>
+                </button>
+                <button class="joy-btn joy-cardinal" type="button" data-daz="0" data-dalt="-1" aria-label="Sotto (-Alt)" disabled>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="12" y1="5" x2="12" y2="19"></line>
+                    <polyline points="19 12 12 19 5 12"></polyline>
+                  </svg>
+                  <span class="joy-axis-tag">−Alt</span>
+                </button>
+                <button class="joy-btn joy-diag" type="button" data-daz="1" data-dalt="-1" aria-label="Sotto-Destra (-Alt, +Az)" disabled>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="7" y1="7" x2="17" y2="17"></line>
+                    <polyline points="17 8 17 17 8 17"></polyline>
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </details>
         </article>
       </section>
 
@@ -593,93 +590,6 @@
           </div>
         </article>
 
-        <!-- StarDrive Motor Configuration (Visible only when StarDrive is connected) -->
-        <article id="card-motor-setup" class="card hidden" aria-label="Configurazione Motori StarDrive">
-          <details id="motor-config-details" class="motor-details">
-            <summary class="motor-details-summary">
-              <div>
-                <h3 class="card-title">Configurazione Motori (StarDrive)</h3>
-                <p id="motor-setup-sub" class="helper-text">ESP32 + 2× TMC2209 · Tocca per espandere</p>
-              </div>
-              <span id="motor-setup-badge" class="mini-badge">CONNESSO</span>
-            </summary>
-
-            <div class="motor-config-body mt-12">
-              <div class="input-grid-2">
-                <div class="field-group">
-                  <label for="input-teeth-wheel-az">Denti Ruota Az</label>
-                  <input id="input-teeth-wheel-az" type="number" min="10" max="5000" step="1" class="text-input" value="200">
-                </div>
-                <div class="field-group">
-                  <label for="input-teeth-motor-az">Denti Pignone Az</label>
-                  <input id="input-teeth-motor-az" type="number" min="6" max="500" step="1" class="text-input" value="20">
-                </div>
-                <div class="field-group">
-                  <label for="input-teeth-wheel-alt">Denti Ruota Alt</label>
-                  <input id="input-teeth-wheel-alt" type="number" min="10" max="5000" step="1" class="text-input" value="200">
-                </div>
-                <div class="field-group">
-                  <label for="input-teeth-motor-alt">Denti Pignone Alt</label>
-                  <input id="input-teeth-motor-alt" type="number" min="6" max="500" step="1" class="text-input" value="20">
-                </div>
-              </div>
-
-              <div class="input-grid-3 mt-12">
-                <div class="field-group">
-                  <label for="input-motor-microsteps">Microstep</label>
-                  <select id="input-motor-microsteps" class="text-input">
-                    <option value="8">8</option>
-                    <option value="16" selected>16</option>
-                    <option value="32">32</option>
-                    <option value="64">64</option>
-                  </select>
-                </div>
-                <div class="field-group">
-                  <label for="input-motor-max-speed">Vel. Max (°/s)</label>
-                  <input id="input-motor-max-speed" type="number" min="0.2" max="20" step="0.1" class="text-input" value="4.0">
-                </div>
-                <div class="field-group">
-                  <label for="input-motor-accel">Accel. (°/s²)</label>
-                  <input id="input-motor-accel" type="number" min="0.5" max="40" step="0.5" class="text-input" value="8.0">
-                </div>
-              </div>
-
-              <div class="motor-toggles-row mt-12">
-                <label class="toggle-row" for="toggle-motor-inv-az">
-                  <input id="toggle-motor-inv-az" type="checkbox">
-                  <span class="toggle-slider"></span>
-                  <span>Inverti Azimut</span>
-                </label>
-                <label class="toggle-row" for="toggle-motor-inv-alt">
-                  <input id="toggle-motor-inv-alt" type="checkbox">
-                  <span class="toggle-slider"></span>
-                  <span>Inverti Altitudine</span>
-                </label>
-              </div>
-
-              <p id="motor-override-info" class="helper-text mt-8">Override passi/grado: automatico da denti pulegge.</p>
-
-              <div class="btn-grid-2 mt-12">
-                <button id="btn-motor-cfg-read" class="btn btn-secondary" type="button">Leggi da ESP32</button>
-                <button id="btn-motor-cfg-save" class="btn btn-primary" type="button">Salva su ESP32</button>
-              </div>
-
-              <button id="btn-motor-calibrate-steps" class="btn btn-amber btn-full mt-8" type="button">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                  <circle cx="12" cy="12" r="10"></circle>
-                  <line x1="22" y1="12" x2="18" y2="12"></line>
-                  <line x1="6" y1="12" x2="2" y2="12"></line>
-                  <line x1="12" y1="6" x2="12" y2="2"></line>
-                  <line x1="12" y1="22" x2="12" y2="18"></line>
-                </svg>
-                <span>Calibra Passo da Cielo</span>
-              </button>
-
-              <div id="motor-setup-feedback" class="inline-feedback hidden mt-8" role="status" aria-live="polite"></div>
-            </div>
-          </details>
-        </article>
-
         <!-- Camera Parameters & Optics FOV -->
         <article class="card">
           <div class="card-header-row">
@@ -779,6 +689,131 @@
 
             <div id="test-image-feedback" class="inline-feedback hidden mt-8" role="status" aria-live="polite"></div>
           </div>
+        </article>
+
+        <!-- Motori & GoTo (StarDrive ESP32-S3) — Always visible in Setup -->
+        <article id="card-motor-setup" class="card" aria-label="Motori e GoTo StarDrive">
+          <div class="card-header-row">
+            <div>
+              <h3 class="card-title">Motori &amp; GoTo (StarDrive)</h3>
+              <p id="motor-setup-sub" class="helper-text">ESP32-S3 + 2× TMC2209 via USB NDJSON (115200 baud)</p>
+            </div>
+            <span id="motor-setup-badge" class="mini-badge">NON RILEVATO</span>
+          </div>
+
+          <div class="input-grid-2 mt-12">
+            <div class="field-group">
+              <label for="select-motor-port">Porta Seriale USB</label>
+              <select id="select-motor-port" class="text-input" aria-label="Seleziona porta seriale StarDrive">
+                <option value="auto">Auto (/dev/ttyACM* / /dev/ttyUSB*)</option>
+                <option value="/dev/ttyACM0">/dev/ttyACM0</option>
+                <option value="/dev/ttyUSB0">/dev/ttyUSB0</option>
+              </select>
+            </div>
+            <div class="field-group" style="justify-content: flex-end;">
+              <label>&nbsp;</label>
+              <button id="btn-motor-connect" class="btn btn-primary" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M5 12.55a11 11 0 0 1 14.08 0"></path>
+                  <polyline points="23 4 23 10 17 10"></polyline>
+                  <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+                </svg>
+                <span>Connetti / Riconnetti</span>
+              </button>
+            </div>
+          </div>
+
+          <details id="motor-config-details" class="motor-details mt-12" open>
+            <summary class="motor-details-summary">
+              <span class="joystick-summary-title">Parametri NVS StarDrive (ESP32)</span>
+              <span class="mini-badge">NVS</span>
+            </summary>
+
+            <div class="motor-config-body mt-8">
+              <div class="input-grid-2">
+                <div class="field-group">
+                  <label for="input-steps-deg-az">Passi/Grado Az (steps_per_deg_az)</label>
+                  <input id="input-steps-deg-az" type="number" min="1" max="50000" step="0.01" class="text-input" value="88.89">
+                </div>
+                <div class="field-group">
+                  <label for="input-steps-deg-alt">Passi/Grado Alt (steps_per_deg_alt)</label>
+                  <input id="input-steps-deg-alt" type="number" min="1" max="50000" step="0.01" class="text-input" value="88.89">
+                </div>
+                <div class="field-group">
+                  <label for="input-motor-max-speed">Vel. Max (°/s)</label>
+                  <input id="input-motor-max-speed" type="number" min="0.2" max="20" step="0.1" class="text-input" value="4.0">
+                </div>
+                <div class="field-group">
+                  <label for="input-motor-accel">Accel. (°/s²)</label>
+                  <input id="input-motor-accel" type="number" min="0.5" max="40" step="0.5" class="text-input" value="8.0">
+                </div>
+              </div>
+
+              <div class="motor-toggles-row mt-12">
+                <label class="toggle-row" for="toggle-motor-inv-az">
+                  <input id="toggle-motor-inv-az" type="checkbox">
+                  <span class="toggle-slider"></span>
+                  <span>Inverti Azimut</span>
+                </label>
+                <label class="toggle-row" for="toggle-motor-inv-alt">
+                  <input id="toggle-motor-inv-alt" type="checkbox">
+                  <span class="toggle-slider"></span>
+                  <span>Inverti Altitudine</span>
+                </label>
+              </div>
+
+              <details class="mt-12">
+                <summary class="helper-text" style="cursor:pointer;">Parametri meccanici avanzati (denti pulegge / microstep)</summary>
+                <div class="input-grid-2 mt-8">
+                  <div class="field-group">
+                    <label for="input-teeth-wheel-az">Denti Ruota Az</label>
+                    <input id="input-teeth-wheel-az" type="number" min="10" max="5000" step="1" class="text-input" value="200">
+                  </div>
+                  <div class="field-group">
+                    <label for="input-teeth-motor-az">Denti Pignone Az</label>
+                    <input id="input-teeth-motor-az" type="number" min="6" max="500" step="1" class="text-input" value="20">
+                  </div>
+                  <div class="field-group">
+                    <label for="input-teeth-wheel-alt">Denti Ruota Alt</label>
+                    <input id="input-teeth-wheel-alt" type="number" min="10" max="5000" step="1" class="text-input" value="200">
+                  </div>
+                  <div class="field-group">
+                    <label for="input-teeth-motor-alt">Denti Pignone Alt</label>
+                    <input id="input-teeth-motor-alt" type="number" min="6" max="500" step="1" class="text-input" value="20">
+                  </div>
+                </div>
+                <div class="field-group mt-8">
+                  <label for="input-motor-microsteps">Microstep</label>
+                  <select id="input-motor-microsteps" class="text-input">
+                    <option value="8">8</option>
+                    <option value="16" selected>16</option>
+                    <option value="32">32</option>
+                    <option value="64">64</option>
+                  </select>
+                </div>
+              </details>
+
+              <p id="motor-override-info" class="helper-text mt-8">Override passi/grado: automatico da denti pulegge.</p>
+
+              <div class="btn-grid-2 mt-12">
+                <button id="btn-motor-cfg-read" class="btn btn-secondary" type="button" disabled>Leggi da ESP32</button>
+                <button id="btn-motor-cfg-save" class="btn btn-primary" type="button" disabled>Salva su ESP32</button>
+              </div>
+
+              <button id="btn-motor-calibrate-steps" class="btn btn-amber btn-full mt-8" type="button" disabled>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <circle cx="12" cy="12" r="10"></circle>
+                  <line x1="22" y1="12" x2="18" y2="12"></line>
+                  <line x1="6" y1="12" x2="2" y2="12"></line>
+                  <line x1="12" y1="6" x2="12" y2="2"></line>
+                  <line x1="12" y1="22" x2="12" y2="18"></line>
+                </svg>
+                <span>Calibra Passo da Cielo</span>
+              </button>
+
+              <div id="motor-setup-feedback" class="inline-feedback hidden mt-8" role="status" aria-live="polite"></div>
+            </div>
+          </details>
         </article>
 
         <!-- Observer Location & UTC -->

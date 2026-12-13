@@ -147,6 +147,7 @@ const state = {
     lastError: null,
     busy: false,
     joyStepDeg: 1.0,
+    joySpeedDegS: 2.0,
     joyStepLabel: 'MEDIO · 1.0°',
     target: null,
     progress: {
@@ -164,6 +165,8 @@ const state = {
     },
     toleranceDeg: 0.08,
     config: {
+      steps_per_deg_az: 88.8889,
+      steps_per_deg_alt: 88.8889,
       teeth_wheel_az: 200,
       teeth_motor_az: 20,
       teeth_wheel_alt: 200,
@@ -171,6 +174,8 @@ const state = {
       microsteps: 16,
       max_speed_deg_s: 4.0,
       accel_deg_s2: 8.0,
+      invert_az: false,
+      invert_alt: false,
       inv_az: false,
       inv_alt: false,
       steps_per_deg_override_az: null,
@@ -360,6 +365,10 @@ function cacheDom() {
     'motor-config-details',
     'motor-setup-sub',
     'motor-setup-badge',
+    'select-motor-port',
+    'btn-motor-connect',
+    'input-steps-deg-az',
+    'input-steps-deg-alt',
     'input-teeth-wheel-az',
     'input-teeth-motor-az',
     'input-teeth-wheel-alt',
@@ -2229,6 +2238,7 @@ function bindEvents() {
   if (dom['live-slider-gain']) dom['live-slider-gain'].addEventListener('input', onLiveQuickCamera);
 
   // StarDrive GoTo Bar & Setup Motor Controls
+  if (dom['btn-motor-connect']) dom['btn-motor-connect'].addEventListener('click', triggerMotorConnect);
   if (dom['btn-motor-goto']) dom['btn-motor-goto'].addEventListener('click', triggerMotorGotoStart);
   if (dom['btn-motor-stop']) dom['btn-motor-stop'].addEventListener('click', triggerMotorEmergencyStop);
   if (dom['btn-joy-stop']) dom['btn-joy-stop'].addEventListener('click', triggerMotorEmergencyStop);
@@ -2244,8 +2254,10 @@ function bindEvents() {
   document.querySelectorAll('.joy-speed-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       const step = Number(btn.dataset.joyStep) || 1.0;
+      const spd = Number(btn.dataset.joySpeed) || 2.0;
       const label = btn.dataset.joyLabel || `${step}°`;
       state.motor.joyStepDeg = step;
+      state.motor.joySpeedDegS = spd;
       state.motor.joyStepLabel = label;
       document.querySelectorAll('.joy-speed-btn').forEach((b) => b.classList.toggle('active', b === btn));
       if (dom['joystick-step-badge']) dom['joystick-step-badge'].textContent = label;
@@ -2375,6 +2387,8 @@ function showMotorSetupFeedback(text, isError = false) {
 function hydrateMotorConfigInputs() {
   const c = state.motor.config;
   if (!c) return;
+  if (dom['input-steps-deg-az']) dom['input-steps-deg-az'].value = String(c.steps_per_deg_az ?? 88.8889);
+  if (dom['input-steps-deg-alt']) dom['input-steps-deg-alt'].value = String(c.steps_per_deg_alt ?? 88.8889);
   if (dom['input-teeth-wheel-az']) dom['input-teeth-wheel-az'].value = String(c.teeth_wheel_az ?? 200);
   if (dom['input-teeth-motor-az']) dom['input-teeth-motor-az'].value = String(c.teeth_motor_az ?? 20);
   if (dom['input-teeth-wheel-alt']) dom['input-teeth-wheel-alt'].value = String(c.teeth_wheel_alt ?? 200);
@@ -2382,8 +2396,8 @@ function hydrateMotorConfigInputs() {
   if (dom['input-motor-microsteps']) dom['input-motor-microsteps'].value = String(c.microsteps ?? 16);
   if (dom['input-motor-max-speed']) dom['input-motor-max-speed'].value = String(c.max_speed_deg_s ?? 4.0);
   if (dom['input-motor-accel']) dom['input-motor-accel'].value = String(c.accel_deg_s2 ?? 8.0);
-  if (dom['toggle-motor-inv-az']) dom['toggle-motor-inv-az'].checked = Boolean(c.inv_az);
-  if (dom['toggle-motor-inv-alt']) dom['toggle-motor-inv-alt'].checked = Boolean(c.inv_alt);
+  if (dom['toggle-motor-inv-az']) dom['toggle-motor-inv-az'].checked = Boolean(c.invert_az ?? c.inv_az);
+  if (dom['toggle-motor-inv-alt']) dom['toggle-motor-inv-alt'].checked = Boolean(c.invert_alt ?? c.inv_alt);
   if (dom['motor-override-info']) {
     if (c.steps_per_deg_override_az || c.steps_per_deg_override_alt) {
       dom['motor-override-info'].textContent =
@@ -2391,6 +2405,74 @@ function hydrateMotorConfigInputs() {
     } else {
       dom['motor-override-info'].textContent = 'Override passi/grado: automatico da denti pulegge.';
     }
+  }
+}
+
+function updateMotorPortOptions(availablePorts = [], activePort = null) {
+  const sel = dom['select-motor-port'];
+  if (!sel) return;
+  const current = sel.value || 'auto';
+  const ports = Array.isArray(availablePorts) ? availablePorts.filter(Boolean) : [];
+  const defaults = ['/dev/ttyACM0', '/dev/ttyUSB0'];
+  const merged = [...new Set([...ports, ...defaults])];
+  sel.innerHTML = '<option value="auto">Auto (/dev/ttyACM* / /dev/ttyUSB*)</option>';
+  for (const p of merged) {
+    const opt = document.createElement('option');
+    opt.value = p;
+    opt.textContent = ports.includes(p) ? `${p} (rilevata)` : p;
+    sel.appendChild(opt);
+  }
+  if (activePort && merged.includes(activePort)) {
+    sel.value = activePort;
+  } else if (current === 'auto' || merged.includes(current)) {
+    sel.value = current;
+  }
+}
+
+async function refreshStarDriveStatus({ silent = false } = {}) {
+  try {
+    const data = await apiFetchJson('/api/stardrive/status', { method: 'GET' }, 6000);
+    if (data && data.type === 'MOTOR_STATUS') {
+      handleMotorStatusMessage(data);
+    }
+  } catch (err) {
+    if (!silent) {
+      showMotorSetupFeedback(`Impossibile leggere stato StarDrive: ${err.message}`, true);
+    }
+    renderMotorUi();
+  }
+}
+
+async function triggerMotorConnect() {
+  const sel = dom['select-motor-port'];
+  const port = sel ? sel.value : 'auto';
+  if (state.fsm === AppState.SIMULATING) {
+    initSimulatedStarDrive();
+    showMotorSetupFeedback('Connesso al simulatore StarDrive (ESP32-S3 virtuale).', false);
+    return;
+  }
+  if (dom['btn-motor-connect']) dom['btn-motor-connect'].disabled = true;
+  if (dom['motor-setup-badge']) dom['motor-setup-badge'].textContent = 'CONN...';
+  showMotorSetupFeedback(`Tentativo connessione StarDrive su ${port === 'auto' ? 'auto-scan USB' : port}...`, false);
+  try {
+    const resp = await fetch(`${getApiBaseUrl()}/api/stardrive/connect`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ port }),
+    });
+    const data = await resp.json();
+    if (data.motor) {
+      handleMotorStatusMessage(data.motor);
+    }
+    if (!resp.ok || !data.ok) {
+      throw new Error(data.error || 'Dispositivo StarDrive non rilevato.');
+    }
+    showMotorSetupFeedback(`Connesso a ${data.motor.firmware || 'StarDrive'} (${data.motor.transport?.port || port}).`, false);
+  } catch (err) {
+    showMotorSetupFeedback(`Connessione fallita: ${err.message}`, true);
+    renderMotorUi();
+  } finally {
+    if (dom['btn-motor-connect']) dom['btn-motor-connect'].disabled = false;
   }
 }
 
@@ -2403,29 +2485,36 @@ function isSystemAligned() {
 
 function renderMotorUi() {
   const m = state.motor;
-  const visible = m.connected && m.state !== 'DISCONNECTED';
-
-  if (dom['motor-goto-card']) dom['motor-goto-card'].classList.toggle('hidden', !visible);
-  if (dom['card-motor-setup']) dom['card-motor-setup'].classList.toggle('hidden', !visible);
-  if (!visible) return;
-
-  const st = m.state;
+  const isConnected = Boolean(m.connected && m.state !== 'DISCONNECTED');
+  const st = isConnected ? m.state : 'DISCONNECTED';
   const isMoving = st === 'SLEWING' || st === 'SETTLING' || st === 'VERIFYING' || st === 'NUDGING';
 
-  if (dom['motor-fw-meta']) {
-    const portLabel = m.transport && m.transport.port ? m.transport.port : 'USB';
-    dom['motor-fw-meta'].textContent = m.firmware ? `${m.firmware} · ${portLabel}` : portLabel;
-  }
+  // Always keep Setup and Push-To StarDrive cards visible
+  if (dom['motor-goto-card']) dom['motor-goto-card'].classList.remove('hidden');
+  if (dom['card-motor-setup']) dom['card-motor-setup'].classList.remove('hidden');
 
+  const portLabel = m.transport && m.transport.port ? m.transport.port : 'USB';
+  updateMotorPortOptions(m.transport && m.transport.available_ports, isConnected ? m.transport?.port : null);
+
+  if (dom['motor-setup-badge']) {
+    dom['motor-setup-badge'].textContent = isConnected ? `CONNESSO · ${portLabel}` : 'NON RILEVATO';
+  }
   if (dom['motor-setup-sub']) {
-    dom['motor-setup-sub'].textContent = m.firmware
-      ? `${m.firmware} · Tocca per configurare pulegge e motori`
-      : 'ESP32 + 2× TMC2209 · Tocca per espandere';
+    dom['motor-setup-sub'].textContent = isConnected
+      ? `${m.firmware || 'StarDrive'} · ${portLabel} (115200 baud)`
+      : 'ESP32-S3 + 2× TMC2209 via USB NDJSON (115200 baud)';
+  }
+  if (dom['btn-motor-cfg-read']) dom['btn-motor-cfg-read'].disabled = !isConnected;
+  if (dom['btn-motor-cfg-save']) dom['btn-motor-cfg-save'].disabled = !isConnected;
+  if (dom['btn-motor-calibrate-steps']) dom['btn-motor-calibrate-steps'].disabled = !isConnected || isMoving;
+
+  if (dom['motor-fw-meta']) {
+    dom['motor-fw-meta'].textContent = isConnected ? (m.firmware ? `${m.firmware} · ${portLabel}` : portLabel) : 'USB';
   }
 
   if (dom['motor-state-badge']) {
     const b = dom['motor-state-badge'];
-    b.textContent = st;
+    b.textContent = isConnected ? st : 'NON RILEVATO';
     b.className = 'mini-badge';
     if (st === 'ERROR') b.classList.add('motor-badge-error');
     else if (st === 'TRACKING') b.classList.add('motor-badge-tracking');
@@ -2512,16 +2601,21 @@ function renderMotorUi() {
 
   // Buttons state
   if (dom['btn-motor-goto']) {
-    dom['btn-motor-goto'].disabled = !aligned || isMoving || !state.activeTarget;
-    dom['btn-motor-goto'].title = aligned
-      ? 'Avvia puntamento automatico ad anello chiuso (DRIVE TO)'
-      : 'Allinea prima il telescopio (Sync / Plate Solve) per abilitare DRIVE TO';
+    dom['btn-motor-goto'].disabled = !isConnected || !aligned || isMoving || !state.activeTarget;
+    dom['btn-motor-goto'].title = !isConnected
+      ? 'Collega prima StarDrive via USB dalla scheda Setup'
+      : aligned
+        ? 'Avvia puntamento automatico ad anello chiuso (DRIVE TO)'
+        : 'Allinea prima il telescopio (Sync / Plate Solve) per abilitare DRIVE TO';
   }
+  if (dom['btn-motor-stop']) dom['btn-motor-stop'].disabled = !isConnected;
+  if (dom['btn-joy-stop']) dom['btn-joy-stop'].disabled = !isConnected;
+  if (dom['btn-motor-unlock']) dom['btn-motor-unlock'].disabled = !isConnected;
   if (dom['motor-track-label']) {
     dom['motor-track-label'].textContent = m.tracking.enabled ? 'Inseguimento: ON' : 'Inseguimento: OFF';
   }
   if (dom['btn-motor-track']) {
-    dom['btn-motor-track'].disabled = isMoving;
+    dom['btn-motor-track'].disabled = !isConnected || isMoving;
     dom['btn-motor-track'].classList.toggle('btn-primary', Boolean(m.tracking.enabled));
     dom['btn-motor-track'].classList.toggle('btn-secondary', !m.tracking.enabled);
   }
@@ -2530,7 +2624,7 @@ function renderMotorUi() {
   }
   // 8-Way Joystick buttons: ALWAYS usable when connected & not actively moving (even before alignment)
   document.querySelectorAll('.joy-btn[data-daz]').forEach((btn) => {
-    btn.disabled = isMoving;
+    btn.disabled = !isConnected || isMoving;
   });
 }
 
@@ -2539,6 +2633,7 @@ function triggerMotorJoystickMove(dirAz, dirAlt) {
   if (state.config.wakeLockEnabled) requestWakeLock();
 
   const step = Number(state.motor.joyStepDeg) || 1.0;
+  const speedDegS = Number(state.motor.joySpeedDegS) || 2.0;
   const dAz = Number((dirAz * step).toFixed(4));
   const dAlt = Number((dirAlt * step).toFixed(4));
   if (Math.abs(dAz) < 1e-6 && Math.abs(dAlt) < 1e-6) return;
@@ -2550,13 +2645,14 @@ function triggerMotorJoystickMove(dirAz, dirAlt) {
 
   state.motor.busy = true;
   state.motor.lastError = null;
-  state.motor.statusMessage = `Joystick (ΔAz ${dAz >= 0 ? '+' : ''}${dAz.toFixed(2)}°, ΔAlt ${dAlt >= 0 ? '+' : ''}${dAlt.toFixed(2)}°)`;
+  state.motor.statusMessage = `Joystick (ΔAz ${dAz >= 0 ? '+' : ''}${dAz.toFixed(2)}°, ΔAlt ${dAlt >= 0 ? '+' : ''}${dAlt.toFixed(2)}°, ${speedDegS.toFixed(1)}°/s)`;
   renderMotorUi();
 
   const ok = sendWsJson({
     type: 'motor_move_rel',
     d_az: dAz,
     d_alt: dAlt,
+    speed_deg_s: speedDegS,
     mode: 'nudge',
   });
   if (!ok) {
@@ -2717,6 +2813,8 @@ function triggerMotorReadConfig() {
 
 function triggerMotorSaveConfig() {
   const payload = {
+    steps_per_deg_az: Number(dom['input-steps-deg-az'] ? dom['input-steps-deg-az'].value : 88.8889),
+    steps_per_deg_alt: Number(dom['input-steps-deg-alt'] ? dom['input-steps-deg-alt'].value : 88.8889),
     teeth_wheel_az: Number(dom['input-teeth-wheel-az'].value),
     teeth_motor_az: Number(dom['input-teeth-motor-az'].value),
     teeth_wheel_alt: Number(dom['input-teeth-wheel-alt'].value),
@@ -2724,6 +2822,8 @@ function triggerMotorSaveConfig() {
     microsteps: Number(dom['input-motor-microsteps'].value),
     max_speed_deg_s: Number(dom['input-motor-max-speed'].value),
     accel_deg_s2: Number(dom['input-motor-accel'].value),
+    invert_az: Boolean(dom['toggle-motor-inv-az'].checked),
+    invert_alt: Boolean(dom['toggle-motor-inv-alt'].checked),
     inv_az: Boolean(dom['toggle-motor-inv-az'].checked),
     inv_alt: Boolean(dom['toggle-motor-inv-alt'].checked),
   };
@@ -3194,6 +3294,8 @@ function init() {
   refreshNetworkStatus({ silent: true });
   refreshCameraProfile({ silent: true });
   refreshSampleSkyImages({ silent: true });
+  refreshStarDriveStatus({ silent: true });
+  renderMotorUi();
 }
 
 document.addEventListener('DOMContentLoaded', init);

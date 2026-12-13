@@ -1134,6 +1134,7 @@ class StarFinderServer:
             "DRIVE_TO",
             "SLEW",
             "GOTO_STOP",
+            "MOTOR_CONNECT",
             "MOTOR_MOVE_REL",
             "MOTOR_JOYSTICK",
             "MOVE_REL",
@@ -1156,6 +1157,9 @@ class StarFinderServer:
     async def _dispatch_motor_command(self, msg_type: str, data: Dict[str, Any]) -> Dict[str, Any]:
         if msg_type == "MOTOR_STATUS":
             return self.motors.get_status()
+        if msg_type == "MOTOR_CONNECT":
+            port = str(data.get("port")).strip() if data.get("port") is not None else None
+            return await self.motors.reconnect(port=port)
         if msg_type in ("GOTO_START", "DRIVE_TO", "SLEW"):
             if data.get("ra") is None or data.get("dec") is None:
                 raise ValueError("GOTO_START/DRIVE_TO richiede 'ra' e 'dec' del bersaglio.")
@@ -1171,7 +1175,10 @@ class StarFinderServer:
             d_az = float(data.get("d_az", 0.0))
             d_alt = float(data.get("d_alt", 0.0))
             mode = str(data.get("mode") or "nudge")
-            return await self.motors.manual_move_rel(d_az=d_az, d_alt=d_alt, mode=mode)
+            spd = float(data["speed_deg_s"]) if data.get("speed_deg_s") is not None else None
+            return await self.motors.manual_move_rel(
+                d_az=d_az, d_alt=d_alt, mode=mode, speed_deg_s=spd
+            )
         if msg_type == "GOTO_STOP":
             return await self.motors.emergency_stop(str(data.get("reason") or "Stop di emergenza da PWA"))
         if msg_type == "MOTOR_TRACK":
@@ -1499,6 +1506,61 @@ class StarFinderServer:
         except Exception as exc:
             return web.json_response({"ok": False, "error": str(exc)}, status=400)
 
+    async def handle_stardrive_connect(self, request: web.Request) -> web.Response:
+        try:
+            port: Optional[str] = None
+            if request.can_read_body:
+                try:
+                    data = await request.json()
+                    if isinstance(data, dict) and data.get("port") is not None:
+                        port = str(data["port"]).strip() or None
+                except Exception:
+                    pass
+            status = await self.motors.reconnect(port=port)
+            ok = bool(status.get("connected"))
+            return web.json_response(
+                {
+                    "ok": ok,
+                    "motor": status,
+                    "error": None if ok else status.get("last_error") or "StarDrive non rilevato su USB.",
+                },
+                status=200 if ok else 503,
+            )
+        except Exception as exc:
+            return web.json_response({"ok": False, "error": str(exc)}, status=500)
+
+    async def handle_stardrive_slew(self, request: web.Request) -> web.Response:
+        try:
+            data = await request.json()
+            if not isinstance(data, dict):
+                raise ValueError("Il payload JSON deve essere un oggetto.")
+            status = await self._dispatch_motor_command("GOTO_START", data)
+            return web.json_response({"ok": True, "motor": status})
+        except Exception as exc:
+            return web.json_response({"ok": False, "error": str(exc)}, status=400)
+
+    async def handle_stardrive_nudge(self, request: web.Request) -> web.Response:
+        try:
+            data = await request.json()
+            if not isinstance(data, dict):
+                raise ValueError("Il payload JSON deve essere un oggetto.")
+            status = await self._dispatch_motor_command("MOTOR_MOVE_REL", data)
+            return web.json_response({"ok": True, "motor": status})
+        except Exception as exc:
+            return web.json_response({"ok": False, "error": str(exc)}, status=400)
+
+    async def handle_stardrive_stop(self, request: web.Request) -> web.Response:
+        reason = "Stop di emergenza da REST API"
+        if request.can_read_body:
+            try:
+                data = await request.json()
+                if isinstance(data, dict) and data.get("reason"):
+                    reason = str(data["reason"])
+            except Exception:
+                pass
+        status = await self.motors.emergency_stop(reason)
+        return web.json_response({"ok": True, "motor": status})
+
     async def handle_network_status(self, _request: web.Request) -> web.Response:
         return web.json_response(await self.network.get_status())
 
@@ -1615,6 +1677,13 @@ class StarFinderServer:
         app.router.add_get("/api/motor/config", self.handle_motor_config_get)
         app.router.add_post("/api/motor/config", self.handle_motor_config_post)
         app.router.add_post("/api/motor/command", self.handle_motor_command)
+        app.router.add_get("/api/stardrive/status", self.handle_motor_status)
+        app.router.add_post("/api/stardrive/connect", self.handle_stardrive_connect)
+        app.router.add_get("/api/stardrive/config", self.handle_motor_config_get)
+        app.router.add_post("/api/stardrive/config", self.handle_motor_config_post)
+        app.router.add_post("/api/stardrive/slew", self.handle_stardrive_slew)
+        app.router.add_post("/api/stardrive/nudge", self.handle_stardrive_nudge)
+        app.router.add_post("/api/stardrive/stop", self.handle_stardrive_stop)
         app.router.add_get("/api/network/status", self.handle_network_status)
         app.router.add_get("/api/wifi/scan", self.handle_wifi_scan)
         app.router.add_post("/api/wifi/connect", self.handle_wifi_connect)

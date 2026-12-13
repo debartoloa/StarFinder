@@ -142,6 +142,8 @@ class MotorController:
     """
 
     DEFAULT_CONFIG: Dict[str, Any] = {
+        "steps_per_deg_az": 88.8889,
+        "steps_per_deg_alt": 88.8889,
         "teeth_wheel_az": 200,
         "teeth_motor_az": 20,
         "teeth_wheel_alt": 200,
@@ -149,6 +151,8 @@ class MotorController:
         "microsteps": 16,
         "max_speed_deg_s": 4.0,
         "accel_deg_s2": 8.0,
+        "invert_az": False,
+        "invert_alt": False,
         "inv_az": False,
         "inv_alt": False,
         "steps_per_deg_override_az": None,
@@ -177,6 +181,7 @@ class MotorController:
         self._on_status_change = on_status_change
         self._is_aligned_cb = is_aligned
         self._manual_aligned: bool = False
+        self._cmd_id: int = 0
 
         self.target_tolerance_deg: float = max(0.01, float(target_tolerance_deg))
         self.max_nudge_attempts: int = max(1, int(max_nudge_attempts))
@@ -223,6 +228,10 @@ class MotorController:
 
         self.transport.set_event_callback(self._on_transport_event)
         self.transport.set_connection_callback(self._on_transport_connection)
+
+    def _next_id(self) -> int:
+        self._cmd_id += 1
+        return self._cmd_id
 
     @property
     def is_connected(self) -> bool:
@@ -279,6 +288,14 @@ class MotorController:
             logger.debug("MotorController status broadcast error: %s", exc)
 
     def get_status(self) -> Dict[str, Any]:
+        transport_info = dict(self.transport.get_info())
+        if hasattr(self.transport, "get_available_ports"):
+            transport_info["available_ports"] = list(self.transport.get_available_ports())
+        elif transport_info.get("port"):
+            transport_info["available_ports"] = [str(transport_info["port"])]
+        else:
+            transport_info["available_ports"] = []
+
         return {
             "type": "MOTOR_STATUS",
             "connected": self.is_connected,
@@ -294,7 +311,7 @@ class MotorController:
             "tracking": dict(self.tracking),
             "tolerance_deg": self.target_tolerance_deg,
             "config": dict(self.config),
-            "transport": self.transport.get_info(),
+            "transport": transport_info,
         }
 
     # ------------------------------------------------------------------
@@ -311,12 +328,34 @@ class MotorController:
             self.transport.start_auto_reconnect(on_connected=self._on_connected_handshake)
         return self.is_connected
 
+    async def reconnect(self, port: Optional[str] = None) -> Dict[str, Any]:
+        """Disconnect, optionally switch serial port, reconnect and run ping/hello handshake."""
+        await self._cancel_active_tasks()
+        await self.transport.disconnect()
+        if isinstance(self.transport, UsbSerialTransport):
+            self.transport.set_port(port)
+        self.state = GoToState.DISCONNECTED
+        self.last_error = None
+        self.status_message = "Connessione a StarDrive in corso..."
+        self._emit_status()
+
+        connected = await self.transport.connect()
+        if connected:
+            await self._on_connected_handshake()
+        else:
+            self.last_error = self.transport.last_error or "Nessun dispositivo StarDrive rilevato su USB."
+            self.status_message = self.last_error
+            self._emit_status()
+        if isinstance(self.transport, UsbSerialTransport):
+            self.transport.start_auto_reconnect(on_connected=self._on_connected_handshake)
+        return self.get_status()
+
     async def shutdown(self) -> None:
         self._started = False
         await self._cancel_active_tasks()
         if self.transport.connected:
             try:
-                await self.transport.send_json({"cmd": "stop", "emergency": True})
+                await self.transport.send_json({"id": self._next_id(), "cmd": "stop", "emergency": True})
             except Exception:
                 pass
         await self.transport.disconnect()
@@ -357,7 +396,7 @@ class MotorController:
     def _on_transport_event(self, event: Dict[str, Any]) -> None:
         evt = str(event.get("evt", "")).lower()
 
-        if evt == "hello":
+        if evt == "hello" or (event.get("ok") is True and self._pending_hello is not None and not self._pending_hello.done()):
             if "fw" in event:
                 self.firmware_version = str(event["fw"])
             if "enabled" in event:
@@ -366,10 +405,24 @@ class MotorController:
                 self._pending_hello.set_result(event)
             return
 
-        if evt == "config":
+        if evt == "config" or (
+            event.get("ok") is True
+            and self._pending_config is not None
+            and not self._pending_config.done()
+            and any(k in event for k in self.DEFAULT_CONFIG.keys())
+        ):
             for key in list(self.DEFAULT_CONFIG.keys()):
                 if key in event:
                     self.config[key] = event[key]
+            # Keep invert_* and inv_* aliases synchronized
+            if "invert_az" in event:
+                self.config["inv_az"] = bool(event["invert_az"])
+            elif "inv_az" in event:
+                self.config["invert_az"] = bool(event["inv_az"])
+            if "invert_alt" in event:
+                self.config["inv_alt"] = bool(event["invert_alt"])
+            elif "inv_alt" in event:
+                self.config["invert_alt"] = bool(event["inv_alt"])
             if self._pending_config is not None and not self._pending_config.done():
                 self._pending_config.set_result(dict(self.config))
             self._emit_status()
@@ -392,10 +445,15 @@ class MotorController:
             return
 
         if evt == "track":
-            self.tracking["enabled"] = bool(event.get("enabled", False))
-            if "rate_az_arcsec" in event:
+            en = event["enable"] if "enable" in event else event.get("enabled", False)
+            self.tracking["enabled"] = bool(en)
+            if "rate_az" in event:
+                self.tracking["rate_az_arcsec"] = float(event["rate_az"])
+            elif "rate_az_arcsec" in event:
                 self.tracking["rate_az_arcsec"] = float(event["rate_az_arcsec"])
-            if "rate_alt_arcsec" in event:
+            if "rate_alt" in event:
+                self.tracking["rate_alt_arcsec"] = float(event["rate_alt"])
+            elif "rate_alt_arcsec" in event:
                 self.tracking["rate_alt_arcsec"] = float(event["rate_alt_arcsec"])
             self._emit_status()
             return
@@ -425,7 +483,7 @@ class MotorController:
             return None
         loop = asyncio.get_running_loop()
         self._pending_hello = loop.create_future()
-        ok = await self.transport.send_json({"cmd": "ping"})
+        ok = await self.transport.send_json({"id": self._next_id(), "cmd": "ping"})
         if not ok:
             self._pending_hello = None
             return None
@@ -441,7 +499,7 @@ class MotorController:
             raise RuntimeError("StarDrive non connesso")
         loop = asyncio.get_running_loop()
         self._pending_config = loop.create_future()
-        ok = await self.transport.send_json({"cmd": "get_config"})
+        ok = await self.transport.send_json({"id": self._next_id(), "cmd": "get_config"})
         if not ok:
             self._pending_config = None
             raise RuntimeError(self.transport.last_error or "Invio get_config fallito")
@@ -456,18 +514,31 @@ class MotorController:
     async def set_config(self, updates: Dict[str, Any], timeout_s: float = 2.5) -> Dict[str, Any]:
         if not self.transport.connected:
             raise RuntimeError("StarDrive non connesso")
-        payload: Dict[str, Any] = {"cmd": "config"}
+        payload: Dict[str, Any] = {"id": self._next_id(), "cmd": "set_config"}
         allowed_keys = set(self.DEFAULT_CONFIG.keys()) | {"steps_per_deg_override"}
         for k, v in updates.items():
             if k in allowed_keys:
                 payload[k] = v
+        # Normalize invert_az / invert_alt aliases so both firmware revisions accept them
+        if "invert_az" in updates:
+            payload["invert_az"] = bool(updates["invert_az"])
+            payload["inv_az"] = bool(updates["invert_az"])
+        elif "inv_az" in updates:
+            payload["inv_az"] = bool(updates["inv_az"])
+            payload["invert_az"] = bool(updates["inv_az"])
+        if "invert_alt" in updates:
+            payload["invert_alt"] = bool(updates["invert_alt"])
+            payload["inv_alt"] = bool(updates["invert_alt"])
+        elif "inv_alt" in updates:
+            payload["inv_alt"] = bool(updates["inv_alt"])
+            payload["invert_alt"] = bool(updates["inv_alt"])
 
         loop = asyncio.get_running_loop()
         self._pending_config = loop.create_future()
         ok = await self.transport.send_json(payload)
         if not ok:
             self._pending_config = None
-            raise RuntimeError(self.transport.last_error or "Invio config fallito")
+            raise RuntimeError(self.transport.last_error or "Invio set_config fallito")
         try:
             cfg = await asyncio.wait_for(self._pending_config, timeout=timeout_s)
             return dict(cfg)
@@ -476,7 +547,28 @@ class MotorController:
         finally:
             self._pending_config = None
 
-    async def move_rel(self, d_az: float, d_alt: float, mode: str = "slew") -> bool:
+    async def send_slew(self, az: float, alt: float) -> bool:
+        """Send an absolute slew command (`{"id": N, "cmd": "slew", "az": ..., "alt": ...}`)."""
+        if not self.transport.connected:
+            raise RuntimeError("StarDrive non connesso")
+        self._arrived_event.clear()
+        self._last_arrived_payload = None
+        return await self.transport.send_json(
+            {
+                "id": self._next_id(),
+                "cmd": "slew",
+                "az": round(float(az), 5),
+                "alt": round(float(alt), 5),
+            }
+        )
+
+    async def move_rel(
+        self,
+        d_az: float,
+        d_alt: float,
+        mode: str = "slew",
+        speed_deg_s: Optional[float] = None,
+    ) -> bool:
         if not self.transport.connected:
             raise RuntimeError("StarDrive non connesso")
         self._arrived_event.clear()
@@ -484,14 +576,16 @@ class MotorController:
         self.progress["rem_az"] = round(float(d_az), 4)
         self.progress["rem_alt"] = round(float(d_alt), 4)
         self.progress["mode"] = mode
-        return await self.transport.send_json(
-            {
-                "cmd": "move_rel",
-                "d_az": round(float(d_az), 5),
-                "d_alt": round(float(d_alt), 5),
-                "mode": str(mode),
-            }
-        )
+        cmd_payload: Dict[str, Any] = {
+            "id": self._next_id(),
+            "cmd": "move_rel",
+            "d_az": round(float(d_az), 5),
+            "d_alt": round(float(d_alt), 5),
+            "mode": str(mode),
+        }
+        if speed_deg_s is not None:
+            cmd_payload["speed_deg_s"] = round(max(0.05, float(speed_deg_s)), 3)
+        return await self.transport.send_json(cmd_payload)
 
     async def set_tracking(
         self,
@@ -502,14 +596,20 @@ class MotorController:
         if not self.transport.connected:
             raise RuntimeError("StarDrive non connesso")
         self.tracking["enabled"] = bool(enabled)
-        self.tracking["rate_az_arcsec"] = round(float(rate_az_arcsec), 3)
-        self.tracking["rate_alt_arcsec"] = round(float(rate_alt_arcsec), 3)
+        r_az = round(float(rate_az_arcsec), 3)
+        r_alt = round(float(rate_alt_arcsec), 3)
+        self.tracking["rate_az_arcsec"] = r_az
+        self.tracking["rate_alt_arcsec"] = r_alt
         return await self.transport.send_json(
             {
+                "id": self._next_id(),
                 "cmd": "track",
+                "enable": bool(enabled),
                 "enabled": bool(enabled),
-                "rate_az_arcsec": self.tracking["rate_az_arcsec"],
-                "rate_alt_arcsec": self.tracking["rate_alt_arcsec"],
+                "rate_az": r_az,
+                "rate_alt": r_alt,
+                "rate_az_arcsec": r_az,
+                "rate_alt_arcsec": r_alt,
             }
         )
 
@@ -525,7 +625,7 @@ class MotorController:
         else:
             if self.state == GoToState.ERROR:
                 self.transition_to(GoToState.IDLE, "Motori abilitati")
-        ok = await self.transport.send_json({"cmd": "enable", "enabled": enabled_b})
+        ok = await self.transport.send_json({"id": self._next_id(), "cmd": "enable", "enabled": enabled_b})
         if not ok:
             raise RuntimeError(self.transport.last_error or "Invio comando enable fallito")
         self.motors_enabled = enabled_b
@@ -543,7 +643,7 @@ class MotorController:
         self.progress["mode"] = None
 
         if self.transport.connected:
-            await self.transport.send_json({"cmd": "stop", "emergency": True})
+            await self.transport.send_json({"id": self._next_id(), "cmd": "stop", "emergency": True})
             self.transition_to(GoToState.IDLE, reason)
         else:
             self.state = GoToState.DISCONNECTED
@@ -857,6 +957,7 @@ class MotorController:
         d_az: float,
         d_alt: float,
         mode: str = "nudge",
+        speed_deg_s: Optional[float] = None,
     ) -> Dict[str, Any]:
         """
         Execute a manual relative joystick/nudge move on Az and/or Alt.
@@ -882,7 +983,12 @@ class MotorController:
         )
         self._emit_status()
 
-        ok = await self.move_rel(d_az=d_az_f, d_alt=d_alt_f, mode=str(mode or "nudge"))
+        ok = await self.move_rel(
+            d_az=d_az_f,
+            d_alt=d_alt_f,
+            mode=str(mode or "nudge"),
+            speed_deg_s=speed_deg_s,
+        )
         if not ok:
             err = f"Invio movimento manuale fallito: {self.transport.last_error or 'errore seriale'}"
             self._fail_goto(err)

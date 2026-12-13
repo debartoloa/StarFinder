@@ -227,16 +227,17 @@ class UsbSerialTransport(MotorTransport):
         ser.xonxoff = False
         ser.rtscts = False
         ser.dsrdtr = False
-        # Set DTR/RTS low BEFORE opening so ESP32 EN/IO0 reset circuit is not pulsed
+        # ESP32-S3 native USB CDC (/dev/ttyACM*) requires DTR=True to transmit/receive,
+        # while keeping RTS=False avoids triggering the EN/IO0 bootloader reset circuit.
         try:
-            ser.dtr = False
+            ser.dtr = True
             ser.rts = False
         except Exception:
             pass
         ser.open()
         # Re-assert after open on drivers that latch on open()
         try:
-            ser.dtr = False
+            ser.dtr = True
             ser.rts = False
         except Exception:
             pass
@@ -245,6 +246,14 @@ class UsbSerialTransport(MotorTransport):
         except Exception:
             pass
         return ser
+
+    def set_port(self, port: Optional[str]) -> None:
+        """Update target serial port (None or 'auto' enables automatic discovery)."""
+        cleaned = (port or "").strip()
+        self._requested_port = None if (not cleaned or cleaned.lower() == "auto") else cleaned
+
+    def get_available_ports(self) -> List[str]:
+        return self.discover_ports(None)
 
     async def connect(self) -> bool:
         self._loop = asyncio.get_running_loop()
@@ -481,6 +490,8 @@ class SimulatedMotorTransport(MotorTransport):
         self.track_rate_az_arcsec: float = 0.0
         self.track_rate_alt_arcsec: float = 0.0
         self.config: Dict[str, Any] = {
+            "steps_per_deg_az": 88.8889,
+            "steps_per_deg_alt": 88.8889,
             "teeth_wheel_az": 200,
             "teeth_motor_az": 20,
             "teeth_wheel_alt": 200,
@@ -488,6 +499,8 @@ class SimulatedMotorTransport(MotorTransport):
             "microsteps": 16,
             "max_speed_deg_s": 4.0,
             "accel_deg_s2": 8.0,
+            "invert_az": False,
+            "invert_alt": False,
             "inv_az": False,
             "inv_alt": False,
             "steps_per_deg_override_az": None,
@@ -535,6 +548,8 @@ class SimulatedMotorTransport(MotorTransport):
         if cmd == "ping":
             self._emit_soon(
                 {
+                    "id": payload.get("id"),
+                    "ok": True,
                     "evt": "hello",
                     "fw": self.fw_version,
                     "protocol": 1,
@@ -545,24 +560,38 @@ class SimulatedMotorTransport(MotorTransport):
             return True
 
         if cmd == "get_config":
-            self._emit_soon({"evt": "config", "ok": True, **self.config})
+            self._emit_soon({"id": payload.get("id"), "evt": "config", "ok": True, **self.config})
             return True
 
-        if cmd == "config":
+        if cmd in ("config", "set_config"):
             for k in list(self.config.keys()):
                 if k in payload:
                     self.config[k] = payload[k]
+            if "invert_az" in payload:
+                self.config["invert_az"] = bool(payload["invert_az"])
+                self.config["inv_az"] = self.config["invert_az"]
+            elif "inv_az" in payload:
+                self.config["inv_az"] = bool(payload["inv_az"])
+                self.config["invert_az"] = self.config["inv_az"]
+            if "invert_alt" in payload:
+                self.config["invert_alt"] = bool(payload["invert_alt"])
+                self.config["inv_alt"] = self.config["invert_alt"]
+            elif "inv_alt" in payload:
+                self.config["inv_alt"] = bool(payload["inv_alt"])
+                self.config["invert_alt"] = self.config["inv_alt"]
             if "steps_per_deg_override" in payload:
                 ov = payload["steps_per_deg_override"]
                 if isinstance(ov, dict):
                     if "az" in ov:
                         self.config["steps_per_deg_override_az"] = ov["az"]
+                        self.config["steps_per_deg_az"] = ov["az"]
                     if "alt" in ov:
                         self.config["steps_per_deg_override_alt"] = ov["alt"]
+                        self.config["steps_per_deg_alt"] = ov["alt"]
                 elif ov is not None:
                     self.config["steps_per_deg_override_az"] = ov
                     self.config["steps_per_deg_override_alt"] = ov
-            self._emit_soon({"evt": "config", "ok": True, **self.config})
+            self._emit_soon({"id": payload.get("id"), "evt": "config", "ok": True, **self.config})
             return True
 
         if cmd == "enable":
@@ -580,18 +609,35 @@ class SimulatedMotorTransport(MotorTransport):
             return True
 
         if cmd == "track":
-            self.tracking_enabled = bool(payload.get("enabled", False))
-            self.track_rate_az_arcsec = float(payload.get("rate_az_arcsec", 0.0))
-            self.track_rate_alt_arcsec = float(payload.get("rate_alt_arcsec", 0.0))
+            en = payload["enable"] if "enable" in payload else payload.get("enabled", False)
+            self.tracking_enabled = bool(en)
+            self.track_rate_az_arcsec = float(payload.get("rate_az", payload.get("rate_az_arcsec", 0.0)))
+            self.track_rate_alt_arcsec = float(payload.get("rate_alt", payload.get("rate_alt_arcsec", 0.0)))
             if self.tracking_enabled:
                 self.motors_enabled = True
             self._emit_soon(
                 {
+                    "id": payload.get("id"),
+                    "ok": True,
                     "evt": "track",
+                    "enable": self.tracking_enabled,
                     "enabled": self.tracking_enabled,
+                    "rate_az": self.track_rate_az_arcsec,
+                    "rate_alt": self.track_rate_alt_arcsec,
                     "rate_az_arcsec": self.track_rate_az_arcsec,
                     "rate_alt_arcsec": self.track_rate_alt_arcsec,
                 }
+            )
+            return True
+
+        if cmd == "slew":
+            self._cancel_move()
+            self.motors_enabled = True
+            d_az = float(payload.get("d_az", payload.get("az", 0.0)))
+            d_alt = float(payload.get("d_alt", payload.get("alt", 0.0)))
+            self._move_task = asyncio.create_task(
+                self._simulate_move(d_az=d_az, d_alt=d_alt, mode="slew"),
+                name="stardrive-sim-slew",
             )
             return True
 
