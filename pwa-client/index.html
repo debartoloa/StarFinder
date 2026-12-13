@@ -18,7 +18,7 @@
   <link rel="icon" type="image/svg+xml" href="./favicon.svg">
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
-  <link rel="stylesheet" href="./css/style.css?v=0.4.0">
+  <link rel="stylesheet" href="./css/style.css?v=0.4.1">
 </head>
 <body>
   <!-- Software OLED Brightness Dimmer Overlay (15% - 100%) -->
@@ -39,7 +39,7 @@
           </svg>
           <div class="brand-text">
             <h1 class="app-title">StarFinder</h1>
-            <span id="app-version-badge" class="version-badge">v0.4.0</span>
+            <span id="app-version-badge" class="version-badge">v0.4.1</span>
           </div>
         </div>
 
@@ -689,19 +689,24 @@
 
           <div class="optics-section">
             <div class="slider-label-row">
-              <label>Ottica Camera (FOV)</label>
-              <span id="optics-fov-badge" class="mini-badge">60°</span>
+              <label>Ottica Camera &amp; Database FOV</label>
+              <span id="optics-fov-badge" class="mini-badge">50°–65°</span>
             </div>
-            <div class="optics-segmented" role="group" aria-label="Selettore ottica camera FOV">
+            <div class="optics-segmented" role="group" aria-label="Selettore ottica camera e database FOV">
               <button id="btn-optics-fov60" class="optics-btn active" type="button" data-profile="fov60" aria-pressed="true">
                 <strong>60° · OV5647 Standard</strong>
-                <span>Obiettivo stock 4mm</span>
+                <span>Range FOV: 50°–65°</span>
               </button>
               <button id="btn-optics-fov77" class="optics-btn" type="button" data-profile="fov77" aria-pressed="false">
-                <strong>77° · OV5647 Wide (LED smontabili)</strong>
-                <span>Grandangolo ~77°</span>
+                <strong>77° · OV5647 Wide</strong>
+                <span>Range FOV: 66°–88°</span>
+              </button>
+              <button id="btn-optics-fov30" class="optics-btn" type="button" data-profile="fov30" aria-pressed="false">
+                <strong>30° · Medio Campo</strong>
+                <span>Range FOV: 15°–40°</span>
               </button>
             </div>
+            <p id="optics-db-range-info" class="helper-text mt-8">DB attivo: starfinder_fov60.npz · Range FOV supportato: 50°–65°</p>
             <div id="optics-feedback" class="inline-feedback hidden" role="status" aria-live="polite"></div>
           </div>
 
@@ -734,6 +739,14 @@
             <div class="slider-label-row">
               <label for="select-sample-sky">Sorgente Immagine Test (Plate Solver)</label>
               <span id="camera-source-badge" class="mini-badge">CAMERA LIVE</span>
+            </div>
+
+            <div class="slider-group mt-8">
+              <div class="slider-label-row">
+                <label for="slider-test-timeout">Timeout Solver Immagine Test</label>
+                <strong id="val-test-timeout">8000 ms</strong>
+              </div>
+              <input id="slider-test-timeout" type="range" min="1000" max="10000" step="500" value="8000">
             </div>
 
             <div class="field-group mt-8">
@@ -1032,6 +1045,6 @@
     </nav>
   </div>
 
-  <script type="module" src="./js/app.js?v=0.4.0"></script>
+  <script type="module" src="./js/app.js?v=0.4.1"></script>
 </body>
 </html>

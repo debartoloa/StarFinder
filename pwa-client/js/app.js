@@ -33,7 +33,7 @@ import {
   getDefaultWsUrl,
 } from './storage.js';
 
-export const APP_VERSION = 'v0.4.0';
+export const APP_VERSION = 'v0.4.1';
 
 /**
  * Explicit Finite State Machine (FSM)
@@ -108,10 +108,13 @@ const state = {
     userPickedTab: false,
   },
 
-  // Multi-Optics Camera Profile (FOV 60° vs 77°)
+  // Multi-Optics Camera Profile (FOV 30° / 60° / 77°)
   cameraProfile: {
     active: 'fov60',
     fovDeg: 60,
+    fovRange: '50°–65°',
+    dbFilename: 'starfinder_fov60.npz',
+    solverBackend: 'numpy',
     busy: false,
   },
 
@@ -119,6 +122,7 @@ const state = {
   cameraSource: {
     source: 'camera', // 'camera' | 'test_image'
     testImageName: null,
+    testSolveTimeoutMs: 8000,
     samples: [],
     busy: false,
   },
@@ -249,8 +253,10 @@ function cacheDom() {
     'btn-sim-jump-near',
     'camera-sync-badge',
     'optics-fov-badge',
+    'btn-optics-fov30',
     'btn-optics-fov60',
     'btn-optics-fov77',
+    'optics-db-range-info',
     'optics-feedback',
     'slider-exposure',
     'val-exposure',
@@ -298,6 +304,8 @@ function cacheDom() {
     'live-test-image-name',
     'btn-live-restore-camera',
     'camera-source-badge',
+    'slider-test-timeout',
+    'val-test-timeout',
     'select-sample-sky',
     'btn-load-sample-sky',
     'input-test-sky-file',
@@ -876,13 +884,15 @@ function handleTelemetryMessage(msg) {
     mode: msg.mode || (state.fsm === AppState.SIMULATING ? 'sim' : 'live'),
     receivedAt: Date.now(),
   };
-  if (!state.cameraProfile.busy && (msg.camera_profile === 'fov60' || msg.camera_profile === 'fov77')) {
+  if (!state.cameraProfile.busy && (msg.camera_profile === 'fov30' || msg.camera_profile === 'fov60' || msg.camera_profile === 'fov77')) {
     state.cameraProfile.active = msg.camera_profile;
     if (Number.isFinite(msg.fov_deg)) {
       state.cameraProfile.fovDeg = msg.fov_deg;
     } else {
-      state.cameraProfile.fovDeg = msg.camera_profile === 'fov77' ? 77 : 60;
+      state.cameraProfile.fovDeg = msg.camera_profile === 'fov77' ? 77 : msg.camera_profile === 'fov30' ? 28 : 60;
     }
+    state.cameraProfile.fovRange =
+      msg.camera_profile === 'fov77' ? '66°–88°' : msg.camera_profile === 'fov30' ? '15°–40°' : '50°–65°';
     renderCameraProfile();
   }
   if (msg.camera_source === 'camera' || msg.camera_source === 'test_image') {
@@ -1695,20 +1705,27 @@ function setOpticsFeedback(message, isError = false) {
 }
 
 function renderCameraProfile() {
-  const { active, fovDeg, busy } = state.cameraProfile;
-  const is60 = active !== 'fov77';
+  const { active, fovRange, dbFilename, solverBackend, busy } = state.cameraProfile;
   if (dom['optics-fov-badge']) {
-    dom['optics-fov-badge'].textContent = `${Math.round(Number(fovDeg) || (is60 ? 60 : 77))}°`;
+    dom['optics-fov-badge'].textContent = fovRange || '50°–65°';
   }
-  if (dom['btn-optics-fov60']) {
-    dom['btn-optics-fov60'].classList.toggle('active', is60);
-    dom['btn-optics-fov60'].setAttribute('aria-pressed', String(is60));
-    dom['btn-optics-fov60'].disabled = busy;
+  if (dom['optics-db-range-info']) {
+    const bk = solverBackend && solverBackend !== 'none' ? ` (${solverBackend})` : '';
+    dom['optics-db-range-info'].textContent = `DB attivo: ${dbFilename || 'starfinder_fov60.npz'}${bk} · Range FOV supportato: ${fovRange || '50°–65°'}`;
   }
-  if (dom['btn-optics-fov77']) {
-    dom['btn-optics-fov77'].classList.toggle('active', !is60);
-    dom['btn-optics-fov77'].setAttribute('aria-pressed', String(!is60));
-    dom['btn-optics-fov77'].disabled = busy;
+  const map = [
+    ['btn-optics-fov30', 'fov30'],
+    ['btn-optics-fov60', 'fov60'],
+    ['btn-optics-fov77', 'fov77'],
+  ];
+  for (const [id, pid] of map) {
+    const btn = dom[id];
+    if (btn) {
+      const sel = active === pid;
+      btn.classList.toggle('active', sel);
+      btn.setAttribute('aria-pressed', String(sel));
+      btn.disabled = busy;
+    }
   }
 }
 
@@ -1716,12 +1733,21 @@ async function refreshCameraProfile({ silent = false } = {}) {
   if (!dom['btn-optics-fov60']) return;
   try {
     const data = await apiFetchJson('/api/camera/profile', { method: 'GET' }, 8000);
-    if (data.active_profile === 'fov60' || data.active_profile === 'fov77') {
+    if (data.active_profile === 'fov30' || data.active_profile === 'fov60' || data.active_profile === 'fov77') {
       state.cameraProfile.active = data.active_profile;
-      state.cameraProfile.fovDeg = Number(data.fov_deg) || (data.active_profile === 'fov77' ? 77 : 60);
+      state.cameraProfile.fovDeg =
+        Number(data.fov_deg) || (data.active_profile === 'fov77' ? 77 : data.active_profile === 'fov30' ? 28 : 60);
+      state.cameraProfile.fovRange = data.fov_range || state.cameraProfile.fovRange;
+      state.cameraProfile.dbFilename = data.db_filename || state.cameraProfile.dbFilename;
+      state.cameraProfile.solverBackend = data.solver_backend || state.cameraProfile.solverBackend;
+      if (Number.isFinite(data.test_solve_timeout_ms)) {
+        state.cameraSource.testSolveTimeoutMs = clamp(Number(data.test_solve_timeout_ms), 1000, 10000);
+        if (dom['slider-test-timeout']) dom['slider-test-timeout'].value = String(state.cameraSource.testSolveTimeoutMs);
+        if (dom['val-test-timeout']) dom['val-test-timeout'].textContent = `${state.cameraSource.testSolveTimeoutMs} ms`;
+      }
       renderCameraProfile();
       if (!silent) {
-        setOpticsFeedback(`Ottica attiva: ${data.label} (FOV ${state.cameraProfile.fovDeg}°).`);
+        setOpticsFeedback(`Ottica attiva: ${data.label} (Range FOV ${state.cameraProfile.fovRange}).`);
       }
     }
   } catch (err) {
@@ -1733,11 +1759,12 @@ async function refreshCameraProfile({ silent = false } = {}) {
 
 async function selectCameraProfile(profileId) {
   if (state.cameraProfile.busy) return;
-  const targetFov = profileId === 'fov77' ? 77 : 60;
+  const targetRange = profileId === 'fov77' ? '66°–88°' : profileId === 'fov30' ? '15°–40°' : '50°–65°';
+  const targetFov = profileId === 'fov77' ? 77 : profileId === 'fov30' ? 28 : 60;
   state.cameraProfile.busy = true;
   renderCameraProfile();
   if (dom['camera-sync-badge']) dom['camera-sync-badge'].textContent = 'CARICO DB...';
-  setOpticsFeedback(`Caricamento database stellare FOV ${targetFov}° sul Raspberry Pi in corso...`);
+  setOpticsFeedback(`Caricamento/generazione database stellare (${targetRange}) sul Raspberry Pi in corso...`);
 
   try {
     const data = await apiFetchJson(
@@ -1746,13 +1773,16 @@ async function selectCameraProfile(profileId) {
         method: 'POST',
         body: JSON.stringify({ profile: profileId }),
       },
-      30000
+      90000
     );
     state.cameraProfile.active = data.active_profile || profileId;
     state.cameraProfile.fovDeg = Number(data.fov_deg) || targetFov;
-    if (dom['camera-sync-badge']) dom['camera-sync-badge'].textContent = `FOV ${state.cameraProfile.fovDeg}°`;
+    state.cameraProfile.fovRange = data.fov_range || targetRange;
+    state.cameraProfile.dbFilename = data.db_filename || state.cameraProfile.dbFilename;
+    state.cameraProfile.solverBackend = data.solver_backend || state.cameraProfile.solverBackend;
+    if (dom['camera-sync-badge']) dom['camera-sync-badge'].textContent = state.cameraProfile.fovRange;
     setOpticsFeedback(
-      `Ottica impostata: ${data.short_label || data.label} — Plate Solver attivo a FOV ${state.cameraProfile.fovDeg}°.`,
+      `Database attivo: ${state.cameraProfile.dbFilename} — Range FOV ${state.cameraProfile.fovRange}.`,
       false
     );
   } catch (err) {
@@ -2049,6 +2079,9 @@ function bindEvents() {
     switchView('view-pushto');
   });
 
+  if (dom['btn-optics-fov30']) {
+    dom['btn-optics-fov30'].addEventListener('click', () => selectCameraProfile('fov30'));
+  }
   if (dom['btn-optics-fov60']) {
     dom['btn-optics-fov60'].addEventListener('click', () => selectCameraProfile('fov60'));
   }
@@ -2228,6 +2261,14 @@ function bindEvents() {
   });
 
   // Test Sky Image Source Controls
+  if (dom['slider-test-timeout']) {
+    dom['slider-test-timeout'].addEventListener('input', () => {
+      const val = clamp(Number(dom['slider-test-timeout'].value) || 8000, 1000, 10000);
+      state.cameraSource.testSolveTimeoutMs = val;
+      if (dom['val-test-timeout']) dom['val-test-timeout'].textContent = `${val} ms`;
+      sendWsJson({ type: 'SET_CAMERA', test_solve_timeout_ms: val });
+    });
+  }
   if (dom['btn-load-sample-sky']) dom['btn-load-sample-sky'].addEventListener('click', loadSelectedSampleSky);
   if (dom['btn-camera-source-live']) dom['btn-camera-source-live'].addEventListener('click', restoreLiveCameraSource);
   if (dom['btn-live-restore-camera']) dom['btn-live-restore-camera'].addEventListener('click', restoreLiveCameraSource);
@@ -3016,10 +3057,11 @@ async function loadSelectedSampleSky() {
   renderCameraSourceUi();
   setTestImageFeedback(`Caricamento e Plate Solving di "${sample}" in corso...`, false);
   try {
+    const timeoutMs = Number(state.cameraSource.testSolveTimeoutMs) || 8000;
     const data = await apiFetchJson(
       '/api/camera/test-image',
-      { method: 'POST', body: JSON.stringify({ sample }) },
-      20000
+      { method: 'POST', body: JSON.stringify({ sample, solve_timeout_ms: timeoutMs }) },
+      Math.max(20000, timeoutMs + 8000)
     );
     _applyTestImageResult(data);
   } catch (err) {
@@ -3035,8 +3077,10 @@ async function uploadTestSkyFile(file) {
   renderCameraSourceUi();
   setTestImageFeedback(`Upload e Plate Solving di "${file.name}" in corso...`, false);
   try {
+    const timeoutMs = Number(state.cameraSource.testSolveTimeoutMs) || 8000;
     const form = new FormData();
     form.append('file', file, file.name);
+    form.append('solve_timeout_ms', String(timeoutMs));
     const resp = await fetch(`${getApiBaseUrl()}/api/camera/test-image`, {
       method: 'POST',
       body: form,

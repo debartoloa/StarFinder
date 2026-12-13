@@ -12,6 +12,15 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
   - Controllo automatico `vcgencmd get_throttled` con avviso esplicito in caso di undervoltage (`0x50000` o bit di undervoltage attivi).
 - Aggiornati `README.md` e `docs/INSTALL_RASPBERRY_PI.md` con diagnostica alimentazione e URL coerenti (`http://<ip>/`, `http://192.168.4.1/`, `http://starfinder.local/`).
 
+## [v0.4.1] - 2026-12-13
+
+### Added
+- **Pre-elaborazione Immagini Test, Timeout 8000 ms & Profilo Database `fov30` (`15°–40°`):**
+  - **Timeout regolabile per immagini statiche (`pi-server/`, `pwa-client/`):** portato il timeout predefinito del Plate Solver per immagini di test a **`8000 ms`** (regolabile da **Setup** tra `1000` e `10000 ms`), lasciando invariato il timeout rapido `1000 ms` per la camera live.
+  - **Pre-elaborazione automatica (`CameraCapture.preprocess_test_image`):** conversione a scala di grigi 8-bit, ridimensionamento lato lungo a max `1024 px` e sottrazione del fondo tramite mediana locale su griglia 16×16 (rimuove cuciture di mosaico, vignettatura e gradienti).
+  - **Profilo Database `fov30` (`15°–40°`) & Range FOV in UI:** aggiunto `fov30` (`starfinder_fov30.npz`, `fov_min=15°`, `fov_max=40°`) in `pi-server/build_db.py` (`--profile fov30`), `ws_server.py` e nella scheda **Setup** della PWA con indicazione chiara del database attivo e del range FOV supportato (`15°–40°`, `50°–65°`, `66°–88°`).
+  - **Dataset & Test (`tests/sample_sky/`, `tests/test_plate_solve_images.py`):** aggiunto il ritaglio ~10° di Orsa Maggiore (`ursa_major_crop_10deg.jpg`) e verifica di pre-elaborazione, timeout `8000 ms` e profili FOV via API.
+
 ## [v0.4.0] - 2026-12-13
 
 ### Added

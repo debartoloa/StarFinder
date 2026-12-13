@@ -387,15 +387,15 @@ class CameraCapture:
         name: Optional[str] = None,
         fov_deg: Optional[float] = None,
     ) -> Dict[str, Any]:
-        """Switch camera source to a static test sky image file (PNG/JPG/FITS)."""
+        """Switch camera source to a static test sky image file (PNG/JPG/FITS) with preprocessing."""
         p = Path(path)
-        frame = self._load_image_file(p)
+        frame = self.preprocess_test_image(self._load_image_file(p))
         self._test_image_frame = frame
         self.test_image_name = name or p.name
         self.test_image_fov_deg = float(fov_deg) if fov_deg is not None else None
         self.source = "test_image"
         logger.info(
-            "Camera source switched to test_image: %s (%dx%d, fov=%s)",
+            "Camera source switched to test_image: %s (%dx%d preprocessed, fov=%s)",
             self.test_image_name,
             frame.shape[1],
             frame.shape[0],
@@ -409,20 +409,110 @@ class CameraCapture:
         name: str = "uploaded_sky.png",
         fov_deg: Optional[float] = None,
     ) -> Dict[str, Any]:
-        """Decode uploaded PNG/JPG bytes and activate static test_image source."""
-        frame = self._decode_image_bytes(raw_bytes)
+        """Decode uploaded PNG/JPG bytes, preprocess, and activate static test_image source."""
+        frame = self.preprocess_test_image(self._decode_image_bytes(raw_bytes))
         self._test_image_frame = frame
         self.test_image_name = name
         self.test_image_fov_deg = float(fov_deg) if fov_deg is not None else None
         self.source = "test_image"
         logger.info(
-            "Camera source switched to uploaded test_image: %s (%dx%d, fov=%s)",
+            "Camera source switched to uploaded test_image: %s (%dx%d preprocessed, fov=%s)",
             self.test_image_name,
             frame.shape[1],
             frame.shape[0],
             self.test_image_fov_deg,
         )
         return self.get_source_info()
+
+    @staticmethod
+    def preprocess_test_image(frame: np.ndarray, max_dim: int = 1024) -> np.ndarray:
+        """
+        Preprocess static sky test images for robust plate solving on Raspberry Pi 2:
+          1. Convert to 8-bit grayscale (uint8).
+          2. Resize longest side to <= `max_dim` (default 1024 px), preserving aspect ratio.
+          3. Subtract smooth local background median (16x16 grid) to suppress mosaic seams,
+             vignetting, and light-pollution gradients while preserving point-source stars.
+        """
+        if frame.ndim == 3:
+            gray = np.mean(frame[:, :, :3].astype(np.float32), axis=2).astype(np.uint8)
+        else:
+            gray = np.asarray(frame, dtype=np.uint8)
+
+        h, w = gray.shape[:2]
+        long_side = max(h, w)
+        if long_side > max_dim:
+            scale = float(max_dim) / float(long_side)
+            new_w = max(1, int(round(w * scale)))
+            new_h = max(1, int(round(h * scale)))
+            resized = False
+            try:
+                from PIL import Image  # type: ignore
+
+                img = Image.fromarray(gray, mode="L").resize((new_w, new_h), Image.Resampling.LANCZOS)
+                gray = np.asarray(img, dtype=np.uint8)
+                resized = True
+            except ImportError:
+                pass
+            if not resized:
+                try:
+                    import cv2  # type: ignore
+
+                    gray = cv2.resize(gray, (new_w, new_h), interpolation=cv2.INTER_AREA)
+                    resized = True
+                except ImportError:
+                    pass
+            if not resized:
+                ys = np.linspace(0, h - 1, new_h).astype(np.int32)
+                xs = np.linspace(0, w - 1, new_w).astype(np.int32)
+                gray = np.ascontiguousarray(gray[np.ix_(ys, xs)], dtype=np.uint8)
+            h, w = gray.shape[:2]
+
+        # Fast local background median estimation on a coarse grid (suppresses gradients/seams)
+        grid_n = 16
+        cell_h = max(8, h // grid_n)
+        cell_w = max(8, w // grid_n)
+        ny = max(2, h // cell_h)
+        nx = max(2, w // cell_w)
+        bg_grid = np.zeros((ny, nx), dtype=np.float32)
+        for iy in range(ny):
+            y0 = iy * cell_h
+            y1 = h if iy == ny - 1 else min(h, (iy + 1) * cell_h)
+            for ix in range(nx):
+                x0 = ix * cell_w
+                x1 = w if ix == nx - 1 else min(w, (ix + 1) * cell_w)
+                bg_grid[iy, ix] = float(np.median(gray[y0:y1, x0:x1]))
+
+        # Smooth bilinear upsample of background grid to full (h, w)
+        bg_full = None
+        try:
+            from PIL import Image  # type: ignore
+
+            bg_u8 = np.clip(bg_grid, 0, 255).astype(np.uint8)
+            bg_full = np.asarray(
+                Image.fromarray(bg_u8, mode="L").resize((w, h), Image.Resampling.BILINEAR),
+                dtype=np.float32,
+            )
+        except ImportError:
+            pass
+        if bg_full is None:
+            # Pure-NumPy bilinear interpolation fallback
+            gy = np.linspace(0, ny - 1, h)
+            gx = np.linspace(0, nx - 1, w)
+            y0 = np.floor(gy).astype(np.int32)
+            x0 = np.floor(gx).astype(np.int32)
+            y1 = np.minimum(y0 + 1, ny - 1)
+            x1 = np.minimum(x0 + 1, nx - 1)
+            wy = (gy - y0)[:, None].astype(np.float32)
+            wx = (gx - x0)[None, :].astype(np.float32)
+            bg_full = (
+                bg_grid[np.ix_(y0, x0)] * (1.0 - wy) * (1.0 - wx)
+                + bg_grid[np.ix_(y0, x1)] * (1.0 - wy) * wx
+                + bg_grid[np.ix_(y1, x0)] * wy * (1.0 - wx)
+                + bg_grid[np.ix_(y1, x1)] * wy * wx
+            )
+
+        cleaned = np.clip(gray.astype(np.float32) - bg_full, 0.0, 255.0).astype(np.uint8)
+        return cleaned
 
     def clear_test_image(self) -> Dict[str, Any]:
         """Return to live camera (or simulator) source."""

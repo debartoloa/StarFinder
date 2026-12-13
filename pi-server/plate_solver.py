@@ -518,6 +518,7 @@ class PlateSolver:
         threshold_sigma: float = 6.0,
         fov_estimate: Optional[float] = None,
         include_debug: bool = False,
+        solve_timeout: Optional[float] = None,
     ) -> Dict[str, object]:
         """
         Extract centroids from an 8-bit grayscale frame and plate-solve its attitude.
@@ -584,6 +585,7 @@ class PlateSolver:
             return out
 
         fov_est = float(fov_estimate if fov_estimate is not None else self.fov_estimate)
+        eff_timeout = float(solve_timeout if solve_timeout is not None else self.solve_timeout)
 
         if self._backend == "tetra3" and self._tetra3 is not None:
             return self._solve_with_tetra3(
@@ -595,6 +597,7 @@ class PlateSolver:
                 ext_stats,
                 include_debug=include_debug,
                 detected_stars_dbg=detected_stars_dbg,
+                solve_timeout=eff_timeout,
             )
 
         return self._solve_with_numpy(
@@ -606,6 +609,7 @@ class PlateSolver:
             ext_stats,
             include_debug=include_debug,
             detected_stars_dbg=detected_stars_dbg,
+            solve_timeout=eff_timeout,
         )
 
     def _solve_with_tetra3(
@@ -618,8 +622,10 @@ class PlateSolver:
         ext_stats: Dict[str, float],
         include_debug: bool = False,
         detected_stars_dbg: Optional[List[Dict[str, float]]] = None,
+        solve_timeout: Optional[float] = None,
     ) -> Dict[str, object]:
         t0 = time.perf_counter()
+        eff_timeout = float(solve_timeout if solve_timeout is not None else self.solve_timeout)
         # Tetra3 expects (y, x) centroids
         centroids_yx = centroids_xy[:, ::-1]
         res = self._tetra3.solve_from_centroids(
@@ -628,7 +634,7 @@ class PlateSolver:
             fov_estimate=fov_est,
             fov_max_error=self.fov_max_error,
             match_max_error=self.match_max_error,
-            solve_timeout=self.solve_timeout,
+            solve_timeout=eff_timeout,
         )
         t_solve_ms = (time.perf_counter() - t0) * 1000.0
 
@@ -790,8 +796,10 @@ class PlateSolver:
         ext_stats: Dict[str, float],
         include_debug: bool = False,
         detected_stars_dbg: Optional[List[Dict[str, float]]] = None,
+        solve_timeout: Optional[float] = None,
     ) -> Dict[str, object]:
         t0 = time.perf_counter()
+        eff_timeout = float(solve_timeout if solve_timeout is not None else self.solve_timeout)
         h, w = size_hw
         cam_vecs = centroids_to_unit_vectors(centroids_xy, w, h, fov_est)
 
@@ -821,7 +829,7 @@ class PlateSolver:
 
         # Iterate over brightest image star triangles
         for a in range(m):
-            if (time.perf_counter() - t0) * 1000.0 > self.solve_timeout:
+            if (time.perf_counter() - t0) * 1000.0 > eff_timeout:
                 timed_out = True
                 break
             for b in range(a + 1, m):
@@ -829,7 +837,7 @@ class PlateSolver:
                 if d_ab < min_sep or d_ab > max_sep:
                     continue
                 for c in range(b + 1, m):
-                    if (time.perf_counter() - t0) * 1000.0 > self.solve_timeout:
+                    if (time.perf_counter() - t0) * 1000.0 > eff_timeout:
                         timed_out = True
                         break
 
@@ -997,7 +1005,7 @@ class PlateSolver:
 
         if not solved:
             reason = (
-                f"Solve timeout ({self.solve_timeout:.0f} ms)"
+                f"Solve timeout ({eff_timeout:.0f} ms)"
                 if timed_out
                 else (
                     f"No valid {self.fov_estimate:.0f}° FOV match found "

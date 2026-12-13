@@ -57,7 +57,7 @@ def run_batch_plate_solve(db_path: Path, fov_deg: float = 60.0) -> bool:
         fov_estimate=fov_deg,
         fov_max_error=8.0,
         match_max_error=0.005,
-        solve_timeout=1500.0,
+        solve_timeout=8000.0,
         enable_smoothing=False,
     )
 
@@ -68,10 +68,13 @@ def run_batch_plate_solve(db_path: Path, fov_deg: float = 60.0) -> bool:
     for img_path in images:
         meta = meta_map.get(img_path.name, {})
         expected_solved = meta.get("expected_solved")
-        frame = CameraCapture._load_image_file(img_path)
+        raw_frame = CameraCapture._load_image_file(img_path)
+        frame = CameraCapture.preprocess_test_image(raw_frame, max_dim=1024)
+        assert frame.ndim == 2 and frame.dtype.name == "uint8", f"Preprocess non valido per {img_path.name}"
+        assert max(frame.shape[:2]) <= 1024, f"Resize <= 1024 fallito: {frame.shape}"
 
         t0 = time.perf_counter()
-        res = solver.solve_image(frame, threshold_sigma=5.0, include_debug=False)
+        res = solver.solve_image(frame, threshold_sigma=5.0, include_debug=False, solve_timeout=8000.0)
         elapsed_ms = int(round((time.perf_counter() - t0) * 1000.0))
 
         solved = bool(res.get("solved"))
@@ -152,17 +155,25 @@ def run_api_test_image_e2e() -> None:
                 time.sleep(0.25)
         assert ready, "ws_server --simulate non pronto entro 10s"
 
-        # 1. GET /api/camera/test-images
+        # 1. GET /api/camera/profile (verify fov30/fov60/fov77, fov_range & default 8000ms timeout)
+        with urllib.request.urlopen(f"http://{host}:{port}/api/camera/profile", timeout=5) as r:
+            prof_info = json.loads(r.read().decode("utf-8"))
+        assert prof_info.get("ok") is True and prof_info.get("fov_range") == "50°–65°", prof_info
+        assert prof_info.get("test_solve_timeout_ms") == 8000, prof_info
+        prof_ids = [p["id"] for p in prof_info.get("profiles", [])]
+        assert "fov30" in prof_ids and "fov60" in prof_ids and "fov77" in prof_ids, prof_ids
+
+        # 2. GET /api/camera/test-images
         with urllib.request.urlopen(f"http://{host}:{port}/api/camera/test-images", timeout=5) as r:
             listing = json.loads(r.read().decode("utf-8"))
         assert listing.get("ok") is True, listing
         names = [i["filename"] for i in listing.get("images", [])]
-        assert "orion_fov60_synthetic.png" in names, names
+        assert "orion_fov60_synthetic.png" in names and "ursa_major_crop_10deg.jpg" in names, names
 
-        # 2. POST /api/camera/test-image (sample)
+        # 3. POST /api/camera/test-image (sample + custom solve_timeout_ms)
         req = urllib.request.Request(
             f"http://{host}:{port}/api/camera/test-image",
-            data=json.dumps({"sample": "orion_fov60_synthetic.png"}).encode("utf-8"),
+            data=json.dumps({"sample": "orion_fov60_synthetic.png", "solve_timeout_ms": 8000}).encode("utf-8"),
             headers={"Content-Type": "application/json"},
             method="POST",
         )

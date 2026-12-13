@@ -21,10 +21,17 @@
     },
     {
       "filename": "sky_real_06_wide_ursa_major.jpg",
-      "label": "Cielo Reale Wide — Orsa Maggiore (~60° FOV)",
-      "fov_deg": 60.0,
+      "label": "Cielo Reale Wide — Orsa Maggiore (~35° FOV)",
+      "fov_deg": 35.0,
       "expected_solved": null,
-      "notes": "Scatto reale wide-field 1024x477 della regione Orsa Maggiore."
+      "notes": "Scatto reale wide-field 1024x477 dell'intero Grande Carro (~35° FOV, usare DB fov30 15°–40°)."
+    },
+    {
+      "filename": "ursa_major_crop_10deg.jpg",
+      "label": "Cielo Reale — Ritaglio Orsa Maggiore (~10° FOV)",
+      "fov_deg": 10.0,
+      "expected_solved": null,
+      "notes": "Ritaglio ~10° FOV estratto da sky_real_06_wide_ursa_major.jpg."
     },
     {
       "filename": "sky_real_07_wide_cygnus.jpg",

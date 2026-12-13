@@ -28,15 +28,26 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
-APP_VERSION = "v0.4.0"
+APP_VERSION = "v0.4.1"
 DEFAULT_DATA_DIR = Path(__file__).resolve().parent / "data"
 DEFAULT_OUTPUT = DEFAULT_DATA_DIR / "starfinder_fov60.npz"
 
 CAMERA_PROFILES: Dict[str, Dict[str, object]] = {
+    "fov30": {
+        "id": "fov30",
+        "label": "Medio / Grande Campo (15°–40°)",
+        "short_label": "30° · Medio Campo (15°–40°)",
+        "fov_deg": 28.0,
+        "fov_min_deg": 15.0,
+        "fov_max_deg": 40.0,
+        "fov_max_error": 13.0,
+        "max_sep_deg": 25.0,
+        "db_filename": "starfinder_fov30.npz",
+    },
     "fov60": {
         "id": "fov60",
         "label": "OV5647 Standard (~60°)",
-        "short_label": "60° · OV5647 Standard",
+        "short_label": "60° · OV5647 Standard (50°–65°)",
         "fov_deg": 60.0,
         "fov_min_deg": 50.0,
         "fov_max_deg": 65.0,
@@ -47,7 +58,7 @@ CAMERA_PROFILES: Dict[str, Dict[str, object]] = {
     "fov77": {
         "id": "fov77",
         "label": "OV5647 Wide / LED IR (~77°)",
-        "short_label": "77° · OV5647 Wide (LED smontabili)",
+        "short_label": "77° · OV5647 Wide (66°–88°)",
         "fov_deg": 77.0,
         "fov_min_deg": 66.0,
         "fov_max_deg": 88.0,
@@ -867,9 +878,9 @@ def main() -> int:
     )
     parser.add_argument(
         "--profile",
-        choices=["fov60", "fov77", "all"],
+        choices=["fov30", "fov60", "fov77", "all"],
         default="fov60",
-        help="Camera optics profile to build (default: fov60; use 'all' for both 60° and 77°)",
+        help="Camera optics profile to build (default: fov60; fov30=15-40°, fov60=50-65°, fov77=66-88°, or 'all')",
     )
     parser.add_argument(
         "--output",
@@ -886,7 +897,7 @@ def main() -> int:
     use_tetra3 = not args.numpy_only
 
     if args.output is not None:
-        prof_key = "fov77" if args.profile == "fov77" else "fov60"
+        prof_key = args.profile if args.profile in CAMERA_PROFILES else "fov60"
         prof = CAMERA_PROFILES[prof_key]
         build_database(
             output_path=args.output,
@@ -897,7 +908,7 @@ def main() -> int:
             max_sep_deg=float(prof["max_sep_deg"]),
         )
     elif args.profile == "all":
-        for pid in ("fov60", "fov77"):
+        for pid in ("fov30", "fov60", "fov77"):
             build_database_for_profile(pid, use_tetra3=use_tetra3)
     else:
         build_database_for_profile(args.profile, use_tetra3=use_tetra3)
