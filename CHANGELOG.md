@@ -12,6 +12,13 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
   - Controllo automatico `vcgencmd get_throttled` con avviso esplicito in caso di undervoltage (`0x50000` o bit di undervoltage attivi).
 - Aggiornati `README.md` e `docs/INSTALL_RASPBERRY_PI.md` con diagnostica alimentazione e URL coerenti (`http://<ip>/`, `http://192.168.4.1/`, `http://starfinder.local/`).
 
+## [v0.4.9] - 2026-12-14
+
+### Fixed
+- **Icona `apple-touch-icon` inline Base64 per iOS Safari con HTTPS autofirmato (`pwa-client/index.html`):**
+  - Incorporata `pwa-client/icons/apple-touch-icon.png` (`180×180` RGB opaca) direttamente come Data URI `data:image/png;base64,...` nel tag `<link rel="apple-touch-icon" sizes="180x180">`, bypassando il blocco di download di iOS/SpringBoard in presenza di certificato HTTPS locale autofirmato.
+  - Aggiornato `tests/test_pwa_assets_and_bootstrap.py` e cache Service Worker (`starfinder-v0.4.9`).
+
 ## [v0.4.8] - 2026-12-13
 
 ### Added

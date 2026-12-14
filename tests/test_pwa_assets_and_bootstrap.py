@@ -106,7 +106,7 @@ def test_pwa_manifest_icons_and_wakelock() -> None:
         assert req in icon_srcs, f"{req} non dichiarato in manifest.json"
 
     html = (PWA_DIR / "index.html").read_text(encoding="utf-8")
-    for tag in ('rel="manifest"', "favicon.svg", "icons/apple-touch-icon.png", "icons/favicon-32.png", "icons/favicon.ico", "apple-mobile-web-app-capable", "btn-header-wakelock"):
+    for tag in ('rel="manifest"', "favicon.svg", 'rel="apple-touch-icon"', "data:image/png;base64,", "icons/favicon-32.png", "icons/favicon.ico", "apple-mobile-web-app-capable", "btn-header-wakelock"):
         assert tag in html, f"Riferimento mancante in index.html: {tag}"
 
     sw = (PWA_DIR / "sw.js").read_text(encoding="utf-8")

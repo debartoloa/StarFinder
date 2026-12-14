@@ -1,4 +1,4 @@
-# StarFinder (`v0.4.8`)
+# StarFinder (`v0.4.9`)
 
 Sistema open-source di puntamento astronomico **Push-To** basato su **plate solving offline**, progettato per funzionare su hardware compatto a basso costo (**Raspberry Pi 2 Model B** + camera **OV5647 NoIR** con supporto multi-ottica **FOV 60° Standard** e **FOV 77° Wide / LED IR smontabili**) e controllabile da qualsiasi smartphone o tablet tramite una **Progressive Web App (PWA)** ottimizzata per la visione notturna.
 
@@ -41,7 +41,7 @@ StarFinder/
 ├── pwa-client/                 # Frontend PWA Vanilla HTML5 / CSS3 / ES6+ JS (zero framework)
 │   ├── index.html              # Interfaccia Notturna Adattiva (Ambra → Rosso Puro OLED) + filtro anti-flash
 │   ├── manifest.json           # Manifest PWA store-ready (standalone, icone & screenshot)
-│   ├── sw.js                   # Service Worker Network-First (starfinder-v0.4.8)
+│   ├── sw.js                   # Service Worker Network-First (starfinder-v0.4.9)
 │   ├── icons/                  # Set icone PWA opache night-vision (180/192/512/maskable/32/ico)
 │   ├── css/style.css           # Stili Night Vision adattivi, croce Push-To, joystick radiale 8 settori e safe-area iOS
 │   └── js/
