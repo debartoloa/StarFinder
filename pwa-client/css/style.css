@@ -2280,6 +2280,44 @@ input[type="search"] {
   padding-top: 12px;
 }
 
+.joystick-card {
+  padding: 12px 14px;
+}
+
+.joystick-card .motor-joystick-details {
+  border-top: none;
+  padding-top: 0;
+  margin-top: 0;
+}
+
+.joystick-card .radial-joystick-wrap {
+  padding: 6px 0 2px;
+}
+
+.sonar-toggle-pill {
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  gap: 6px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-elevated);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.sonar-toggle-pill svg {
+  width: 15px;
+  height: 15px;
+}
+
+.sonar-toggle-pill.is-active {
+  border-color: var(--accent-primary);
+  background-color: var(--crimson-surface);
+  color: var(--text-primary);
+  box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.25);
+}
+
 .joystick-summary-title {
   color: var(--amber-bright);
 }

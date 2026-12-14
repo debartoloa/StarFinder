@@ -1,4 +1,4 @@
-# StarFinder (`v0.4.9`)
+# StarFinder (`v0.4.10`)
 
 Sistema open-source di puntamento astronomico **Push-To** basato su **plate solving offline**, progettato per funzionare su hardware compatto a basso costo (**Raspberry Pi 2 Model B** + camera **OV5647 NoIR** con supporto multi-ottica **FOV 60° Standard** e **FOV 77° Wide / LED IR smontabili**) e controllabile da qualsiasi smartphone o tablet tramite una **Progressive Web App (PWA)** ottimizzata per la visione notturna.
 
@@ -16,7 +16,8 @@ StarFinder separa nettamente il calcolo ottico a bordo telescopio dall'interfacc
 
 - **Interfaccia Notturna Adattiva:** Palette nativa ambra/oro ad alta leggibilità sul campo con slider di transizione fluida (0% → 100%) verso il Rosso Astronomico Puro OLED per la massima preservazione dell'adattamento al buio.
 - **Guida Direzionale Push-To Potenziata:** Doppie frecce direzionali ad alta visibilità (`▲▲`, `▼▼`, `◄◄`, `►►`) con indicatori di scostamento e reticolo di puntamento in tempo reale.
-- **Joystick Manuale a 8 Settori:** Tastierino radiale ergonomico (`N`, `NE`, `E`, `SE`, `S`, `SW`, `W`, `NW`) per il controllo manuale immediato dei motori StarDrive con micro-step.
+- **Joystick Manuale a 8 Settori:** Tastierino radiale ergonomico (`N`, `NE`, `E`, `SE`, `S`, `SW`, `W`, `NW`) posizionato subito sotto la Guida Direzionale Push-To per il controllo manuale immediato dei motori StarDrive con micro-step.
+- **Sonar Acustico di Prossimità (Web Audio API):** Generatore sonoro sintetizzato (zero file audio esterni) con toggle rapido `Audio: ON/OFF`, beep proporzionali alla separazione angolare (`520–880 Hz`, `1200 → 100 ms`), tono grave (`300 Hz`) in allontanamento e doppio chime armonico (`880 + 1320 Hz`) al centramento (`< 0.15°`).
 
 ---
 
@@ -41,7 +42,7 @@ StarFinder/
 ├── pwa-client/                 # Frontend PWA Vanilla HTML5 / CSS3 / ES6+ JS (zero framework)
 │   ├── index.html              # Interfaccia Notturna Adattiva (Ambra → Rosso Puro OLED) + filtro anti-flash
 │   ├── manifest.json           # Manifest PWA store-ready (standalone, icone & screenshot)
-│   ├── sw.js                   # Service Worker Network-First (starfinder-v0.4.9)
+│   ├── sw.js                   # Service Worker Network-First (starfinder-v0.4.10)
 │   ├── icons/                  # Set icone PWA opache night-vision (180/192/512/maskable/32/ico)
 │   ├── css/style.css           # Stili Night Vision adattivi, croce Push-To, joystick radiale 8 settori e safe-area iOS
 │   └── js/

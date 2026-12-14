@@ -12,6 +12,13 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
   - Controllo automatico `vcgencmd get_throttled` con avviso esplicito in caso di undervoltage (`0x50000` o bit di undervoltage attivi).
 - Aggiornati `README.md` e `docs/INSTALL_RASPBERRY_PI.md` con diagnostica alimentazione e URL coerenti (`http://<ip>/`, `http://192.168.4.1/`, `http://starfinder.local/`).
 
+## [v0.4.10] - 2026-12-14
+
+### Added
+- **Joystick Radiale sotto la Guida Push-To & Sonar Acustico di Prossimità via Web Audio API (`pwa-client/`):**
+  - **`pwa-client/index.html` & `pwa-client/css/style.css`:** spostata la card **Joystick Manuale (8 Direzioni)** (`#motor-joystick-card`) immediatamente sotto **Guida Direzionale Push-To** (prima di Posizione Telescopio e Controllo Motori StarDrive) con spaziatura compatta per avere guida e pad radiale insieme su smartphone.
+  - **`pwa-client/js/app.js`:** implementato generatore sonoro sintetizzato via `AudioContext` / `OscillatorNode` (zero file audio esterni) con pulsante rapido `Audio: ON/OFF` (`#btn-sonar-audio`, persistito in `localStorage` `starfinder_sonar_audio`, spento di default e sbloccato al primo gesto utente), cadenza progressiva in avvicinamento (`>10°: 1200ms`, `2°–10°: 600ms`, `0.5°–2°: 250ms`, `<0.5°: 100ms`, `520→880 Hz`), tono grave `300 Hz` rallentato in allontanamento e doppio chime armonico (`880 Hz + 1320 Hz`) al raggiungimento `< 0.15°` con silenziamento automatico in target, su chiusura WebSocket e su `visibilitychange`.
+
 ## [v0.4.9] - 2026-12-14
 
 ### Fixed

@@ -33,7 +33,7 @@ import {
   getDefaultWsUrl,
 } from './storage.js';
 
-export const APP_VERSION = 'v0.4.9';
+export const APP_VERSION = 'v0.4.10';
 
 /**
  * Explicit Finite State Machine (FSM)
@@ -135,6 +135,15 @@ const state = {
     lastFrame: null,
     lastDebug: null,
   },
+  sonar: {
+    enabled: false,
+    ctx: null,
+    timerId: null,
+    prevSepDeg: null,
+    currentSepDeg: null,
+    trend: 'approaching', // 'approaching' | 'receding'
+    wasOnTarget: false,
+  },
 
   // StarDrive External Motor Controller (ESP32 + 2x TMC2209)
   motor: {
@@ -222,6 +231,10 @@ function cacheDom() {
     'delta-alt-down',
     'delta-az-left',
     'delta-az-right',
+    'btn-sonar-audio',
+    'sonar-icon-on',
+    'sonar-icon-off',
+    'sonar-audio-label',
     'reticle-box',
     'reticle-target-dot',
     'reticle-status-text',
@@ -584,6 +597,7 @@ function getEffectiveWsUrl() {
 }
 
 function disconnectWebSocket(silent = false) {
+  stopSonarTimer();
   if (state.wsConnectTimer) {
     clearTimeout(state.wsConnectTimer);
     state.wsConnectTimer = null;
@@ -699,6 +713,7 @@ function connectWebSocket() {
   };
 
   ws.onclose = (ev) => {
+    stopSonarTimer();
     if (state.wsConnectTimer) {
       clearTimeout(state.wsConnectTimer);
       state.wsConnectTimer = null;
@@ -1040,9 +1055,15 @@ function renderPushToHud() {
   dom['reticle-status-text'].textContent = onTarget
     ? 'IN TARGET'
     : formatDegArcmin(sep, false);
+
+  updateSonarProximity(sep);
 }
 
 function clearArrows() {
+  stopSonarTimer();
+  state.sonar.prevSepDeg = null;
+  state.sonar.currentSepDeg = null;
+  state.sonar.wasOnTarget = false;
   for (const id of ['arrow-up', 'arrow-down', 'arrow-left', 'arrow-right']) {
     dom[id].classList.remove('active');
   }
@@ -1052,6 +1073,190 @@ function clearArrows() {
   dom['delta-az-right'].textContent = '--';
   dom['reticle-target-dot'].setAttribute('cx', '80');
   dom['reticle-target-dot'].setAttribute('cy', '80');
+}
+
+/* ==========================================================================
+   Web Audio API Proximity Sonar (Parking-Sensor Style, Zero External Files)
+   ========================================================================== */
+
+const SONAR_STORAGE_KEY = 'starfinder_sonar_audio';
+const SONAR_ON_TARGET_DEG = 0.15;
+
+function ensureAudioContextUnlocked() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+    if (!state.sonar.ctx) {
+      state.sonar.ctx = new AudioCtx();
+    }
+    if (state.sonar.ctx.state === 'suspended') {
+      state.sonar.ctx.resume().catch(() => {});
+    }
+    return state.sonar.ctx;
+  } catch (_err) {
+    return null;
+  }
+}
+
+function playSonarTone(freqHz, durationMs = 60, volume = 0.12, delaySec = 0) {
+  const ctx = state.sonar.ctx;
+  if (!ctx || ctx.state !== 'running') return;
+  try {
+    const now = ctx.currentTime + delaySec;
+    const dur = Math.max(0.02, durationMs / 1000);
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freqHz, now);
+
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(Math.max(0.001, volume), now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + dur + 0.015);
+  } catch (_err) {
+    // Ignore transient Web Audio scheduling errors
+  }
+}
+
+function playSonarOnTargetChime() {
+  // Harmonic double-chime (880 Hz + 1320 Hz)
+  playSonarTone(880, 90, 0.14, 0);
+  playSonarTone(1320, 170, 0.15, 0.11);
+}
+
+function stopSonarTimer() {
+  if (state.sonar.timerId) {
+    clearTimeout(state.sonar.timerId);
+    state.sonar.timerId = null;
+  }
+}
+
+function renderSonarToggleUi() {
+  const btn = dom['btn-sonar-audio'];
+  if (!btn) return;
+  const on = Boolean(state.sonar.enabled);
+  btn.classList.toggle('is-active', on);
+  btn.setAttribute('aria-pressed', String(on));
+  if (dom['sonar-icon-on']) dom['sonar-icon-on'].classList.toggle('hidden', !on);
+  if (dom['sonar-icon-off']) dom['sonar-icon-off'].classList.toggle('hidden', on);
+  if (dom['sonar-audio-label']) dom['sonar-audio-label'].textContent = on ? 'Audio: ON' : 'Audio: OFF';
+}
+
+function setSonarEnabled(enabled, { persist = true, fromGesture = false } = {}) {
+  const want = Boolean(enabled);
+  state.sonar.enabled = want;
+  if (persist) {
+    try {
+      localStorage.setItem(SONAR_STORAGE_KEY, want ? '1' : '0');
+    } catch (_err) {
+      // Ignore storage errors
+    }
+  }
+  renderSonarToggleUi();
+  if (!want) {
+    stopSonarTimer();
+    return;
+  }
+  if (fromGesture) {
+    ensureAudioContextUnlocked();
+    // Subtle confirmation blip on manual activation
+    playSonarTone(660, 50, 0.09, 0);
+  }
+  if (Number.isFinite(state.sonar.currentSepDeg) && state.sonar.currentSepDeg >= SONAR_ON_TARGET_DEG) {
+    scheduleNextSonarBeep();
+  }
+}
+
+function computeSonarIntervalMs(sepDeg, receding) {
+  let baseMs = 1200;
+  if (sepDeg <= 0.5) baseMs = 100;
+  else if (sepDeg <= 2.0) baseMs = 250;
+  else if (sepDeg <= 10.0) baseMs = 600;
+  else baseMs = 1200;
+  return receding ? Math.min(1800, Math.round(baseMs * 1.6)) : baseMs;
+}
+
+function computeSonarFreqHz(sepDeg, receding) {
+  if (receding) return 300;
+  // Smooth pitch rise: 520 Hz (>= 15°) -> 880 Hz (0.15°)
+  const norm = clamp((15 - sepDeg) / (15 - SONAR_ON_TARGET_DEG), 0, 1);
+  return Math.round(520 + norm * (880 - 520));
+}
+
+function scheduleNextSonarBeep() {
+  stopSonarTimer();
+  if (!state.sonar.enabled || document.hidden) return;
+  const sep = state.sonar.currentSepDeg;
+  if (!Number.isFinite(sep) || sep < SONAR_ON_TARGET_DEG) return;
+
+  const receding = state.sonar.trend === 'receding';
+  const intervalMs = computeSonarIntervalMs(sep, receding);
+  state.sonar.timerId = setTimeout(() => {
+    state.sonar.timerId = null;
+    if (!state.sonar.enabled || document.hidden) return;
+    const curSep = state.sonar.currentSepDeg;
+    if (!Number.isFinite(curSep) || curSep < SONAR_ON_TARGET_DEG) return;
+    const isRec = state.sonar.trend === 'receding';
+    const freq = computeSonarFreqHz(curSep, isRec);
+    playSonarTone(freq, isRec ? 75 : 60, isRec ? 0.11 : 0.13, 0);
+    scheduleNextSonarBeep();
+  }, intervalMs);
+}
+
+function updateSonarProximity(sepDeg) {
+  if (!Number.isFinite(sepDeg)) {
+    stopSonarTimer();
+    return;
+  }
+  const prev = state.sonar.prevSepDeg;
+  if (Number.isFinite(prev)) {
+    if (sepDeg < prev - 0.02) {
+      state.sonar.trend = 'approaching';
+    } else if (sepDeg > prev + 0.02) {
+      state.sonar.trend = 'receding';
+    }
+  } else {
+    state.sonar.trend = 'approaching';
+  }
+  state.sonar.prevSepDeg = sepDeg;
+  state.sonar.currentSepDeg = sepDeg;
+
+  if (!state.sonar.enabled || document.hidden) {
+    stopSonarTimer();
+    return;
+  }
+
+  if (sepDeg < SONAR_ON_TARGET_DEG) {
+    stopSonarTimer();
+    if (!state.sonar.wasOnTarget) {
+      state.sonar.wasOnTarget = true;
+      playSonarOnTargetChime();
+    }
+    return;
+  }
+
+  state.sonar.wasOnTarget = false;
+  if (!state.sonar.timerId) {
+    scheduleNextSonarBeep();
+  }
+}
+
+function unlockSonarOnFirstControlGesture() {
+  let pref = false;
+  try {
+    pref = localStorage.getItem(SONAR_STORAGE_KEY) === '1';
+  } catch (_err) {
+    pref = false;
+  }
+  if (state.sonar.enabled) {
+    ensureAudioContextUnlocked();
+  } else if (pref) {
+    setSonarEnabled(true, { persist: false, fromGesture: true });
+  }
 }
 
 /* ==========================================================================
@@ -2376,9 +2581,28 @@ function bindEvents() {
   if (dom['live-slider-exposure']) dom['live-slider-exposure'].addEventListener('input', onLiveQuickCamera);
   if (dom['live-slider-gain']) dom['live-slider-gain'].addEventListener('input', onLiveQuickCamera);
 
+  // Push-To: Proximity Sonar Audio Toggle
+  if (dom['btn-sonar-audio']) {
+    dom['btn-sonar-audio'].addEventListener('click', () => {
+      setSonarEnabled(!state.sonar.enabled, { persist: true, fromGesture: true });
+    });
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      stopSonarTimer();
+    } else if (state.sonar.enabled && Number.isFinite(state.sonar.currentSepDeg) && state.sonar.currentSepDeg >= SONAR_ON_TARGET_DEG) {
+      scheduleNextSonarBeep();
+    }
+  });
+
   // StarDrive GoTo Bar & Setup Motor Controls
   if (dom['btn-motor-connect']) dom['btn-motor-connect'].addEventListener('click', triggerMotorConnect);
-  if (dom['btn-motor-goto']) dom['btn-motor-goto'].addEventListener('click', triggerMotorGotoStart);
+  if (dom['btn-motor-goto']) {
+    dom['btn-motor-goto'].addEventListener('click', () => {
+      unlockSonarOnFirstControlGesture();
+      triggerMotorGotoStart();
+    });
+  }
   if (dom['btn-motor-stop']) dom['btn-motor-stop'].addEventListener('click', triggerMotorEmergencyStop);
   if (dom['btn-joy-stop']) dom['btn-joy-stop'].addEventListener('click', triggerMotorEmergencyStop);
   if (dom['btn-motor-track']) dom['btn-motor-track'].addEventListener('click', triggerMotorToggleTracking);
@@ -2405,6 +2629,7 @@ function bindEvents() {
 
   document.querySelectorAll('.joy-btn[data-daz]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      unlockSonarOnFirstControlGesture();
       const dirAz = Number(btn.dataset.daz || 0);
       const dirAlt = Number(btn.dataset.dalt || 0);
       triggerMotorJoystickMove(dirAz, dirAlt);
