@@ -12,6 +12,13 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
   - Controllo automatico `vcgencmd get_throttled` con avviso esplicito in caso di undervoltage (`0x50000` o bit di undervoltage attivi).
 - Aggiornati `README.md` e `docs/INSTALL_RASPBERRY_PI.md` con diagnostica alimentazione e URL coerenti (`http://<ip>/`, `http://192.168.4.1/`, `http://starfinder.local/`).
 
+## [v0.5.2] - 2026-12-14
+
+### Changed
+- **Miniature Wide-Field (22° FOV) per Tutte le 16 Stelle di Calibrazione (`pwa-client/assets/catalog/hip*.webp`):**
+  - Rigenerate esclusivamente le **16** miniature delle stelle luminose (`Polaris`, `Vega`, `Arturo`, `Sirio`, `Betelgeuse`, `Rigel`, `Capella`, `Altair`, `Deneb`, `Aldebaran`, `Antares`, `Spica`, `Regolo`, `Procione`, `Polluce`, `Dubhe`) con inquadratura a campo largo **22° FOV** da **CDS Aladin HiPS `CDS/P/Mellinger/color`**, migliorate in contrasto/nitidezza (`80×80 px` WebP qualità `85`), lasciando invariati Messier, NGC/IC e Pianeti.
+  - Aggiornata la cache catalogo del Service Worker (`starfinder-catalog-v2` in `pwa-client/sw.js`) per invalidare le precedenti miniature ravvicinate delle stelle.
+
 ## [v0.5.1] - 2026-12-14
 
 ### Changed
