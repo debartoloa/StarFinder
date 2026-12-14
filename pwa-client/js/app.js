@@ -33,7 +33,7 @@ import {
   getDefaultWsUrl,
 } from './storage.js';
 
-export const APP_VERSION = 'v0.5.0';
+export const APP_VERSION = 'v0.5.1';
 
 /**
  * Explicit Finite State Machine (FSM)
@@ -1350,128 +1350,17 @@ function pickInitialTarget() {
   state.activeTarget = state.catalog.find((o) => o.id === 'HIP11767') || state.catalog[0];
 }
 
-function getAstroSvgKind(item) {
-  const typeStr = String(item?.type || '').toLowerCase();
-  const catStr = String(item?.category || '').toLowerCase();
-  const idStr = String(item?.id || item?.name || '').toUpperCase();
-
-  if (typeStr.includes('ellittica') || ['M32', 'M49', 'M59', 'M60', 'M87', 'M89', 'M105', 'M110'].includes(idStr)) {
-    return 'elliptical';
-  }
-  if (typeStr.includes('galassia') || catStr === 'galassie') {
-    return 'spiral';
-  }
-  if (typeStr.includes('globulare')) {
-    return 'globular';
-  }
-  if (typeStr.includes('aperto') || typeStr.includes('nube') || typeStr.includes('asterismo')) {
-    return 'open_cluster';
-  }
-  if (typeStr.includes('planetaria') || typeStr.includes('supernova')) {
-    return 'planetary';
-  }
-  if (typeStr.includes('nebulosa') || catStr === 'nebulose') {
-    return 'nebula';
-  }
-  if (typeStr.includes('pianeta') || typeStr.includes('satellite') || catStr === 'pianeti') {
-    return idStr.includes('SATURN') ? 'saturn' : 'planet';
-  }
-  return 'star';
-}
-
-function getAstroFallbackSvg(kind) {
-  const svgs = {
-    spiral:
-      '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">' +
-      '<ellipse cx="16" cy="16" rx="11" ry="5.5" transform="rotate(-24 16 16)" opacity="0.32"></ellipse>' +
-      '<path d="M16 16c2.5-3.2 7.5-3.2 9.5-.2 1.2 1.8.2 4.2-2.2 5.4"></path>' +
-      '<path d="M16 16c-2.5 3.2-7.5 3.2-9.5.2-1.2-1.8-.2-4.2 2.2-5.4"></path>' +
-      '<circle cx="16" cy="16" r="2.2" fill="currentColor" stroke="none"></circle>' +
-      '</svg>',
-    elliptical:
-      '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">' +
-      '<ellipse cx="16" cy="16" rx="11.5" ry="7.5" transform="rotate(-20 16 16)" opacity="0.35"></ellipse>' +
-      '<ellipse cx="16" cy="16" rx="7.5" ry="4.8" transform="rotate(-20 16 16)" opacity="0.65"></ellipse>' +
-      '<ellipse cx="16" cy="16" rx="3.4" ry="2.2" transform="rotate(-20 16 16)" fill="currentColor" stroke="none"></ellipse>' +
-      '</svg>',
-    globular:
-      '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true">' +
-      '<circle cx="16" cy="16" r="10.5" stroke-dasharray="1.8 2.4" opacity="0.65"></circle>' +
-      '<circle cx="16" cy="16" r="6.2" stroke-dasharray="1.2 1.8" opacity="0.85"></circle>' +
-      '<circle cx="16" cy="16" r="2.6" fill="currentColor" stroke="none"></circle>' +
-      '<circle cx="11" cy="12" r="0.9" fill="currentColor" stroke="none"></circle>' +
-      '<circle cx="21" cy="11" r="0.9" fill="currentColor" stroke="none"></circle>' +
-      '<circle cx="21.5" cy="20.5" r="0.9" fill="currentColor" stroke="none"></circle>' +
-      '<circle cx="10.5" cy="21" r="0.9" fill="currentColor" stroke="none"></circle>' +
-      '</svg>',
-    open_cluster:
-      '<svg viewBox="0 0 32 32" fill="currentColor" stroke="none" aria-hidden="true">' +
-      '<circle cx="16" cy="15" r="2.1"></circle>' +
-      '<circle cx="10" cy="10" r="1.6"></circle>' +
-      '<circle cx="22.5" cy="11" r="1.4"></circle>' +
-      '<circle cx="9.5" cy="21" r="1.3"></circle>' +
-      '<circle cx="20.5" cy="21.5" r="1.8"></circle>' +
-      '<circle cx="15" cy="7.5" r="1.1" opacity="0.75"></circle>' +
-      '<circle cx="24" cy="17" r="1.0" opacity="0.75"></circle>' +
-      '</svg>',
-    nebula:
-      '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">' +
-      '<path d="M8.5 21.5c-2.8 0-4.5-2-4.5-4.3 0-2.1 1.4-3.7 3.3-4.1.6-3.2 3.3-5.6 6.7-5.6 2.8 0 5.2 1.6 6.2 4 2.8.3 4.8 2.4 4.8 5 0 2.8-2.2 5-5.2 5H8.5z" opacity="0.85"></path>' +
-      '<circle cx="13.5" cy="15.5" r="1.3" fill="currentColor" stroke="none"></circle>' +
-      '<circle cx="18.5" cy="13.5" r="1.0" fill="currentColor" stroke="none"></circle>' +
-      '<circle cx="17" cy="18" r="0.9" fill="currentColor" stroke="none"></circle>' +
-      '</svg>',
-    planetary:
-      '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">' +
-      '<circle cx="16" cy="16" r="10.5" opacity="0.85"></circle>' +
-      '<circle cx="16" cy="16" r="6.2" opacity="0.65"></circle>' +
-      '<circle cx="16" cy="16" r="1.8" fill="currentColor" stroke="none"></circle>' +
-      '</svg>',
-    saturn:
-      '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">' +
-      '<circle cx="16" cy="16" r="5.5"></circle>' +
-      '<ellipse cx="16" cy="16" rx="12" ry="3.6" transform="rotate(-22 16 16)"></ellipse>' +
-      '</svg>',
-    planet:
-      '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">' +
-      '<circle cx="16" cy="16" r="8.5"></circle>' +
-      '<path d="M9 13.5c4.5 1.4 9.5 1.4 14 0" opacity="0.65"></path>' +
-      '<path d="M9.5 18.5c4.2 1.2 8.8 1.2 13 0" opacity="0.5"></path>' +
-      '</svg>',
-    star:
-      '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">' +
-      '<line x1="16" y1="5" x2="16" y2="27"></line>' +
-      '<line x1="5" y1="16" x2="27" y2="16"></line>' +
-      '<circle cx="16" cy="16" r="3.4" fill="currentColor" stroke="none"></circle>' +
-      '</svg>',
-  };
-  return svgs[kind] || svgs.star;
-}
-
-window.__sfThumbFallback = function (imgEl) {
-  if (!imgEl || !imgEl.parentElement) return;
-  const kind = imgEl.getAttribute('data-fallback-kind') || 'star';
-  imgEl.parentElement.classList.add('cat-thumb-svg');
-  imgEl.parentElement.innerHTML = getAstroFallbackSvg(kind);
-};
-
 function getCatalogThumbnailInnerHTML(item) {
-  const kind = getAstroSvgKind(item);
-  const idMatch = String(item?.id || item?.name || '').trim().match(/^M(\d+)$/i);
-  if (idMatch) {
-    const num = Number(idMatch[1]);
-    if (num >= 1 && num <= 110) {
-      const alt = String(item.commonName || item.name || `M${num}`).replace(/"/g, '&quot;');
-      return `<img src="./assets/messier/m${num}.webp" alt="${alt}" loading="lazy" decoding="async" data-fallback-kind="${kind}" onerror="window.__sfThumbFallback(this)">`;
-    }
-  }
-  return getAstroFallbackSvg(kind);
+  const idSlug = String(item?.id || item?.name || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '');
+  const alt = String(item?.commonName || item?.name || idSlug).replace(/"/g, '&quot;');
+  return `<img src="./assets/catalog/${idSlug}.webp" alt="${alt}" loading="lazy" decoding="async">`;
 }
 
 function getCatalogThumbnailHTML(item) {
-  const inner = getCatalogThumbnailInnerHTML(item);
-  const isImg = inner.startsWith('<img');
-  return `<span class="cat-thumb${isImg ? '' : ' cat-thumb-svg'}" aria-hidden="true">${inner}</span>`;
+  return `<span class="cat-thumb" aria-hidden="true">${getCatalogThumbnailInnerHTML(item)}</span>`;
 }
 
 function renderCatalogList() {
@@ -1550,10 +1439,9 @@ function renderCatalogList() {
       altaz.append(altStrong, azSpan);
 
       const thumbWrap = document.createElement('span');
-      const thumbInner = getCatalogThumbnailInnerHTML(obj);
-      thumbWrap.className = thumbInner.startsWith('<img') ? 'cat-thumb' : 'cat-thumb cat-thumb-svg';
+      thumbWrap.className = 'cat-thumb';
       thumbWrap.setAttribute('aria-hidden', 'true');
-      thumbWrap.innerHTML = thumbInner;
+      thumbWrap.innerHTML = getCatalogThumbnailInnerHTML(obj);
 
       btn.append(thumbWrap, main, altaz);
       btn.addEventListener('click', () => {

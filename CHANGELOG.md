@@ -12,6 +12,14 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
   - Controllo automatico `vcgencmd get_throttled` con avviso esplicito in caso di undervoltage (`0x50000` o bit di undervoltage attivi).
 - Aggiornati `README.md` e `docs/INSTALL_RASPBERRY_PI.md` con diagnostica alimentazione e URL coerenti (`http://<ip>/`, `http://192.168.4.1/`, `http://starfinder.local/`).
 
+## [v0.5.1] - 2026-12-14
+
+### Changed
+- **Fotografie Reali a Colori per Tutti i 154 Oggetti del Catalogo & Colori Naturali allo `0%` (`pwa-client/`):**
+  - **`pwa-client/assets/catalog/*.webp`:** sostituite tutte le icone SVG e la vecchia cartella `assets/messier/` con **154 fotografie reali a colori** (`80×80 px` WebP qualità `82`): `110` Messier + `20` NGC/IC + `16` stelle da CDS Aladin DSS2 Color e `8` corpi del Sistema Solare (Luna + 7 pianeti) da foto reali NASA/JPL (Wikimedia Commons).
+  - **`pwa-client/index.html` & `pwa-client/css/style.css`:** aggiornato `applyNightVisionMix(percent)` affinché allo `0%` (`t = 0`) le miniature mostrino i **colori reali originali** (`--thumb-filter: none`), virando progressivamente (`1% → 100%`) verso il rosso monocromatico puro OLED.
+  - **`pwa-client/js/app.js` & `pwa-client/sw.js`:** rimosso il generatore SVG di fallback, collegato ogni oggetto a `./assets/catalog/{id}.webp` e aggiornata la cache `CacheFirst` del Service Worker a `starfinder-catalog-v1` (`/assets/catalog/*.webp`).
+
 ## [v0.5.0] - 2026-12-14
 
 ### Added

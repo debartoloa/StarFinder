@@ -1711,7 +1711,7 @@ input[type="range"] {
   --amber-primary: var(--text-primary);
   --amber-surface: rgba(var(--nv-rgb), 0.10);
   --amber-border: rgba(var(--nv-rgb), 0.42);
-  --thumb-filter: grayscale(100%) sepia(100%) hue-rotate(-5deg) saturate(2.6) brightness(0.95) contrast(1.25);
+  --thumb-filter: none;
 
   --radius-sm: 8px;
   --radius-md: 12px;
