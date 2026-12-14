@@ -12,6 +12,15 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
   - Controllo automatico `vcgencmd get_throttled` con avviso esplicito in caso di undervoltage (`0x50000` o bit di undervoltage attivi).
 - Aggiornati `README.md` e `docs/INSTALL_RASPBERRY_PI.md` con diagnostica alimentazione e URL coerenti (`http://<ip>/`, `http://192.168.4.1/`, `http://starfinder.local/`).
 
+## [v0.5.0] - 2026-12-14
+
+### Added
+- **Sistema Ibrido di Anteprime Visive Offline (110 Messier WebP + Icone SVG Astronomiche, `pwa-client/`):**
+  - **`pwa-client/assets/messier/m1.webp` … `m110.webp`:** aggiunte tutte le **110 miniature fotografiche reali** da NASA SkyView (DSS2 Red, campo `15'–90'` proporzionato all'oggetto, `80×80 px` WebP qualità `80`, totale `180.6 KB`).
+  - **`pwa-client/js/app.js`:** implementati `getCatalogThumbnailHTML(item)` e il set di icone SVG astronomiche su misura (galassia spirale, ellittica, ammasso globulare, ammasso aperto, nebulosa diffusa, nebulosa planetaria/SNR, pianeta/Saturno, stella) usate nativamente per NGC/IC/pianeti/stelle e come fallback automatico (`onerror`) per Messier.
+  - **`pwa-client/index.html` & `pwa-client/css/style.css`:** miniature `42×42 px` nel **Catalogo** e `36×36 px` nella card **TARGET ATTIVO** (`#target-thumb`) con filtro CSS dinamico `--thumb-filter` sincronizzato allo slider Visione Notturna (`0%` ambra → `100%` rosso puro OLED, zero luce bianca).
+  - **`pwa-client/sw.js` & `pi-server/ws_server.py`:** aggiunta cache dedicata `starfinder-messier-v1` con strategia `CacheFirst` per `/assets/messier/*.webp` e MIME type `image/webp`.
+
 ## [v0.4.10] - 2026-12-14
 
 ### Added

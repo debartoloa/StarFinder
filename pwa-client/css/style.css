@@ -1711,6 +1711,7 @@ input[type="range"] {
   --amber-primary: var(--text-primary);
   --amber-surface: rgba(var(--nv-rgb), 0.10);
   --amber-border: rgba(var(--nv-rgb), 0.42);
+  --thumb-filter: grayscale(100%) sepia(100%) hue-rotate(-5deg) saturate(2.6) brightness(0.95) contrast(1.25);
 
   --radius-sm: 8px;
   --radius-md: 12px;
@@ -2316,6 +2317,69 @@ input[type="search"] {
   background-color: var(--crimson-surface);
   color: var(--text-primary);
   box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.25);
+}
+
+/* ==========================================================================
+   Catalog & Target Card Hybrid Thumbnails (Messier WebP + SVG Fallbacks)
+   ========================================================================== */
+
+.target-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.target-title-meta {
+  min-width: 0;
+}
+
+.cat-thumb {
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-page);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-primary);
+}
+
+.cat-thumb-sm {
+  width: 36px;
+  height: 36px;
+}
+
+.cat-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  filter: var(--thumb-filter);
+}
+
+.cat-thumb svg {
+  width: 32px;
+  height: 32px;
+  display: block;
+  color: var(--text-primary);
+}
+
+.cat-thumb-sm svg {
+  width: 26px;
+  height: 26px;
+}
+
+.catalog-item .cat-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.catalog-item .cat-altaz {
+  flex-shrink: 0;
 }
 
 .joystick-summary-title {

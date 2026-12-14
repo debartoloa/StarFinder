@@ -64,6 +64,7 @@ mimetypes.add_type("application/javascript", ".js")
 mimetypes.add_type("text/css", ".css")
 mimetypes.add_type("image/svg+xml", ".svg")
 mimetypes.add_type("image/png", ".png")
+mimetypes.add_type("image/webp", ".webp")
 mimetypes.add_type("image/x-icon", ".ico")
 
 

@@ -1,16 +1,17 @@
 /**
  * StarFinder — Service Worker (Network-First with Offline Cache Fallback)
- * Aligned with APP_VERSION = 'v0.4.10'
+ * Aligned with APP_VERSION = 'v0.5.0'
  */
 
-const CACHE_NAME = 'starfinder-v0.4.10';
+const CACHE_NAME = 'starfinder-v0.5.0';
+const MESSIER_CACHE_NAME = 'starfinder-messier-v1';
 
 const CORE_ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  './css/style.css?v=0.4.10',
-  './js/app.js?v=0.4.10',
+  './css/style.css?v=0.5.0',
+  './js/app.js?v=0.5.0',
   './js/astro_math.js',
   './js/catalog.js',
   './js/storage.js',
@@ -43,7 +44,7 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => key !== CACHE_NAME)
+            .filter((key) => key !== CACHE_NAME && key !== MESSIER_CACHE_NAME)
             .map((key) => caches.delete(key))
         )
       )
@@ -62,6 +63,24 @@ self.addEventListener('fetch', (event) => {
     url.protocol === 'ws:' ||
     url.protocol === 'wss:'
   ) {
+    return;
+  }
+
+  // Dedicated CacheFirst strategy for offline Messier WebP thumbnails
+  if (url.pathname.includes('/assets/messier/') && url.pathname.endsWith('.webp')) {
+    event.respondWith(
+      caches.open(MESSIER_CACHE_NAME).then((cache) =>
+        cache.match(request).then((cached) => {
+          if (cached) return cached;
+          return fetch(request).then((networkResponse) => {
+            if (networkResponse && networkResponse.ok) {
+              cache.put(request, networkResponse.clone());
+            }
+            return networkResponse;
+          });
+        })
+      )
+    );
     return;
   }
 
