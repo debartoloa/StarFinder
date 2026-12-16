@@ -4,6 +4,8 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
 
 ## [Unreleased]
 
+## [v0.5.5] - 2026-12-16
+
 ### Changed
 - **Ottimizzazione Plate Solver per Raspberry Pi 2 & Immagini Wide-Field (`pi-server/plate_solver.py`, `pi-server/ws_server.py`, `pwa-client/`):**
   - Abbassata la soglia minima a `min_inliers = 5` con controllo stretto del residuo angolare (`RMSE < 0.15°`), conferma stabilità IMU (`<= 0.2 °/s`) e chiusura anticipata (early-exit) immediata per evitare scansioni di oltre 1000 candidati.
