@@ -1628,6 +1628,114 @@ input[type="range"] {
   padding-top: 12px;
 }
 
+/* Solved Field Novice-Friendly Feedback Panel (Tab Live) */
+.solved-field-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--amber-border);
+  background: var(--amber-surface);
+}
+
+.solved-field-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.solved-field-title {
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--amber-bright);
+}
+
+.solved-field-center {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.solved-field-label {
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+}
+
+.solved-field-center-btn {
+  appearance: none;
+  border: 1px solid var(--amber-border);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 700;
+  padding: 5px 10px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.solved-field-center-btn:hover,
+.solved-field-center-btn:active {
+  border-color: var(--amber-bright);
+  background: var(--bg-card);
+}
+
+.solved-field-center-btn:disabled {
+  opacity: 0.75;
+  cursor: default;
+}
+
+.solved-field-objects-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.solved-field-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.solved-obj-badge {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  min-height: 34px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.solved-obj-badge:hover,
+.solved-obj-badge:active {
+  border-color: var(--amber-bright);
+  background: var(--amber-surface);
+}
+
+.solved-obj-badge-sep {
+  font-size: 0.68rem;
+  color: var(--text-secondary);
+}
+
 .file-upload-btn {
   display: inline-flex;
   align-items: center;

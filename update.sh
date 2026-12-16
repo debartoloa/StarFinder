@@ -251,16 +251,23 @@ if command -v systemctl >/dev/null 2>&1 && [[ -d /run/systemd/system ]] && \
     SERVICE_STATUS="active (in esecuzione)"
     ok "Servizio ${SERVICE_NAME} riavviato correttamente."
 
-    # Verifica che entrambe le porte 80 (HTTP) e 443 (HTTPS) rispondano
+    # Verifica che entrambe le porte 80 (HTTP) e 443 (HTTPS) rispondano (retry fino a 20s per avvio Python/NumPy su Pi 2)
+    info "Attesa avvio porte HTTP (:80) e HTTPS (:443)..."
     HTTP_OK=0
     HTTPS_OK=0
-    if command -v curl >/dev/null 2>&1; then
-      curl -fsS --max-time 3 "http://127.0.0.1/api/status" >/dev/null 2>&1 && HTTP_OK=1 || true
-      curl -kfsS --max-time 3 "https://127.0.0.1/api/status" >/dev/null 2>&1 && HTTPS_OK=1 || true
-    elif command -v ss >/dev/null 2>&1; then
-      ss -tln 2>/dev/null | grep -q ":80 " && HTTP_OK=1 || true
-      ss -tln 2>/dev/null | grep -q ":443 " && HTTPS_OK=1 || true
-    fi
+    for _try in $(seq 1 20); do
+      if command -v curl >/dev/null 2>&1; then
+        [[ "${HTTP_OK}" -eq 0 ]] && curl -fsS --max-time 2 "http://127.0.0.1/api/status" >/dev/null 2>&1 && HTTP_OK=1 || true
+        [[ "${HTTPS_OK}" -eq 0 ]] && curl -kfsS --max-time 2 "https://127.0.0.1/api/status" >/dev/null 2>&1 && HTTPS_OK=1 || true
+      elif command -v ss >/dev/null 2>&1; then
+        [[ "${HTTP_OK}" -eq 0 ]] && ss -tln 2>/dev/null | grep -qE "[:.]80[[:space:]]" && HTTP_OK=1 || true
+        [[ "${HTTPS_OK}" -eq 0 ]] && ss -tln 2>/dev/null | grep -qE "[:.]443[[:space:]]" && HTTPS_OK=1 || true
+      fi
+      if [[ "${HTTP_OK}" -eq 1 && "${HTTPS_OK}" -eq 1 ]]; then
+        break
+      fi
+      sleep 1
+    done
 
     if [[ "${HTTP_OK}" -eq 1 && "${HTTPS_OK}" -eq 1 ]]; then
       PORTS_STATUS="HTTP :80 OK · HTTPS :443 OK"

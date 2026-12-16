@@ -201,6 +201,11 @@ def run_api_test_image_e2e() -> None:
             assert res["camera_source"]["source"] == "test_image", res
             assert res["telemetry"]["solved"] is True, res
             assert res["telemetry"]["alt"] is not None and res["telemetry"]["az"] is not None, res
+            assert res["telemetry"].get("constellation") == "Orione", res["telemetry"]
+            assert res["telemetry"].get("constellation_abbr") == "Ori", res["telemetry"]
+            assert (res["telemetry"].get("center_object") or {}).get("id") == "M42", res["telemetry"]
+            assert len(res["telemetry"].get("field_objects") or []) >= 3, res["telemetry"]
+            assert len(res["telemetry"].get("constellation_lines") or []) >= 1, res["telemetry"]
             assert res["aligned"] is True, "L'immagine di test risolta deve sbloccare aligned=True!"
 
             # 4. Hot-switch profile to fov30 and verify DB range updates in memory without restart

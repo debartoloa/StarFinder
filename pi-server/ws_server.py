@@ -29,7 +29,7 @@ import zlib
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
-from typing import Any, Dict, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 import numpy as np
 from aiohttp import WSMsgType, web
@@ -49,6 +49,7 @@ from motor_controller import GoToState, MotorController
 from motor_transport import MotorTransport, SimulatedMotorTransport, UsbSerialTransport
 from network_manager import NetworkManagerController
 from plate_solver import PlateSolver, angular_separation_deg
+from sky_context import compute_field_context
 
 logging.basicConfig(
     level=logging.INFO,
@@ -535,13 +536,12 @@ class StarFinderServer:
             self.camera.close()
         self.transition_to(ServerState.IDLE, "shutdown complete")
 
-    def _get_test_image_profile_order(self, test_image_name: Optional[str]) -> List[str]:
-        """Prioritize `fov77` first for wide-field test images or wide lens preset, then fallback DBs."""
-        name_low = str(test_image_name or "").lower()
-        if "wide" in name_low or self.active_profile_id == "fov77":
-            return ["fov77", "fov60", "fov30"]
+    def _get_test_image_profile_order(self, _test_image_name: Optional[str] = None) -> List[str]:
+        """Select primary DB strictly from the active lens/camera preset FOV, using other DBs only as fallback."""
         if self.active_profile_id == "fov30":
             return ["fov30", "fov60", "fov77"]
+        if self.active_profile_id == "fov77":
+            return ["fov77", "fov60", "fov30"]
         return ["fov60", "fov77", "fov30"]
 
     def _get_or_load_profile_solver(self, profile_id: str) -> Optional[PlateSolver]:
@@ -676,10 +676,28 @@ class StarFinderServer:
             lon = float(self.observer_location["lon"])
             solved_alt: Optional[float] = None
             solved_az: Optional[float] = None
+            field_ctx: Dict[str, Any] = {
+                "constellation": None,
+                "constellation_abbr": None,
+                "center_object": None,
+                "field_objects": [],
+                "constellation_lines": [],
+            }
             if res["solved"] and res["RA"] is not None and res["Dec"] is not None:
-                alt_v, az_v = radec_to_altaz(float(res["RA"]), float(res["Dec"]), lat, lon, datetime.now(timezone.utc))
+                now_utc = datetime.now(timezone.utc)
+                alt_v, az_v = radec_to_altaz(float(res["RA"]), float(res["Dec"]), lat, lon, now_utc)
                 solved_alt = round(alt_v, 2)
                 solved_az = round(az_v, 2)
+                frame_h, frame_w = frame.shape[:2]
+                field_ctx = compute_field_context(
+                    ra_deg=float(res["RA"]),
+                    dec_deg=float(res["Dec"]),
+                    roll_deg=float(res.get("Roll") or 0.0),
+                    fov_deg=fov_deg,
+                    width=int(frame_w),
+                    height=int(frame_h),
+                    utc_dt=now_utc,
+                )
             payload: Dict[str, Any] = {
                 "type": "TELEMETRY",
                 "solved": bool(res["solved"]),
@@ -692,6 +710,11 @@ class StarFinderServer:
                 "matches": int(res["Matches"]),
                 "fov": solved_fov,
                 "fov_deg": fov_deg,
+                "constellation": field_ctx["constellation"],
+                "constellation_abbr": field_ctx["constellation_abbr"],
+                "center_object": field_ctx["center_object"],
+                "field_objects": field_ctx["field_objects"],
+                "constellation_lines": field_ctx["constellation_lines"],
                 "camera_profile": self.active_profile_id,
                 "camera_source": cam_source,
                 "test_image_name": getattr(self.camera, "test_image_name", None),
@@ -708,7 +731,13 @@ class StarFinderServer:
             if want_preview:
                 payload["preview_frame"] = preview_b64
                 if "solver_debug" in res:
-                    payload["solver_debug"] = res["solver_debug"]
+                    dbg_copy = dict(res["solver_debug"])
+                    dbg_copy["field_objects"] = field_ctx["field_objects"]
+                    dbg_copy["constellation_lines"] = field_ctx["constellation_lines"]
+                    dbg_copy["constellation"] = field_ctx["constellation"]
+                    dbg_copy["constellation_abbr"] = field_ctx["constellation_abbr"]
+                    dbg_copy["center_object"] = field_ctx["center_object"]
+                    payload["solver_debug"] = dbg_copy
             if res.get("error"):
                 payload["error"] = str(res["error"])
             return payload

@@ -33,7 +33,7 @@ import {
   getDefaultWsUrl,
 } from './storage.js';
 
-export const APP_VERSION = 'v0.5.6';
+export const APP_VERSION = 'v0.5.7';
 
 /**
  * Explicit Finite State Machine (FSM)
@@ -141,6 +141,7 @@ const state = {
     showOverlay: true,
     lastFrame: null,
     lastDebug: null,
+    lastFieldContext: null,
   },
   lastTargetThumbId: null,
   sonar: {
@@ -314,6 +315,11 @@ function cacheDom() {
     'live-overlay-canvas',
     'live-placeholder',
     'live-placeholder-text',
+    'live-solved-panel',
+    'live-solved-constellation',
+    'live-solved-center-btn',
+    'live-solved-objects-wrap',
+    'live-solved-objects',
     'btn-live-freeze',
     'live-freeze-label',
     'btn-live-overlay-toggle',
@@ -935,7 +941,7 @@ function handleTelemetryMessage(msg) {
     state.cameraSource.testImageName = msg.test_image_name || null;
     renderCameraSourceUi();
   }
-  if (msg.preview_frame || msg.solver_debug) {
+  if (msg.preview_frame || msg.solver_debug || msg.constellation !== undefined) {
     handleLivePreviewTelemetry(msg);
   }
   renderPushToHud();
@@ -2308,15 +2314,52 @@ function drawLiveOverlay(debug) {
   ctx.arc(cx, cy, 8, 0, Math.PI * 2);
   ctx.stroke();
 
-  if (!debug) {
+  if (!debug && !state.live.lastFieldContext) {
     ctx.restore();
     return;
   }
 
-  const detected = Array.isArray(debug.detected_stars) ? debug.detected_stars : [];
-  const matched = Array.isArray(debug.matched_stars) ? debug.matched_stars : [];
-  const asterisms = Array.isArray(debug.matched_asterisms) ? debug.matched_asterisms : [];
+  const detected = Array.isArray(debug?.detected_stars) ? debug.detected_stars : [];
+  const matched = Array.isArray(debug?.matched_stars) ? debug.matched_stars : [];
+  const asterisms = Array.isArray(debug?.matched_asterisms) ? debug.matched_asterisms : [];
+  const fieldCtx = state.live.lastFieldContext || {};
+  const constellationLines = Array.isArray(debug?.constellation_lines)
+    ? debug.constellation_lines
+    : Array.isArray(fieldCtx.constellation_lines)
+      ? fieldCtx.constellation_lines
+      : [];
+  const fieldObjects = Array.isArray(debug?.field_objects)
+    ? debug.field_objects
+    : Array.isArray(fieldCtx.field_objects)
+      ? fieldCtx.field_objects
+      : [];
+  const centerObjId = (debug?.center_object || fieldCtx.center_object)?.id || null;
   const matchedIdx = new Set(matched.map((s) => s.det_idx).filter((idx) => Number.isInteger(idx)));
+
+  const cs = getComputedStyle(document.documentElement);
+  const accentColor = cs.getPropertyValue('--amber-bright').trim() || '#ff9f43';
+
+  // Clip constellation lines & markers cleanly to the actual image rectangle
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(drawX, drawY, drawW, drawH);
+  ctx.clip();
+
+  // 0. Constellation stick-figure asterism lines crossing the solved field
+  if (constellationLines.length > 0) {
+    ctx.strokeStyle = accentColor;
+    ctx.globalAlpha = 0.55;
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([5, 4]);
+    for (const seg of constellationLines) {
+      ctx.beginPath();
+      ctx.moveTo(drawX + seg.x1 * drawW, drawY + seg.y1 * drawH);
+      ctx.lineTo(drawX + seg.x2 * drawW, drawY + seg.y2 * drawH);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1.0;
+  }
 
   // 1. Detected (unmatched) stars: subtle dashed circles
   ctx.setLineDash([3, 3]);
@@ -2362,7 +2405,150 @@ function drawLiveOverlay(debug) {
       ctx.fillText(String(m.name), Math.min(drawX + drawW - 60, sx + 11), Math.max(drawY + 12, sy - 6));
     }
   }
+
+  // 4. Recognized StarFinder catalog objects inside FOV (Messier / NGC / Planets / Bright Stars)
+  ctx.font = 'bold 11px monospace';
+  for (let i = 0; i < Math.min(fieldObjects.length, 12); i += 1) {
+    const obj = fieldObjects[i];
+    const nx = Number.isFinite(obj.norm_x) ? obj.norm_x : null;
+    const ny = Number.isFinite(obj.norm_y) ? obj.norm_y : null;
+    if (nx === null || ny === null) continue;
+    const ox = drawX + nx * drawW;
+    const oy = drawY + ny * drawH;
+    const isCenter = Boolean(centerObjId && obj.id === centerObjId);
+    const isStarOrPlanet = obj.type === 'Stella' || obj.type === 'Pianeta' || obj.type === 'Luna';
+
+    ctx.strokeStyle = accentColor;
+    ctx.lineWidth = isCenter ? 2.2 : 1.5;
+    ctx.beginPath();
+    if (isStarOrPlanet) {
+      ctx.arc(ox, oy, isCenter ? 10 : 7, 0, Math.PI * 2);
+    } else {
+      // Diamond marker for DSO (Messier / NGC / Nebula / Galaxy / Cluster)
+      const rad = isCenter ? 9 : 7;
+      ctx.moveTo(ox, oy - rad);
+      ctx.lineTo(ox + rad, oy);
+      ctx.lineTo(ox, oy + rad);
+      ctx.lineTo(ox - rad, oy);
+      ctx.closePath();
+    }
+    ctx.stroke();
+
+    const label = String(obj.short_name || obj.id || obj.name || '');
+    if (label) {
+      const textW = ctx.measureText(label).width;
+      const lx = Math.max(drawX + 4, Math.min(drawX + drawW - textW - 8, ox + 10));
+      const ly = Math.max(drawY + 14, Math.min(drawY + drawH - 4, oy - 6));
+      ctx.fillStyle = 'rgba(8, 10, 15, 0.72)';
+      ctx.fillRect(lx - 3, ly - 10, textW + 6, 13);
+      ctx.fillStyle = accentColor;
+      ctx.fillText(label, lx, ly);
+    }
+  }
+
   ctx.restore();
+  ctx.restore();
+}
+
+function selectFieldObjectAsTarget(fieldObj) {
+  if (!fieldObj) return;
+  if (!Array.isArray(state.catalog) || state.catalog.length === 0) {
+    refreshCatalogData();
+  }
+  const existing = state.catalog.find((item) => item.id === fieldObj.id);
+  const targetObj = existing || {
+    id: fieldObj.id || fieldObj.short_name || fieldObj.name,
+    name: fieldObj.short_name || fieldObj.id || fieldObj.name,
+    commonName: fieldObj.name || fieldObj.short_name || '',
+    type: fieldObj.type || 'Oggetto',
+    constellation: state.live.lastFieldContext?.constellation_abbr || '',
+    ra: Number(fieldObj.ra) || 0,
+    dec: Number(fieldObj.dec) || 0,
+    mag: Number.isFinite(fieldObj.mag) ? fieldObj.mag : 9.9,
+    category: fieldObj.type || 'Catalogo',
+  };
+  state.activeTarget = targetObj;
+  switchView('view-pushto');
+  renderPushToHud();
+  renderCatalogList();
+}
+
+function renderSolvedFieldPanel(msg) {
+  const panel = dom['live-solved-panel'];
+  if (!panel) return;
+
+  const isSolved = Boolean(msg && msg.solved);
+  const constName = msg?.constellation || msg?.solver_debug?.constellation || null;
+  const constAbbr = msg?.constellation_abbr || msg?.solver_debug?.constellation_abbr || null;
+  const centerObj = msg?.center_object || msg?.solver_debug?.center_object || null;
+  const fieldObjs = Array.isArray(msg?.field_objects)
+    ? msg.field_objects
+    : Array.isArray(msg?.solver_debug?.field_objects)
+      ? msg.solver_debug.field_objects
+      : [];
+  const constLines = Array.isArray(msg?.constellation_lines)
+    ? msg.constellation_lines
+    : Array.isArray(msg?.solver_debug?.constellation_lines)
+      ? msg.solver_debug.constellation_lines
+      : [];
+
+  if (!isSolved || (!constName && !centerObj && fieldObjs.length === 0)) {
+    state.live.lastFieldContext = null;
+    panel.classList.add('hidden');
+    return;
+  }
+
+  state.live.lastFieldContext = {
+    constellation: constName,
+    constellation_abbr: constAbbr,
+    center_object: centerObj,
+    field_objects: fieldObjs,
+    constellation_lines: constLines,
+  };
+  panel.classList.remove('hidden');
+
+  if (dom['live-solved-constellation']) {
+    dom['live-solved-constellation'].textContent = constName
+      ? `Costellazione: ${constName}${constAbbr ? ` (${constAbbr})` : ''}`
+      : 'Costellazione: --';
+  }
+
+  const centerBtn = dom['live-solved-center-btn'];
+  if (centerBtn) {
+    if (centerObj) {
+      const sepTxt = Number.isFinite(centerObj.sep_deg) ? ` · ${centerObj.sep_deg.toFixed(1)}°` : '';
+      centerBtn.textContent = `${centerObj.name}${sepTxt}`;
+      centerBtn.disabled = false;
+      centerBtn.onclick = () => selectFieldObjectAsTarget(centerObj);
+    } else {
+      centerBtn.textContent = 'Campo stellare (nessun oggetto catalogo al centro)';
+      centerBtn.disabled = true;
+      centerBtn.onclick = null;
+    }
+  }
+
+  const wrap = dom['live-solved-objects-wrap'];
+  const badgesEl = dom['live-solved-objects'];
+  if (wrap && badgesEl) {
+    badgesEl.innerHTML = '';
+    if (fieldObjs.length > 0) {
+      wrap.classList.remove('hidden');
+      for (const obj of fieldObjs.slice(0, 10)) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'solved-obj-badge';
+        b.title = `${obj.name} (${obj.type}) — Tocca per impostare come target Push-To`;
+        const sepSpan = Number.isFinite(obj.sep_deg)
+          ? `<span class="solved-obj-badge-sep">${obj.sep_deg.toFixed(1)}°</span>`
+          : '';
+        b.innerHTML = `<span>${obj.short_name || obj.id}</span>${sepSpan}`;
+        b.addEventListener('click', () => selectFieldObjectAsTarget(obj));
+        badgesEl.appendChild(b);
+      }
+    } else {
+      wrap.classList.add('hidden');
+    }
+  }
 }
 
 function handleLivePreviewTelemetry(msg) {
@@ -2381,6 +2567,8 @@ function handleLivePreviewTelemetry(msg) {
       dom['live-status-badge'].textContent = msg.mode === 'simulate' ? 'LIVE (SIM)' : 'LIVE';
     }
   }
+
+  renderSolvedFieldPanel(msg);
 
   const dbg = msg.solver_debug || null;
   state.live.lastDebug = dbg;

@@ -4,6 +4,21 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
 
 ## [Unreleased]
 
+## [v0.5.7] - 2026-12-16
+
+### Added
+- **Contesto Cielo & Riscontro Visivo Immediato "Campo Risolto" (`pi-server/sky_context.py`, `pi-server/ws_server.py`, `pwa-client/`):**
+  - Nuovo modulo offline `pi-server/sky_context.py` con identificazione delle **88 costellazioni IAU** (nome italiano + sigla), proiezione nel FOV di tutti i 154 oggetti StarFinder (110 Messier, 20 NGC/Caldwell, 16 stelle principali, Luna e 7 pianeti) con coordinate pixel `(px_x, px_y)` / normalizzate e separazione dal centro, più linee degli asterismi delle principali costellazioni.
+  - Payload `TELEMETRY` arricchito con `constellation`, `constellation_abbr`, `center_object`, `field_objects` e `constellation_lines`.
+  - Aggiunto riquadro **"Campo Risolto"** nella scheda **Live** (compatibile con Red Night Vision `0% → 100%`) con costellazione inquadrata, oggetto al centro e badge cliccabili degli oggetti nel campo per impostarli direttamente come target Push-To.
+  - Esteso l'overlay Live (`Overlay: ON`) con disegno delle linee di costellazione e marcatori/etichette degli oggetti riconosciuti alle rispettive coordinate pixel.
+
+### Changed
+- **Ordine ricerca database FOV basato esclusivamente sul preset lente (`pi-server/ws_server.py`):** rimossa la forzatura su `fov77` dal nome file (`wide`); il solver seleziona il DB primario unicamente in base al profilo camera attivo (`fov60`, `fov30`, `fov77`) usando gli altri come fallback.
+
+### Fixed
+- **Attesa avvio porte `:80` / `:443` in `update.sh`:** sostituito il singolo controllo dopo `sleep 2` con un polling con retry fino a `20 s` per evitare falsi warning su Raspberry Pi 2 durante il caricamento iniziale di Python/NumPy.
+
 ## [v0.5.6] - 2026-12-16
 
 ### Fixed
