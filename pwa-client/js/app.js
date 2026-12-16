@@ -33,7 +33,7 @@ import {
   getDefaultWsUrl,
 } from './storage.js';
 
-export const APP_VERSION = 'v0.5.5';
+export const APP_VERSION = 'v0.5.6';
 
 /**
  * Explicit Finite State Machine (FSM)
