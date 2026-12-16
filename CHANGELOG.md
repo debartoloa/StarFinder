@@ -16,6 +16,10 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
 ## [v0.5.4] - 2026-12-16
 
 ### Fixed
+- **Fix Falso Timeout Verifica Connessione Wi-Fi nella PWA con `eth0` Attivo (`pwa-client/js/app.js`, `pwa-client/sw.js`):**
+  - Corretto il confronto case-sensitive su `st.state` (`CLIENT`/`HOTSPOT`/`ERROR`/`RECOVERY` uppercase dal backend) e introdotta la valutazione esplicita di `wifi_mode === 'client'`, `wifi_ssid` e `wifi_ip` durante il polling su `/api/network/status` in `connectSelectedWifi()`.
+  - Aggiunto un controllo finale autorevole dello stato rete prima del messaggio di timeout, così da mostrare la conferma verde con il nuovo IP Wi-Fi anche quando `eth0` resta attivo sulla stessa subnet.
+  - Aggiornata la cache del Service Worker a `starfinder-v0.5.4-r2` per invalidare la versione precedente di `app.js`.
 - **Timeout Connessione Wi-Fi a `30 s` & Verifica `wlan0:connected` su Stessa Subnet di `eth0` (`pi-server/network_manager.py`):**
   - Portato il timeout di connessione/DHCP Wi-Fi da `20 s` a **`30 s`** (`request_connect_wifi` e `_connect_with_fallback`).
   - Aggiunto `_check_wlan0_connected_to_ssid()` tramite `nmcli -t -f DEVICE,STATE,CONNECTION device` che considera la connessione riuscita non appena `wlan0` risulta `connected` all'SSID richiesto anche con `eth0` attivo sulla stessa subnet, evitando falsi ripristini di `StarFinder-AP` o errori di timeout.

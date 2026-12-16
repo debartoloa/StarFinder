@@ -3,7 +3,7 @@
  * Aligned with APP_VERSION = 'v0.5.4'
  */
 
-const CACHE_NAME = 'starfinder-v0.5.4';
+const CACHE_NAME = 'starfinder-v0.5.4-r2';
 const CATALOG_CACHE_NAME = 'starfinder-catalog-v2';
 
 const CORE_ASSETS = [
@@ -11,7 +11,7 @@ const CORE_ASSETS = [
   './index.html',
   './manifest.json',
   './css/style.css?v=0.5.4',
-  './js/app.js?v=0.5.4',
+  './js/app.js?v=0.5.4-r2',
   './js/astro_math.js',
   './js/catalog.js',
   './js/storage.js',

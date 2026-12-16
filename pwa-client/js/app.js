@@ -1754,10 +1754,13 @@ function renderNetworkStatus() {
 
   // 4. CASA / AGGIORNA (Wi-Fi & Ethernet) Panel
   if (net.ethConnected && net.ethIp) {
-    const hsLabel = apIsActive ? `ATTIVO (${net.wifiIp || net.apIp})` : 'IN STANDBY';
+    const wifiDetail =
+      net.wifiMode === 'client' && net.wifiSsid
+        ? `Wi-Fi "${net.wifiSsid}" (${net.wifiIp || 'IP...'})`
+        : `Hotspot ${net.apSsid}: ${apIsActive ? `ATTIVO (${net.wifiIp || net.apIp})` : 'IN STANDBY'}`;
     dom['net-status-title'].textContent = `Connesso via Ethernet (IP: ${net.ethIp})`;
     dom['net-status-meta'].textContent =
-      `Hotspot ${net.apSsid}: ${hsLabel} · Indirizzo locale: https://starfinder.local/`;
+      `${wifiDetail} · Indirizzo locale: https://starfinder.local/`;
   } else if (net.mode === 'client') {
     dom['net-status-title'].textContent = `Connesso a ${net.ssid || 'Wi-Fi'}`;
     dom['net-status-meta'].textContent =
@@ -1901,6 +1904,66 @@ async function scanWifiNetworks() {
   }
 }
 
+function evaluateWifiConnectOutcome(st, targetSsid, { allowWithoutIp = false } = {}) {
+  if (!st || typeof st !== 'object') return { status: 'pending' };
+
+  const stState = String(st.state || '').toLowerCase();
+  const wifiMode = String(st.wifi_mode || '').toLowerCase();
+  const wifiSsid = String(st.wifi_ssid || '').trim();
+  const wifiIp = String(st.wifi_ip || '').trim();
+  const primaryMode = String(st.mode || '').toLowerCase();
+  const primarySsid = String(st.ssid || '').trim();
+  const target = String(targetSsid || '').trim();
+
+  const ssidMatches =
+    !target ||
+    wifiSsid === target ||
+    wifiSsid.startsWith(`${target} `) ||
+    primarySsid === target;
+
+  // Success: wlan0 is connected in client mode (works even when eth0 is active on the same subnet)
+  if (wifiMode === 'client' && (ssidMatches || (!wifiSsid && Boolean(wifiIp)))) {
+    if (wifiIp || stState === 'client' || allowWithoutIp) {
+      return {
+        status: 'connected',
+        ssid: wifiSsid || target || primarySsid,
+        ip: wifiIp || st.ip || '--',
+      };
+    }
+    return { status: 'pending' };
+  }
+
+  // Fallback success when backend has no eth0 override or legacy payload without wifi_mode
+  if (
+    (primaryMode === 'client' && target && primarySsid === target) ||
+    (stState === 'client' && !st.hotspot_active && !st.eth_connected && (!wifiSsid || ssidMatches))
+  ) {
+    return {
+      status: 'connected',
+      ssid: wifiSsid || (st.eth_connected ? target : primarySsid) || target,
+      ip: wifiIp || st.ip || '--',
+    };
+  }
+
+  // Explicit backend error or recovery/fallback to Hotspot
+  const errText = st.error || st.last_error || '';
+  if (errText || stState === 'error' || stState === 'recovery') {
+    return {
+      status: 'error',
+      message: errText || `Connessione a "${target}" fallita (ripristinato Hotspot ${state.network.apSsid}).`,
+    };
+  }
+
+  if (stState !== 'connecting' && (st.hotspot_active || stState === 'hotspot' || wifiMode === 'hotspot')) {
+    return {
+      status: 'error',
+      message: `Connessione a "${target}" non riuscita: il Raspberry Pi ha ripristinato l'Hotspot ${state.network.apSsid}.`,
+    };
+  }
+
+  return { status: 'pending' };
+}
+
 async function connectSelectedWifi() {
   const ssid = (dom['input-wifi-ssid']?.value || '').trim();
   const password = dom['input-wifi-pass']?.value || '';
@@ -1931,13 +1994,13 @@ async function connectSelectedWifi() {
 
     // Immediate completion (e.g., simulated mode or synchronous backend reply)
     if (data.status === 'connected' || data.simulated === true) {
-      const ipStr = data.ip || state.network.ip || '--';
+      const ipStr = data.wifi_ip || data.ip || state.network.wifiIp || state.network.ip || '--';
       setNetFeedback(`Connesso a ${data.ssid || ssid} (IP: ${ipStr})`, 'success');
       await refreshNetworkStatus({ silent: true });
       return;
     }
 
-    // Async nmcli connection on Raspberry Pi: poll /api/network/status until outcome or timeout
+    // Async nmcli connection on Raspberry Pi: poll /api/network/status on current origin until outcome or timeout
     const nextUrl = data.next_url || 'https://starfinder.local/';
     const fallbackSec = data.fallback_timeout_s || 30;
     const deadline = Date.now() + (fallbackSec + 6) * 1000;
@@ -1949,23 +2012,14 @@ async function connectSelectedWifi() {
         const st = await apiFetchJson('/api/network/status', { method: 'GET' }, 4000);
         consecutiveNetErrors = 0;
 
-        if (st.state === 'client' || (st.mode === 'client' && st.ssid === ssid)) {
-          const ipStr = st.ip || '--';
-          setNetFeedback(`Connesso a ${st.ssid || ssid} (IP: ${ipStr})`, 'success');
+        const outcome = evaluateWifiConnectOutcome(st, ssid);
+        if (outcome.status === 'connected') {
+          setNetFeedback(`Connesso a ${outcome.ssid} (IP: ${outcome.ip})`, 'success');
           await refreshNetworkStatus({ silent: true });
           return;
         }
-
-        if (st.error || st.state === 'error' || st.state === 'recovery' || (st.state === 'hotspot' && st.last_error)) {
-          const errMsg = st.error || st.last_error || `Connessione a "${ssid}" fallita (ripristinato Hotspot ${state.network.apSsid}).`;
-          setNetFeedback(errMsg, 'error');
-          await refreshNetworkStatus({ silent: true });
-          return;
-        }
-
-        if (st.state === 'hotspot' && st.mode === 'hotspot') {
-          const errMsg = st.error || `Connessione a "${ssid}" non riuscita: il Raspberry Pi ha ripristinato l'Hotspot ${state.network.apSsid}.`;
-          setNetFeedback(errMsg, 'error');
+        if (outcome.status === 'error') {
+          setNetFeedback(outcome.message, 'error');
           await refreshNetworkStatus({ silent: true });
           return;
         }
@@ -1981,10 +2035,29 @@ async function connectSelectedWifi() {
       }
     }
 
+    // Final authoritative check before reporting a timeout
+    try {
+      const finalSt = await apiFetchJson('/api/network/status', { method: 'GET' }, 5000);
+      const finalOutcome = evaluateWifiConnectOutcome(finalSt, ssid, { allowWithoutIp: true });
+      if (finalOutcome.status === 'connected') {
+        setNetFeedback(`Connesso a ${finalOutcome.ssid} (IP: ${finalOutcome.ip})`, 'success');
+        await refreshNetworkStatus({ silent: true });
+        return;
+      }
+      if (finalOutcome.status === 'error') {
+        setNetFeedback(finalOutcome.message, 'error');
+        await refreshNetworkStatus({ silent: true });
+        return;
+      }
+    } catch (_finalErr) {
+      // Proceed to timeout message below
+    }
+
     setNetFeedback(
       `Timeout verifica connessione a "${ssid}". Controlla la rete "${ssid}" (${nextUrl}) o l'Hotspot ${state.network.apSsid}.`,
       'error'
     );
+    await refreshNetworkStatus({ silent: true });
   } catch (err) {
     setNetFeedback(`Connessione a "${ssid}" fallita: ${err.message}`, 'error');
   } finally {
