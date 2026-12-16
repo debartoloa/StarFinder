@@ -12,6 +12,14 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
   - Controllo automatico `vcgencmd get_throttled` con avviso esplicito in caso di undervoltage (`0x50000` o bit di undervoltage attivi).
 - Aggiornati `README.md` e `docs/INSTALL_RASPBERRY_PI.md` con diagnostica alimentazione e URL coerenti (`http://<ip>/`, `http://192.168.4.1/`, `http://starfinder.local/`).
 
+## [v0.5.4] - 2026-12-16
+
+### Fixed
+- **Timeout Connessione Wi-Fi a `30 s` & Verifica `wlan0:connected` su Stessa Subnet di `eth0` (`pi-server/network_manager.py`):**
+  - Portato il timeout di connessione/DHCP Wi-Fi da `20 s` a **`30 s`** (`request_connect_wifi` e `_connect_with_fallback`).
+  - Aggiunto `_check_wlan0_connected_to_ssid()` tramite `nmcli -t -f DEVICE,STATE,CONNECTION device` che considera la connessione riuscita non appena `wlan0` risulta `connected` all'SSID richiesto anche con `eth0` attivo sulla stessa subnet, evitando falsi ripristini di `StarFinder-AP` o errori di timeout.
+  - Esteso `tests/test_network_manager.py` con test unitario dedicato al timeout DHCP su stessa subnet `eth0` + `wlan0`.
+
 ## [v0.5.3] - 2026-12-16
 
 ### Fixed

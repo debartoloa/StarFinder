@@ -300,7 +300,35 @@ async def test_wifi_connect_sets_autoconnect_priority_50() -> None:
     assert nm_fail.state == NetworkState.HOTSPOT, nm_fail.state
     assert nm_fail.last_error and "Password errata" in nm_fail.last_error, nm_fail.last_error
     assert len(recovered) == 1
-    print("[OK] Connessione Wi-Fi: pulizia duplicati, autoconnect=yes, priority=50 ed errore leggibile verificati.")
+    # Case 2: nmcli connect times out (rc=124) on same subnet as eth0, but wlan0 is already connected to target SSID
+    nm_eth_wifi = NetworkManagerController(REPO_ROOT, simulate=False)
+    nm_eth_wifi._has_nmcli = True
+    hotspot_restored = []
+    eth_wifi_calls = []
+
+    async def fake_cmd_eth_same_subnet(args, timeout=10.0, use_sudo=False):
+        eth_wifi_calls.append(list(args))
+        if args[:4] == ["nmcli", "device", "wifi", "connect"]:
+            return (124, "", "Timeout (30s) eseguendo nmcli device wifi")
+        if args[:4] == ["nmcli", "-t", "-f", "DEVICE,STATE,CONNECTION"]:
+            return (0, "eth0:connected:Wired connection 1\nwlan0:connected:Casa-Same-Subnet\n", "")
+        if args[:3] == ["nmcli", "-g", "IP4.ADDRESS"] and "wlan0" in args:
+            return (0, "192.168.1.77/24", "")
+        if args[:3] == ["nmcli", "connection", "up"]:
+            hotspot_restored.append(args[3])
+            return (0, "ok", "")
+        if args[:3] == ["nmcli", "-t", "-f"] and "connection" in args:
+            return (0, "Casa-Same-Subnet:802-11-wireless:1733600500:uuid-same\n", "")
+        return (0, "", "")
+
+    nm_eth_wifi._run_cmd = fake_cmd_eth_same_subnet
+    await nm_eth_wifi._connect_with_fallback("Casa-Same-Subnet", "pass", timeout_s=30.0)
+    assert nm_eth_wifi.state == NetworkState.CLIENT, nm_eth_wifi.state
+    assert nm_eth_wifi.last_error is None, nm_eth_wifi.last_error
+    assert hotspot_restored == [], f"StarFinder-AP non deve essere ripristinato se wlan0 è connesso: {hotspot_restored}"
+    assert ["nmcli", "connection", "modify", "Casa-Same-Subnet", "connection.autoconnect", "yes", "connection.autoconnect-priority", "50"] in eth_wifi_calls
+
+    print("[OK] Connessione Wi-Fi: pulizia duplicati, autoconnect=yes, priority=50, fallback 30s e check wlan0+eth0 verificati.")
 
 
 async def test_ethernet_and_hotspot_simultaneous_status() -> None:

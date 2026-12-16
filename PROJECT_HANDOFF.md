@@ -1,15 +1,15 @@
 # StarFinder — Project Handoff
 
-> **Ultimo aggiornamento:** 2026-12-13  
+> **Ultimo aggiornamento:** 2026-12-16  
 > **Repository:** `debartoloa/StarFinder` (`origin/main`)  
-> **Versione applicativa attuale:** `v0.5.3` (tag `v0.5.3`)
+> **Versione applicativa attuale:** `v0.5.4` (tag `v0.5.4`)
 
 ---
 
 ## 1. Stato Attuale & Versione
 
 - **Branch principale:** `main` (allineata con `origin/main`)
-- **Versione:** `v0.5.3` (centralizzata in `VERSION`, allineata in `pi-server/build_db.py`, `pwa-client/js/app.js`, `pwa-client/index.html`, `pwa-client/sw.js`, `README.md`, `CHANGELOG.md`)
+- **Versione:** `v0.5.4` (centralizzata in `VERSION`, allineata in `pi-server/build_db.py`, `pwa-client/js/app.js`, `pwa-client/index.html`, `pwa-client/sw.js`, `README.md`, `CHANGELOG.md`)
 - **Licenza:** Proprietaria / Solo uso personale non commerciale (`All Rights Reserved`, `Copyright (c) 2026 debartoloa`) in `LICENSE`, con attribuzioni open-source integrali in `THIRD_PARTY_NOTICES.md`.
 - **Architettura Hardware:**
   - **SBC:** Raspberry Pi 2 Model B (5V ≥ 2A Micro-USB)
@@ -47,6 +47,7 @@
 - **`v0.5.1` — Foto reali a colori per tutti i 154 oggetti & 0% colori naturali:** rimosse le icone SVG e `assets/messier/`, scaricate 154 foto reali a colori (`80×80` WebP) in `pwa-client/assets/catalog/` (DSS2 Color per 110 Messier + 20 NGC/IC + 16 stelle; foto NASA/JPL per Luna e 7 pianeti), `--thumb-filter: none` allo `0%` con viraggio graduale `1% → 100%` al rosso puro, cache `CacheFirst` `starfinder-catalog-v1` in `sw.js`.
 - **`v0.5.2` — Miniature Wide-Field (22°) per tutte le 16 stelle:** rigenerate esclusivamente le 16 miniature `hip*.webp` con vista costellazione 22° FOV da `CDS/P/Mellinger/color` (contrasto + nitidezza), cache SW `starfinder-catalog-v2`.
 - **`v0.5.3` — Fix permessi `sudo nmcli`, Ethernet `eth0` & Avahi mDNS:** rimosso `CapabilityBoundingSet=CAP_NET_BIND_SERVICE` / impostato `NoNewPrivileges=no` in `systemd`, `/etc/sudoers.d/starfinder-wifi` (`0440`), `deny-interfaces=wlan0` automatico in `/etc/avahi/avahi-daemon.conf` quando `eth0` è attivo, pulizia profili Wi-Fi duplicati + timeout `20s`, e stato simultaneo Ethernet + Hotspot in `network_manager.py` e Setup UI.
+- **`v0.5.4` — Timeout Wi-Fi `30s` & verifica `wlan0:connected` su stessa subnet `eth0`:** portato il timeout connessione/DHCP a `30 s`, aggiunta `_check_wlan0_connected_to_ssid()` per considerare valida la connessione non appena `wlan0` è `connected` all'SSID target (evitando falsi ripristini di `StarFinder-AP`), verificato in `tests/test_network_manager.py`.
 - **Test CLI verificati (tutti exit code 0):** `test_goto_closed_loop.py`, `test_pwa_assets_and_bootstrap.py`, `test_plate_solve_images.py` (inclusa `sky_real_07_wide_cygnus.jpg`), `test_dual_loop.py`, `test_live_preview.py`, `test_network_manager.py --unit-only`.
 
 ---
@@ -61,7 +62,7 @@
 
 ## 4. Prossimi Passi Prioritari
 
-1. Eseguire `~/StarFinder/update.sh` sul Raspberry Pi 2 per allineare `/home/pi/StarFinder` a `v0.5.3` (applica `NoNewPrivileges=no`, `/etc/sudoers.d/starfinder-wifi`, Avahi `deny-interfaces=wlan0` e mostra `eth0`/`wlan0`/`mDNS`), poi verificare `systemctl status starfinder* --no-pager` e `avahi-resolve -n starfinder.local`.
+1. Eseguire `~/StarFinder/update.sh` sul Raspberry Pi 2 per allineare `/home/pi/StarFinder` a `v0.5.4` (applica `NoNewPrivileges=no`, `/etc/sudoers.d/starfinder-wifi`, Avahi `deny-interfaces=wlan0` e mostra `eth0`/`wlan0`/`mDNS`), poi verificare `systemctl status starfinder* --no-pager`, `avahi-resolve -n starfinder.local` e la connessione Wi-Fi dalla scheda **Setup**.
 2. Testare sul dispositivo fisico **StarDrive** il blocco di sicurezza `DRIVE TO` (prima/dopo `Plate Solve` o `SYNC`), il joystick a 8 direzioni (incluso diagonale simultaneo), lettura/salvataggio parametri NVS (`set_config`) ed eseguire `~/StarFinder/tests/run_all.sh`.
 3. Eseguire calibrazione e test notturno sul campo: fuoco infinito OV5647 dalla tab `Live`, tasso di aggancio plate solver sui profili `fov60`/`fov77`/`fov30`, Sync 1-Stella e GoTo ad anello chiuso con inseguimento siderale.
 4. Stampare e verificare `docs/manual/manual_a6_booklet_a4.html` (A4 fronte-retro) e valutare la promozione a `v1.0.0` solo dopo conferma post-test.

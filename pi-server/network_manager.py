@@ -617,7 +617,7 @@ class NetworkManagerController:
         if self._bg_task and not self._bg_task.done():
             self._bg_task.cancel()
         self._bg_task = asyncio.create_task(
-            self._connect_with_fallback(ssid, password, timeout_s=20.0),
+            self._connect_with_fallback(ssid, password, timeout_s=30.0),
             name="starfinder-wifi-connect",
         )
         return {
@@ -625,7 +625,7 @@ class NetworkManagerController:
             "simulated": False,
             "status": "connecting",
             "ssid": ssid,
-            "fallback_timeout_s": 20,
+            "fallback_timeout_s": 30,
             "next_url": "https://starfinder.local/",
             "fallback_ap": self.ap_ssid,
             "fallback_url": f"https://{self.ap_ip}/",
@@ -947,7 +947,43 @@ class NetworkManagerController:
             return f"Timeout connessione a '{ssid}' (verifica password o segnale)."
         return raw_reason or f"Connessione a '{ssid}' non riuscita."
 
-    async def _connect_with_fallback(self, ssid: str, password: str, timeout_s: float = 20.0) -> None:
+    async def _check_wlan0_connected_to_ssid(self, ssid: str) -> Tuple[bool, str]:
+        """Return (True, profile_name) when `wlan0` is `connected` to the target SSID."""
+        target = (ssid or "").strip()
+        if not target:
+            return False, ""
+
+        rc, out, _ = await self._run_cmd(
+            ["nmcli", "-t", "-f", "DEVICE,STATE,CONNECTION", "device"],
+            timeout=5.0,
+        )
+        candidates: List[str] = []
+        if rc == 0 and out:
+            for ln in out.splitlines():
+                parts = re.split(r"(?<!\\):", ln)
+                if len(parts) >= 3 and parts[0].strip() == "wlan0" and parts[1].strip() == "connected":
+                    candidates.append(_unescape_nmcli_field(parts[2]))
+
+        if not candidates:
+            rc_fb, out_fb, _ = await self._run_cmd(
+                ["nmcli", "-t", "-f", "TYPE,STATE,CONNECTION", "dev", "status"],
+                timeout=5.0,
+            )
+            if rc_fb == 0 and out_fb:
+                for ln in out_fb.splitlines():
+                    parts = re.split(r"(?<!\\):", ln)
+                    if len(parts) >= 3 and parts[0].strip() == "wifi" and parts[1].strip() == "connected":
+                        candidates.append(_unescape_nmcli_field(parts[2]))
+
+        for con_name in candidates:
+            if not con_name or con_name in self._protected_ap_names():
+                continue
+            inferred = _infer_ssid_from_con_name(con_name)
+            if con_name == target or inferred == target or con_name.startswith(f"{target} "):
+                return True, con_name
+        return False, ""
+
+    async def _connect_with_fallback(self, ssid: str, password: str, timeout_s: float = 30.0) -> None:
         # Grace delay so HTTP 200 JSON response flushes to the smartphone before wlan0 drops AP
         await asyncio.sleep(0.8)
         t_start = time.monotonic()
@@ -964,34 +1000,42 @@ class NetworkManagerController:
             if password:
                 cmd += ["password", password]
 
-            remaining = max(8.0, timeout_s - (time.monotonic() - t_start))
+            remaining = max(10.0, timeout_s - (time.monotonic() - t_start))
             rc, out, err = await self._run_cmd(cmd, timeout=remaining, use_sudo=True)
 
-            if rc == 0:
-                # Double-check connection stayed up
-                await asyncio.sleep(1.5)
-                rc_chk, chk_out, _ = await self._run_cmd(
-                    ["nmcli", "-t", "-f", "TYPE,STATE,CONNECTION", "dev", "status"], timeout=5.0
-                )
-                active_con = ""
-                if rc_chk == 0:
-                    for ln in chk_out.splitlines():
-                        parts = re.split(r"(?<!\\):", ln)
-                        if len(parts) >= 3 and parts[0] == "wifi" and parts[1].strip() == "connected":
-                            active_con = _unescape_nmcli_field(parts[2])
-                            break
-                if active_con:
-                    await self._configure_client_profile_priority(active_con or ssid, priority=50)
-                    ip_addr = (await self._get_iface_ipv4("wlan0")) or self._detect_local_ip_sync()
-                    self.last_error = None
-                    self.last_message = f"Connesso a {ssid} (IP: {ip_addr})."
-                    self.transition_to(NetworkState.CLIENT, f"connected to {ssid}")
-                    await self.enforce_known_wifi_limit()
-                    return
+            # Verify wlan0 state even if eth0 is active on the same subnet or nmcli timed out during DHCP
+            is_connected, active_con = await self._check_wlan0_connected_to_ssid(ssid)
+            if not is_connected and rc == 0:
+                deadline = t_start + timeout_s
+                while time.monotonic() < deadline:
+                    await asyncio.sleep(1.0)
+                    is_connected, active_con = await self._check_wlan0_connected_to_ssid(ssid)
+                    if is_connected:
+                        break
+
+            if is_connected:
+                await self._configure_client_profile_priority(active_con or ssid, priority=50)
+                ip_addr = (await self._get_iface_ipv4("wlan0")) or self._detect_local_ip_sync()
+                self.last_error = None
+                self.last_message = f"Connesso a {ssid} (IP: {ip_addr})."
+                self.transition_to(NetworkState.CLIENT, f"connected to {ssid}")
+                await self.enforce_known_wifi_limit()
+                return
 
             reason = self._format_nmcli_connect_error(err or out or f"timeout ({timeout_s:.0f}s)", ssid)
             raise RuntimeError(reason)
         except Exception as exc:
+            # Final safety check: never restore Hotspot if wlan0 actually reached `connected` to target SSID
+            is_connected, active_con = await self._check_wlan0_connected_to_ssid(ssid)
+            if is_connected:
+                await self._configure_client_profile_priority(active_con or ssid, priority=50)
+                ip_addr = (await self._get_iface_ipv4("wlan0")) or self._detect_local_ip_sync()
+                self.last_error = None
+                self.last_message = f"Connesso a {ssid} (IP: {ip_addr})."
+                self.transition_to(NetworkState.CLIENT, f"connected to {ssid}")
+                await self.enforce_known_wifi_limit()
+                return
+
             self.last_error = f"{exc} Ripristinato Hotspot {self.ap_ssid}."
             logger.warning("%s", self.last_error)
             self.transition_to(NetworkState.RECOVERY, "fallback to hotspot")
