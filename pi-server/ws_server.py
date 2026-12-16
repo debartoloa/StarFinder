@@ -196,7 +196,8 @@ class StarFinderServer:
 
         self.camera: Optional[CameraCapture] = None
         self.solver: Optional[PlateSolver] = None
-        self.test_solve_timeout_ms: float = 8000.0
+        self._solver_cache: Dict[str, PlateSolver] = {}
+        self.test_solve_timeout_ms: float = 12000.0
         self.slew_threshold_dps: float = float(slew_threshold_dps)
         self.imu = MPU6050Reader(
             bus=1,
@@ -404,7 +405,10 @@ class StarFinderServer:
                 0.005,
                 1000.0,
                 True,  # enable quaternion smoothing for steady Push-To readout
+                5,     # min_inliers (with strict <0.15° RMSE + IMU stability gate)
+                22,    # max_stars cap for fast Pi 2 pattern matching
             )
+            self._solver_cache[self.active_profile_id] = self.solver
             self.camera = await asyncio.to_thread(
                 CameraCapture,
                 640,
@@ -454,10 +458,13 @@ class StarFinderServer:
                 0.005,
                 1000.0,
                 True,
+                5,
+                22,
             )
 
             with self._solve_lock:
                 self.solver = new_solver
+                self._solver_cache[pid] = new_solver
                 self.db_path = target_db
                 self.active_profile_id = pid
                 self._custom_db_override = False
@@ -475,7 +482,7 @@ class StarFinderServer:
 
             # If a static test sky image is active, re-solve immediately with the newly loaded DB
             if self.camera is not None and getattr(self.camera, "source", "camera") == "test_image":
-                wait_timeout = max(12.0, (self.test_solve_timeout_ms / 1000.0) + 4.0)
+                wait_timeout = max(16.0, (self.test_solve_timeout_ms / 1000.0) + 4.0)
                 await self._force_immediate_plate_solve(timeout_s=wait_timeout)
                 await self.broadcast(self.motors.get_status())
 
@@ -527,6 +534,40 @@ class StarFinderServer:
         if self.camera is not None:
             self.camera.close()
         self.transition_to(ServerState.IDLE, "shutdown complete")
+
+    def _get_test_image_profile_order(self, test_image_name: Optional[str]) -> List[str]:
+        """Prioritize `fov77` first for wide-field test images or wide lens preset, then fallback DBs."""
+        name_low = str(test_image_name or "").lower()
+        if "wide" in name_low or self.active_profile_id == "fov77":
+            return ["fov77", "fov60", "fov30"]
+        if self.active_profile_id == "fov30":
+            return ["fov30", "fov60", "fov77"]
+        return ["fov60", "fov77", "fov30"]
+
+    def _get_or_load_profile_solver(self, profile_id: str) -> Optional[PlateSolver]:
+        if profile_id == self.active_profile_id and self.solver is not None:
+            return self.solver
+        cached = self._solver_cache.get(profile_id)
+        if cached is not None:
+            return cached
+        prof = CAMERA_PROFILES.get(profile_id)
+        if not prof:
+            return None
+        db_file = self.data_dir / str(prof["db_filename"])
+        if not db_file.is_file():
+            return None
+        solver = PlateSolver(
+            db_path=db_file,
+            fov_estimate=float(prof["fov_deg"]),
+            fov_max_error=float(prof["fov_max_error"]),
+            match_max_error=0.005,
+            solve_timeout=self.test_solve_timeout_ms,
+            enable_smoothing=False,
+            min_inliers=5,
+            max_stars=22,
+        )
+        self._solver_cache[profile_id] = solver
+        return solver
 
     def _run_one_cycle_sync(self) -> Dict[str, Any]:
         """Execute one synchronous capture + plate-solve cycle in a worker thread with gyro slew rejection."""
@@ -594,13 +635,48 @@ class StarFinderServer:
                     }
                 return slew_payload
 
+            imu_stable = bool(is_test_img or not self.imu.present or peak_rate <= 0.2)
             solve_kwargs: Dict[str, Any] = {
                 "threshold_sigma": self.camera.threshold_sigma,
                 "include_debug": want_preview,
+                "imu_stable": imu_stable,
             }
             if is_test_img:
-                solve_kwargs["solve_timeout"] = self.test_solve_timeout_ms
-            res = self.solver.solve_image(frame, **solve_kwargs)
+                order = self._get_test_image_profile_order(getattr(self.camera, "test_image_name", None))
+                t_budget_start = time.perf_counter()
+                total_budget_ms = float(self.test_solve_timeout_ms)
+                res = None
+                best_res = None
+                for idx_p, pid in enumerate(order):
+                    elapsed_ms = (time.perf_counter() - t_budget_start) * 1000.0
+                    remaining_ms = total_budget_ms - elapsed_ms
+                    if remaining_ms < 800.0 and best_res is not None:
+                        break
+                    cand_solver = self._get_or_load_profile_solver(pid)
+                    if cand_solver is None:
+                        continue
+                    has_more = idx_p < len(order) - 1
+                    per_db_timeout = (
+                        min(remaining_ms, max(3500.0, remaining_ms * 0.6))
+                        if has_more
+                        else max(1000.0, remaining_ms)
+                    )
+                    cand_res = cand_solver.solve_image(
+                        frame,
+                        solve_timeout=per_db_timeout,
+                        **solve_kwargs,
+                    )
+                    if cand_res.get("solved"):
+                        res = cand_res
+                        break
+                    if best_res is None or int(cand_res.get("Matches") or 0) > int(best_res.get("Matches") or 0):
+                        best_res = cand_res
+                if res is None:
+                    res = best_res if best_res is not None else self.solver.solve_image(
+                        frame, solve_timeout=total_budget_ms, **solve_kwargs
+                    )
+            else:
+                res = self.solver.solve_image(frame, **solve_kwargs)
             total_ms = int(round((time.perf_counter() - t0) * 1000.0))
 
             solved_fov = res.get("FOV")
@@ -1056,7 +1132,7 @@ class StarFinderServer:
                 sigma = data.get("threshold_sigma")
                 if data.get("test_solve_timeout_ms") is not None:
                     self.test_solve_timeout_ms = max(
-                        1000.0, min(10000.0, float(data["test_solve_timeout_ms"]))
+                        1000.0, min(15000.0, float(data["test_solve_timeout_ms"]))
                     )
                 updated = self.camera.update_settings(
                     exposure_ms=float(exp) if exp is not None else None,
@@ -1366,7 +1442,7 @@ class StarFinderServer:
                     elif part.name in ("solve_timeout_ms", "test_solve_timeout_ms"):
                         raw_to = (await part.text()).strip()
                         if raw_to:
-                            self.test_solve_timeout_ms = max(1000.0, min(10000.0, float(raw_to)))
+                            self.test_solve_timeout_ms = max(1000.0, min(15000.0, float(raw_to)))
                 if not file_bytes:
                     raise ValueError("Nessun file immagine ricevuto nel campo 'file'.")
                 with self._solve_lock:
@@ -1386,9 +1462,9 @@ class StarFinderServer:
 
                 fov_deg = float(data["fov_deg"]) if data.get("fov_deg") is not None else None
                 if data.get("solve_timeout_ms") is not None:
-                    self.test_solve_timeout_ms = max(1000.0, min(10000.0, float(data["solve_timeout_ms"])))
+                    self.test_solve_timeout_ms = max(1000.0, min(15000.0, float(data["solve_timeout_ms"])))
                 elif data.get("test_solve_timeout_ms") is not None:
-                    self.test_solve_timeout_ms = max(1000.0, min(10000.0, float(data["test_solve_timeout_ms"])))
+                    self.test_solve_timeout_ms = max(1000.0, min(15000.0, float(data["test_solve_timeout_ms"])))
                 if data.get("sample"):
                     sample_name = Path(str(data["sample"])).name
                     target = (self.sample_sky_dir / sample_name).resolve()
@@ -1408,7 +1484,7 @@ class StarFinderServer:
                 else:
                     raise ValueError("Specificare 'sample', 'image_base64', upload 'file' oppure 'source: camera'.")
 
-            wait_timeout = max(12.0, (self.test_solve_timeout_ms / 1000.0) + 4.0)
+            wait_timeout = max(16.0, (self.test_solve_timeout_ms / 1000.0) + 4.0)
             telemetry = await self._force_immediate_plate_solve(timeout_s=wait_timeout)
             await self.broadcast(self.motors.get_status())
             return web.json_response(

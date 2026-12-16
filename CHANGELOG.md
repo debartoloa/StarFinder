@@ -5,6 +5,10 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
 ## [Unreleased]
 
 ### Changed
+- **Ottimizzazione Plate Solver per Raspberry Pi 2 & Immagini Wide-Field (`pi-server/plate_solver.py`, `pi-server/ws_server.py`, `pwa-client/`):**
+  - Abbassata la soglia minima a `min_inliers = 5` con controllo stretto del residuo angolare (`RMSE < 0.15°`), conferma stabilità IMU (`<= 0.2 °/s`) e chiusura anticipata (early-exit) immediata per evitare scansioni di oltre 1000 candidati.
+  - Aumentato il timeout predefinito di solve per immagini di test da `8000 ms` a **`12000 ms`** (range slider PWA `1000–15000 ms`).
+  - Limitato il numero massimo di stelle estratte/inviate al matcher alle **`22` più luminose** (`max_stars = 22`) e ottimizzato l'ordine di ricerca multi-database dando priorità a **`fov77`** per immagini `wide` o preset grandangolare.
 - **`update.sh` (Riepilogo Versione Semantica):** sostituito `Revisione : <hash> -> <hash>` con `Versione : vx.x.x -> vy.y.y` letto da `VERSION` (con fallback a tag Git / commit).
 - **`install.sh` & `pi-server/setup_pi.sh` (Stabilità Wi-Fi `rtl8xxxu`, USB Power & Diagnostica):**
   - Configurazione idempotente `/etc/NetworkManager/conf.d/10-wifi-rtl8xxxu.conf` (`wifi.powersave = 2`, `wifi.scan-rand-mac-address = no`) e applicazione automatica di `powersave 2`, `autoconnect yes`, `autoconnect-retries 0` e `mac-address-randomization 1` sui profili Wi-Fi gestiti da NetworkManager.

@@ -63,9 +63,9 @@ def test_imu_peak_rate_and_slew_filter() -> None:
             return {"exposure_ms": 800.0, "gain": 8.0, "threshold_sigma": 6.0}
 
     class DummySolver:
-        min_inliers = 6
+        min_inliers = 5
 
-        def solve_image(self, _frame, threshold_sigma=6.0, include_debug=False):
+        def solve_image(self, _frame, threshold_sigma=6.0, include_debug=False, imu_stable=True, **_kwargs):
             solve_calls["count"] += 1
             return {
                 "solved": True,
@@ -121,7 +121,9 @@ def test_false_positive_filters() -> None:
         simulate=True,
     )
     solver = PlateSolver(db_path=DEFAULT_DB_PATH)
-    assert solver.min_inliers >= 6, f"Atteso min_inliers >= 6, trovato {solver.min_inliers}"
+    assert solver.min_inliers >= 5, f"Atteso min_inliers >= 5, trovato {solver.min_inliers}"
+    assert solver.five_inlier_max_rmse_deg <= 0.15, f"Atteso five_inlier_max_rmse_deg <= 0.15, trovato {solver.five_inlier_max_rmse_deg}"
+    assert solver.max_stars <= 22, f"Atteso max_stars <= 22, trovato {solver.max_stars}"
 
     # Setup IMU at Alt=40.0°, stationary
     imu = MPU6050Reader(slew_threshold_dps=3.0)
@@ -156,7 +158,7 @@ def test_false_positive_filters() -> None:
     ok4, reason4 = srv._validate_plate_solve({"solved": True, "ra": ra_tele, "dec": dec_tele})
     assert not ok4 and "Teletrasporto" in str(reason4), (ok4, reason4)
 
-    print("[OK] Filtri anti-falsi-positivi verificati: min_inliers>=6, orizzonte, gravità (15°) e anti-teletrasporto (10°).")
+    print("[OK] Filtri anti-falsi-positivi verificati: min_inliers>=5 (RMSE<0.15°), max_stars<=22, orizzonte, gravità (15°) e anti-teletrasporto (10°).")
 
 
 def main() -> int:

@@ -276,7 +276,7 @@ def _gaussian_blur_2d(gray: np.ndarray, sigma: float = 1.1) -> np.ndarray:
 def extract_centroids(
     image: np.ndarray,
     threshold_sigma: float = 6.0,
-    max_stars: int = 30,
+    max_stars: int = 22,
     min_pixels: int = 4,
     min_neighbor_ratio: float = 0.22,
     window_radius: int = 3,
@@ -517,7 +517,9 @@ class PlateSolver:
         match_max_error: float = 0.005,
         solve_timeout: float = 1000.0,
         enable_smoothing: bool = False,
-        min_inliers: int = 6,
+        min_inliers: int = 5,
+        max_stars: int = 22,
+        five_inlier_max_rmse_deg: float = 0.15,
     ) -> None:
         self.db_path = Path(db_path)
         self.fov_estimate = float(fov_estimate)
@@ -525,6 +527,8 @@ class PlateSolver:
         self.match_max_error = float(match_max_error)
         self.solve_timeout = float(solve_timeout)  # milliseconds
         self.min_inliers = max(4, int(min_inliers))
+        self.max_stars = max(self.min_inliers, min(22, int(max_stars)))
+        self.five_inlier_max_rmse_deg = float(five_inlier_max_rmse_deg)
         self.smoother = AttitudeSmoother() if enable_smoothing else None
 
         self._backend = "numpy"
@@ -594,6 +598,7 @@ class PlateSolver:
         fov_estimate: Optional[float] = None,
         include_debug: bool = False,
         solve_timeout: Optional[float] = None,
+        imu_stable: bool = True,
     ) -> Dict[str, object]:
         """
         Extract centroids from an 8-bit grayscale frame and plate-solve its attitude.
@@ -605,7 +610,7 @@ class PlateSolver:
         """
         t_ext0 = time.perf_counter()
         centroids_xy, fluxes, ext_stats = extract_centroids(
-            image, threshold_sigma=threshold_sigma, max_stars=30
+            image, threshold_sigma=threshold_sigma, max_stars=self.max_stars
         )
         t_extract_ms = (time.perf_counter() - t_ext0) * 1000.0
         h, w = image.shape[:2]
@@ -673,6 +678,7 @@ class PlateSolver:
                 include_debug=include_debug,
                 detected_stars_dbg=detected_stars_dbg,
                 solve_timeout=eff_timeout,
+                imu_stable=imu_stable,
             )
 
         return self._solve_with_numpy(
@@ -685,6 +691,7 @@ class PlateSolver:
             include_debug=include_debug,
             detected_stars_dbg=detected_stars_dbg,
             solve_timeout=eff_timeout,
+            imu_stable=imu_stable,
         )
 
     def _solve_with_tetra3(
@@ -698,12 +705,13 @@ class PlateSolver:
         include_debug: bool = False,
         detected_stars_dbg: Optional[List[Dict[str, float]]] = None,
         solve_timeout: Optional[float] = None,
+        imu_stable: bool = True,
     ) -> Dict[str, object]:
         t0 = time.perf_counter()
         eff_timeout = float(solve_timeout if solve_timeout is not None else self.solve_timeout)
         # Tetra3 expects (y, x) centroids sorted by brightness (flux descending);
         # cap to top 20 brightest stars so faint background stars don't stall pattern search
-        centroids_yx = centroids_xy[:20, ::-1]
+        centroids_yx = centroids_xy[: min(self.max_stars, 20), ::-1]
         res = self._tetra3.solve_from_centroids(
             star_centroids=centroids_yx,
             size=size_hw,
@@ -716,7 +724,15 @@ class PlateSolver:
 
         matches = int(res.get("Matches") or 0)
         raw_solved = res.get("RA") is not None
-        solved = raw_solved and matches >= self.min_inliers
+        rmse_val = float(res["RMSE"]) if res.get("RMSE") is not None else None
+        rmse_deg = (rmse_val / 3600.0) if rmse_val is not None else None
+        if raw_solved and matches >= self.min_inliers:
+            if matches == 5:
+                solved = bool(imu_stable) and (rmse_deg is None or rmse_deg < self.five_inlier_max_rmse_deg)
+            else:
+                solved = True
+        else:
+            solved = False
         ra = float(res["RA"]) if solved else None
         dec = float(res["Dec"]) if solved else None
         roll = float(res["Roll"]) % 360.0 if solved else None
@@ -729,8 +745,6 @@ class PlateSolver:
             err_msg = "Tetra3 failed to match star pattern"
         elif not solved:
             err_msg = f"Low confidence Tetra3 match ({matches} < {self.min_inliers} inliers)"
-
-        rmse_val = float(res["RMSE"]) if res.get("RMSE") is not None else None
         out: Dict[str, object] = {
             "solved": solved,
             "RA": ra,
@@ -874,10 +888,13 @@ class PlateSolver:
         include_debug: bool = False,
         detected_stars_dbg: Optional[List[Dict[str, float]]] = None,
         solve_timeout: Optional[float] = None,
+        imu_stable: bool = True,
     ) -> Dict[str, object]:
         t0 = time.perf_counter()
         eff_timeout = float(solve_timeout if solve_timeout is not None else self.solve_timeout)
         h, w = size_hw
+        # Cap centroids sent to matcher to the brightest self.max_stars (20-22)
+        centroids_xy = centroids_xy[: self.max_stars]
         cam_vecs = centroids_to_unit_vectors(centroids_xy, w, h, fov_est)
 
         # Use brightest M stars to form query triangles
@@ -903,6 +920,8 @@ class PlateSolver:
         best_tri_det: Optional[Tuple[int, int, int]] = None
         candidates_tested = 0
         timed_out = False
+        early_exit = False
+        allow_five = bool(imu_stable) and self.min_inliers <= 5
 
         # Iterate query triangles in strict brightness-rank order:
         # test all triangles among the top 3, 4, 5, 6... brightest centroids first
@@ -977,6 +996,9 @@ class PlateSolver:
 
                             local_hits = np.where(mask)[0]
                             for lh in local_hits:
+                                if (candidates_tested & 31) == 0 and (time.perf_counter() - t0) * 1000.0 > eff_timeout:
+                                    timed_out = True
+                                    break
                                 ti = start + int(lh)
                                 c0, c1, c2 = self.tri_indices[ti]
                                 cat_tri_vecs = self.star_vecs[[c0, c1, c2]]
@@ -994,7 +1016,7 @@ class PlateSolver:
                                     R_cand, cam_vecs, centroids_xy, w, h, fov_est
                                 )
 
-                                # Enforce strict FOV gate (60° ± 6°)
+                                # Enforce strict FOV gate
                                 if abs(fov_ref - self.fov_estimate) > self.fov_max_error:
                                     continue
 
@@ -1009,22 +1031,33 @@ class PlateSolver:
                                     best_det_ids = det_ids
                                     best_tri_det = (ia, ib, ic)
 
-                                    # Fast early exit on high-confidence solution
-                                    if best_matches >= 7 and best_rmse < 0.25:
+                                    # Fast early exit on high-confidence solution (including tight 5-inlier match when IMU is stable)
+                                    if (
+                                        (best_matches >= 7 and best_rmse < 0.25)
+                                        or (best_matches >= 6 and best_rmse < 0.18)
+                                        or (allow_five and best_matches >= 5 and best_rmse < self.five_inlier_max_rmse_deg)
+                                    ):
+                                        early_exit = True
                                         break
-                            if best_matches >= 7 and best_rmse < 0.25:
+                            if timed_out or early_exit:
                                 break
-                        if best_matches >= 7 and best_rmse < 0.25:
+                        if timed_out or early_exit:
                             break
-                    if best_matches >= 7 and best_rmse < 0.25:
+                    if timed_out or early_exit:
                         break
-                if timed_out or (best_matches >= 7 and best_rmse < 0.25):
+                if timed_out or early_exit:
                     break
-            if timed_out or (best_matches >= 7 and best_rmse < 0.25):
+            if timed_out or early_exit:
                 break
 
         t_solve_ms = (time.perf_counter() - t0) * 1000.0
-        solved = best_R is not None and best_matches >= self.min_inliers and best_rmse < 0.6
+        if best_R is not None and best_matches >= self.min_inliers:
+            if best_matches == 5:
+                solved = allow_five and best_rmse < self.five_inlier_max_rmse_deg
+            else:
+                solved = best_rmse < 0.6
+        else:
+            solved = False
 
         def _build_debug(is_solved: bool, err_reason: Optional[str]) -> Dict[str, object]:
             det_list = detected_stars_dbg or []

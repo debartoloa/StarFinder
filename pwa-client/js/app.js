@@ -129,7 +129,7 @@ const state = {
   cameraSource: {
     source: 'camera', // 'camera' | 'test_image'
     testImageName: null,
-    testSolveTimeoutMs: 8000,
+    testSolveTimeoutMs: 12000,
     samples: [],
     busy: false,
   },
@@ -2170,7 +2170,7 @@ async function refreshCameraProfile({ silent = false } = {}) {
       state.cameraProfile.dbFilename = data.db_filename || state.cameraProfile.dbFilename;
       state.cameraProfile.solverBackend = data.solver_backend || state.cameraProfile.solverBackend;
       if (Number.isFinite(data.test_solve_timeout_ms)) {
-        state.cameraSource.testSolveTimeoutMs = clamp(Number(data.test_solve_timeout_ms), 1000, 10000);
+        state.cameraSource.testSolveTimeoutMs = clamp(Number(data.test_solve_timeout_ms), 1000, 15000);
         if (dom['slider-test-timeout']) dom['slider-test-timeout'].value = String(state.cameraSource.testSolveTimeoutMs);
         if (dom['val-test-timeout']) dom['val-test-timeout'].textContent = `${state.cameraSource.testSolveTimeoutMs} ms`;
       }
@@ -2394,7 +2394,7 @@ function handleLivePreviewTelemetry(msg) {
     }
     if (dom['live-step-match']) {
       dom['live-step-match'].textContent =
-        `${rs.inliers ?? 0}/${rs.min_inliers ?? 6} inliers (${rs.candidates_tested ?? 0} cand. · ${rs.solve_ms ?? 0} ms)`;
+        `${rs.inliers ?? 0}/${rs.min_inliers ?? 5} inliers (${rs.candidates_tested ?? 0} cand. · ${rs.solve_ms ?? 0} ms)`;
     }
     if (dom['live-step-imu']) {
       const rate = Number.isFinite(msg.slew_rate_dps) ? `${msg.slew_rate_dps.toFixed(1)} °/s` : '0.0 °/s';
@@ -2763,7 +2763,7 @@ function bindEvents() {
   // Test Sky Image Source Controls
   if (dom['slider-test-timeout']) {
     dom['slider-test-timeout'].addEventListener('input', () => {
-      const val = clamp(Number(dom['slider-test-timeout'].value) || 8000, 1000, 10000);
+      const val = clamp(Number(dom['slider-test-timeout'].value) || 12000, 1000, 15000);
       state.cameraSource.testSolveTimeoutMs = val;
       if (dom['val-test-timeout']) dom['val-test-timeout'].textContent = `${val} ms`;
       sendWsJson({ type: 'SET_CAMERA', test_solve_timeout_ms: val });
@@ -3645,11 +3645,11 @@ async function loadSelectedSampleSky() {
   renderCameraSourceUi();
   setTestImageFeedback(`Caricamento e Plate Solving di "${sample}" in corso...`, false);
   try {
-    const timeoutMs = Number(state.cameraSource.testSolveTimeoutMs) || 8000;
+    const timeoutMs = Number(state.cameraSource.testSolveTimeoutMs) || 12000;
     const data = await apiFetchJson(
       '/api/camera/test-image',
       { method: 'POST', body: JSON.stringify({ sample, solve_timeout_ms: timeoutMs }) },
-      Math.max(20000, timeoutMs + 8000)
+      Math.max(24000, timeoutMs + 8000)
     );
     _applyTestImageResult(data);
   } catch (err) {
@@ -3665,7 +3665,7 @@ async function uploadTestSkyFile(file) {
   renderCameraSourceUi();
   setTestImageFeedback(`Upload e Plate Solving di "${file.name}" in corso...`, false);
   try {
-    const timeoutMs = Number(state.cameraSource.testSolveTimeoutMs) || 8000;
+    const timeoutMs = Number(state.cameraSource.testSolveTimeoutMs) || 12000;
     const form = new FormData();
     form.append('file', file, file.name);
     form.append('solve_timeout_ms', String(timeoutMs));
