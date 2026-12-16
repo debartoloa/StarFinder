@@ -5,6 +5,7 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
 ## [Unreleased]
 
 ### Changed
+- **`update.sh` (Riepilogo Versione Semantica):** sostituito `Revisione : <hash> -> <hash>` con `Versione : vx.x.x -> vy.y.y` letto da `VERSION` (con fallback a tag Git / commit).
 - **`install.sh` & `pi-server/setup_pi.sh` (Stabilità Wi-Fi `rtl8xxxu`, USB Power & Diagnostica):**
   - Configurazione idempotente `/etc/NetworkManager/conf.d/10-wifi-rtl8xxxu.conf` (`wifi.powersave = 2`, `wifi.scan-rand-mac-address = no`) e applicazione automatica di `powersave 2`, `autoconnect yes`, `autoconnect-retries 0` e `mac-address-randomization 1` sui profili Wi-Fi gestiti da NetworkManager.
   - Disattivazione dell'autosuspend USB (`power/control = on`) sul dispositivo associato a `wlan0` quando presente e scrivibile.

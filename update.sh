@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # ==============================================================================
-# StarFinder v0.1.4 — Script di Aggiornamento Rapido
+# StarFinder — Script di Aggiornamento Rapido
 # Uso:
 #   ~/StarFinder/update.sh
 # ==============================================================================
@@ -60,19 +60,40 @@ ok "Repository Git rilevato: ${REPO_DIR}"
 # 2. Download pulito degli aggiornamenti da GitHub (preserva file non tracciati)
 # ------------------------------------------------------------------------------
 info "2/4 — Download aggiornamenti da GitHub (origin/main)..."
+read_repo_version() {
+  local fallback="${1:-sconosciuta}"
+  local ver=""
+  if [[ -f "${REPO_DIR}/VERSION" ]]; then
+    ver="$(tr -d '[:space:]' < "${REPO_DIR}/VERSION" 2>/dev/null || true)"
+  fi
+  if [[ -z "${ver}" ]]; then
+    ver="$(git -C "${REPO_DIR}" describe --tags --abbrev=0 HEAD 2>/dev/null || true)"
+  fi
+  if [[ -z "${ver}" ]]; then
+    ver="${fallback}"
+  elif [[ "${ver}" != v* && "${ver}" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+    ver="v${ver}"
+  fi
+  echo "${ver}"
+}
+
 OLD_REV="$(git -C "${REPO_DIR}" rev-parse --short HEAD)"
+OLD_VERSION="$(read_repo_version "${OLD_REV}")"
 git -C "${REPO_DIR}" fetch origin
 git -C "${REPO_DIR}" reset --hard origin/main >/dev/null
 NEW_REV="$(git -C "${REPO_DIR}" rev-parse --short HEAD)"
+NEW_VERSION="$(read_repo_version "${NEW_REV}")"
 
 # Ripristina permessi di esecuzione sugli script principali
 chmod +x "${REPO_DIR}/update.sh" "${REPO_DIR}/install.sh" 2>/dev/null || true
 chmod +x "${PI_SERVER_DIR}/setup_pi.sh" 2>/dev/null || true
 
 if [[ "${OLD_REV}" == "${NEW_REV}" ]]; then
-  ok "StarFinder è già all'ultima versione (${NEW_REV})."
+  ok "StarFinder è già all'ultima versione (${NEW_VERSION})."
+elif [[ "${OLD_VERSION}" != "${NEW_VERSION}" ]]; then
+  ok "Codice aggiornato: ${OLD_VERSION} -> ${NEW_VERSION} (${OLD_REV} -> ${NEW_REV})"
 else
-  ok "Codice aggiornato: ${OLD_REV} -> ${NEW_REV}"
+  ok "Codice aggiornato: ${NEW_VERSION} (${OLD_REV} -> ${NEW_REV})"
 fi
 
 # ------------------------------------------------------------------------------
@@ -270,11 +291,19 @@ if [[ -z "${LOCAL_IP}" ]]; then
   LOCAL_IP="${AP_IP}"
 fi
 
+if [[ "${OLD_REV}" == "${NEW_REV}" ]]; then
+  VERSION_SUMMARY="${NEW_VERSION} (nessuna modifica)"
+elif [[ "${OLD_VERSION}" != "${NEW_VERSION}" ]]; then
+  VERSION_SUMMARY="${OLD_VERSION} -> ${NEW_VERSION}"
+else
+  VERSION_SUMMARY="${OLD_VERSION} -> ${NEW_VERSION} (${OLD_REV} -> ${NEW_REV})"
+fi
+
 echo ""
 echo -e "${GREEN}${BOLD}==============================================================${NC}"
 echo -e "${GREEN}${BOLD}  Aggiornamento StarFinder completato!${NC}"
 echo -e "${GREEN}${BOLD}==============================================================${NC}"
-echo -e "  Revisione     : ${BOLD}${OLD_REV} -> ${NEW_REV}${NC}"
+echo -e "  Versione      : ${BOLD}${VERSION_SUMMARY}${NC}"
 echo -e "  Database      : ${BOLD}${DB_STATUS_FOV30} · ${DB_STATUS_FOV60} · ${DB_STATUS_FOV77}${NC}"
 echo -e "  Servizio      : ${BOLD}${SERVICE_STATUS}${NC}"
 echo -e "  Porte         : ${BOLD}${PORTS_STATUS}${NC}"
