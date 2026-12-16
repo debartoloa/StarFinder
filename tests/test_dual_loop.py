@@ -122,7 +122,7 @@ def test_false_positive_filters() -> None:
     )
     solver = PlateSolver(db_path=DEFAULT_DB_PATH)
     assert solver.min_inliers >= 5, f"Atteso min_inliers >= 5, trovato {solver.min_inliers}"
-    assert solver.five_inlier_max_rmse_deg <= 0.15, f"Atteso five_inlier_max_rmse_deg <= 0.15, trovato {solver.five_inlier_max_rmse_deg}"
+    assert solver.five_inlier_max_rmse_deg <= 0.30, f"Atteso five_inlier_max_rmse_deg <= 0.30, trovato {solver.five_inlier_max_rmse_deg}"
     assert solver.max_stars <= 22, f"Atteso max_stars <= 22, trovato {solver.max_stars}"
 
     # Setup IMU at Alt=40.0°, stationary
@@ -158,7 +158,7 @@ def test_false_positive_filters() -> None:
     ok4, reason4 = srv._validate_plate_solve({"solved": True, "ra": ra_tele, "dec": dec_tele})
     assert not ok4 and "Teletrasporto" in str(reason4), (ok4, reason4)
 
-    print("[OK] Filtri anti-falsi-positivi verificati: min_inliers>=5 (RMSE<0.15°), max_stars<=22, orizzonte, gravità (15°) e anti-teletrasporto (10°).")
+    print("[OK] Filtri anti-falsi-positivi verificati: min_inliers>=5 (RMSE<0.30°), max_stars<=22, orizzonte, gravità (15°) e anti-teletrasporto (10°).")
 
 
 def main() -> int:

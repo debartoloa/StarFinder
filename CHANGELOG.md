@@ -4,6 +4,11 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
 
 ## [Unreleased]
 
+### Fixed
+- **Eliminato limite `3500 ms` in Modalità Test Immagine & soglia residuo 5-inliers (`pi-server/ws_server.py`, `pi-server/plate_solver.py`):**
+  - Rimosso il cap intermedio hard-coded da `3500 ms` nel fallback multi-database (`fov77` → `fov60` → `fov30`): ogni tentativo (sia live sia test immagine) dispone ora di almeno **`12000 ms`**.
+  - Allentata la soglia di residuo angolare per i match a `5/5 inliers` a `0.30°` (`five_inlier_max_rmse_deg = 0.30`), risolvendo con successo `sky_real_06_wide_ursa_major.jpg` senza falsi positivi sui test negativi.
+
 ## [v0.5.5] - 2026-12-16
 
 ### Changed

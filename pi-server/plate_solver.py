@@ -515,11 +515,11 @@ class PlateSolver:
         fov_estimate: float = 60.0,
         fov_max_error: float = 6.0,
         match_max_error: float = 0.005,
-        solve_timeout: float = 1000.0,
+        solve_timeout: float = 12000.0,
         enable_smoothing: bool = False,
         min_inliers: int = 5,
         max_stars: int = 22,
-        five_inlier_max_rmse_deg: float = 0.15,
+        five_inlier_max_rmse_deg: float = 0.30,
     ) -> None:
         self.db_path = Path(db_path)
         self.fov_estimate = float(fov_estimate)

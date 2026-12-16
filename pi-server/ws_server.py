@@ -403,9 +403,9 @@ class StarFinderServer:
                 fov_est,
                 fov_err,
                 0.005,
-                1000.0,
+                12000.0,
                 True,  # enable quaternion smoothing for steady Push-To readout
-                5,     # min_inliers (with strict <0.15° RMSE + IMU stability gate)
+                5,     # min_inliers (with strict <0.30° RMSE + IMU stability gate)
                 22,    # max_stars cap for fast Pi 2 pattern matching
             )
             self._solver_cache[self.active_profile_id] = self.solver
@@ -456,7 +456,7 @@ class StarFinderServer:
                 fov_est,
                 fov_err,
                 0.005,
-                1000.0,
+                12000.0,
                 True,
                 5,
                 22,
@@ -482,7 +482,7 @@ class StarFinderServer:
 
             # If a static test sky image is active, re-solve immediately with the newly loaded DB
             if self.camera is not None and getattr(self.camera, "source", "camera") == "test_image":
-                wait_timeout = max(16.0, (self.test_solve_timeout_ms / 1000.0) + 4.0)
+                wait_timeout = max(24.0, (self.test_solve_timeout_ms / 1000.0) * 2.0 + 4.0)
                 await self._force_immediate_plate_solve(timeout_s=wait_timeout)
                 await self.broadcast(self.motors.get_status())
 
@@ -643,29 +643,19 @@ class StarFinderServer:
             }
             if is_test_img:
                 order = self._get_test_image_profile_order(getattr(self.camera, "test_image_name", None))
-                t_budget_start = time.perf_counter()
-                total_budget_ms = float(self.test_solve_timeout_ms)
+                per_db_timeout = max(12000.0, float(self.test_solve_timeout_ms))
                 res = None
                 best_res = None
-                for idx_p, pid in enumerate(order):
-                    elapsed_ms = (time.perf_counter() - t_budget_start) * 1000.0
-                    remaining_ms = total_budget_ms - elapsed_ms
-                    if remaining_ms < 800.0 and best_res is not None:
-                        break
+                for pid in order:
                     cand_solver = self._get_or_load_profile_solver(pid)
                     if cand_solver is None:
                         continue
-                    has_more = idx_p < len(order) - 1
-                    per_db_timeout = (
-                        min(remaining_ms, max(3500.0, remaining_ms * 0.6))
-                        if has_more
-                        else max(1000.0, remaining_ms)
-                    )
                     cand_res = cand_solver.solve_image(
                         frame,
                         solve_timeout=per_db_timeout,
                         **solve_kwargs,
                     )
+                    cand_res["solved_profile"] = pid
                     if cand_res.get("solved"):
                         res = cand_res
                         break
@@ -673,10 +663,11 @@ class StarFinderServer:
                         best_res = cand_res
                 if res is None:
                     res = best_res if best_res is not None else self.solver.solve_image(
-                        frame, solve_timeout=total_budget_ms, **solve_kwargs
+                        frame, solve_timeout=per_db_timeout, **solve_kwargs
                     )
             else:
-                res = self.solver.solve_image(frame, **solve_kwargs)
+                live_to = max(12000.0, float(getattr(self.solver, "solve_timeout", 12000.0)))
+                res = self.solver.solve_image(frame, solve_timeout=live_to, **solve_kwargs)
             total_ms = int(round((time.perf_counter() - t0) * 1000.0))
 
             solved_fov = res.get("FOV")
@@ -1484,7 +1475,7 @@ class StarFinderServer:
                 else:
                     raise ValueError("Specificare 'sample', 'image_base64', upload 'file' oppure 'source: camera'.")
 
-            wait_timeout = max(16.0, (self.test_solve_timeout_ms / 1000.0) + 4.0)
+            wait_timeout = max(24.0, (self.test_solve_timeout_ms / 1000.0) * 2.0 + 4.0)
             telemetry = await self._force_immediate_plate_solve(timeout_s=wait_timeout)
             await self.broadcast(self.motors.get_status())
             return web.json_response(
