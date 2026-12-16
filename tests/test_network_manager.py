@@ -260,15 +260,20 @@ async def test_wifi_connect_sets_autoconnect_priority_50() -> None:
             return (0, "wifi:connected:Osservatorio-5G", "")
         if args[:3] == ["nmcli", "connection", "modify"]:
             return (0, "", "")
+        if args[:3] == ["nmcli", "connection", "delete"]:
+            return (0, "", "")
         if args[:3] == ["nmcli", "-t", "-f"] and "connection" in args:
             return (0, "Osservatorio-5G:802-11-wireless:1733600500:uuid-oss\n", "")
         return (0, "", "")
 
     nm._run_cmd = fake_cmd_ok
-    await nm._connect_with_fallback("Osservatorio-5G", "secret-pass", timeout_s=15.0)
+    await nm._connect_with_fallback("Osservatorio-5G", "secret-pass", timeout_s=20.0)
     assert nm.state == NetworkState.CLIENT, nm.state
     assert nm.last_error is None, nm.last_error
     assert nm.last_message and "Osservatorio-5G" in nm.last_message, nm.last_message
+    del_idx = next((i for i, c in enumerate(calls) if c[:3] == ["nmcli", "connection", "delete"]), -1)
+    conn_idx = next((i for i, c in enumerate(calls) if c[:4] == ["nmcli", "device", "wifi", "connect"]), -1)
+    assert 0 <= del_idx < conn_idx, f"Rimozione profilo duplicato deve precedere connect: {calls}"
     mod_calls = [c for c in calls if c[:3] == ["nmcli", "connection", "modify"]]
     expected_priority_call = [
         "nmcli", "connection", "modify", "Osservatorio-5G",
@@ -277,7 +282,7 @@ async def test_wifi_connect_sets_autoconnect_priority_50() -> None:
     ]
     assert expected_priority_call in mod_calls, f"Attesa configurazione autoconnect/priority=50, ottenuto: {mod_calls}"
 
-    # Failure case: nmcli stderr must propagate into last_error and trigger hotspot recovery
+    # Failure case: wrong password error must be human-readable and trigger hotspot recovery
     nm_fail = NetworkManagerController(REPO_ROOT, simulate=False)
     nm_fail._has_nmcli = True
     recovered = []
@@ -291,11 +296,44 @@ async def test_wifi_connect_sets_autoconnect_priority_50() -> None:
         return (0, "", "")
 
     nm_fail._run_cmd = fake_cmd_fail
-    await nm_fail._connect_with_fallback("Rete-Errata", "wrong", timeout_s=15.0)
+    await nm_fail._connect_with_fallback("Rete-Errata", "wrong", timeout_s=20.0)
     assert nm_fail.state == NetworkState.HOTSPOT, nm_fail.state
-    assert nm_fail.last_error and "Secrets were required" in nm_fail.last_error, nm_fail.last_error
+    assert nm_fail.last_error and "Password errata" in nm_fail.last_error, nm_fail.last_error
     assert len(recovered) == 1
-    print("[OK] Connessione Wi-Fi: autoconnect=yes, priority=50 ed errore nmcli verificati.")
+    print("[OK] Connessione Wi-Fi: pulizia duplicati, autoconnect=yes, priority=50 ed errore leggibile verificati.")
+
+
+async def test_ethernet_and_hotspot_simultaneous_status() -> None:
+    nm = NetworkManagerController(REPO_ROOT, simulate=False)
+    nm._has_nmcli = True
+    nm._has_iw = False
+
+    async def fake_online(timeout=1.5):
+        return True
+
+    nm.check_internet = fake_online
+
+    async def fake_cmd_eth_ap(args, timeout=10.0, use_sudo=False):
+        if args[:3] == ["nmcli", "-t", "-f"] and "dev" in args:
+            return (0, "ethernet:connected:Wired connection 1\nwifi:connected:StarFinder-AP\n", "")
+        if args[:3] == ["nmcli", "-g", "IP4.ADDRESS"] and "eth0" in args:
+            return (0, "192.168.1.50/24", "")
+        if args[:3] == ["nmcli", "-g", "IP4.ADDRESS"] and "wlan0" in args:
+            return (0, "192.168.4.1/24", "")
+        if args[:3] == ["ip", "-4", "-o"] and "eth0" in args:
+            return (0, "2: eth0    inet 192.168.1.50/24 brd 192.168.1.255 scope global eth0", "")
+        if args[:3] == ["ip", "-4", "-o"] and "wlan0" in args:
+            return (0, "3: wlan0   inet 192.168.4.1/24 brd 192.168.4.255 scope global wlan0", "")
+        if args[:3] == ["nmcli", "-t", "-f"] and "con" in args:
+            return (0, "802-11-wireless.mode:ap\n802-11-wireless.ssid:StarFinder-AP\n", "")
+        return (0, "", "")
+
+    nm._run_cmd = fake_cmd_eth_ap
+    st = await nm.get_status()
+    assert st["eth_connected"] is True and st["eth_ip"] == "192.168.1.50", st
+    assert st["hotspot_active"] is True and st["wifi_mode"] == "hotspot", st
+    assert st["ip"] == "192.168.1.50" and st["online"] is True, st
+    print("[OK] Stato simultaneo Ethernet (eth0) + Hotspot (wlan0) verificato.")
 
 
 def check_live_network_status(host: str, port: int) -> None:
@@ -330,6 +368,7 @@ def main() -> int:
         asyncio.run(test_supervisor_phases_mocked())
         asyncio.run(test_semantic_update_check_and_run())
         asyncio.run(test_wifi_connect_sets_autoconnect_priority_50())
+        asyncio.run(test_ethernet_and_hotspot_simultaneous_status())
         if not args.unit_only:
             check_live_network_status(args.host, args.port)
     except Exception as exc:

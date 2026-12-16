@@ -165,20 +165,39 @@ if [[ ! -f "${SSL_CERT}" || ! -f "${SSL_KEY}" ]] && command -v openssl >/dev/nul
   fi
 fi
 
-# Permessi sudo mirati (senza password) per gestione Wi-Fi / OTA dalla PWA
+# Permessi sudo mirati (senza password) per gestione Wi-Fi / OTA / Avahi dalla PWA
 NMCLI_BIN="$(command -v nmcli 2>/dev/null || echo /usr/bin/nmcli)"
 SYSTEMCTL_BIN="$(command -v systemctl 2>/dev/null || echo /usr/bin/systemctl)"
 SUDOERS_TMP="$(mktemp)"
 cat <<EOF > "${SUDOERS_TMP}"
-${CURRENT_USER} ALL=(root) NOPASSWD: ${NMCLI_BIN} *, ${SYSTEMCTL_BIN} restart starfinder.service
+${CURRENT_USER} ALL=(root) NOPASSWD: ${NMCLI_BIN} *, ${SYSTEMCTL_BIN} restart starfinder.service, ${SYSTEMCTL_BIN} restart avahi-daemon
 EOF
 if ! command -v visudo >/dev/null 2>&1 || sudo visudo -cf "${SUDOERS_TMP}" >/dev/null 2>&1; then
+  sudo install -m 0440 "${SUDOERS_TMP}" /etc/sudoers.d/starfinder-wifi
   sudo install -m 0440 "${SUDOERS_TMP}" /etc/sudoers.d/starfinder-net
-  ok "Permessi PWA Wi-Fi/OTA verificati in /etc/sudoers.d/starfinder-net."
+  ok "Permessi PWA Wi-Fi/OTA verificati in /etc/sudoers.d/starfinder-wifi (0440)."
 else
-  warn "Validazione visudo fallita per /etc/sudoers.d/starfinder-net: salto."
+  warn "Validazione visudo fallita per /etc/sudoers.d/starfinder-wifi: salto."
 fi
 rm -f "${SUDOERS_TMP}"
+
+# Stabilizzazione mDNS / Avahi: evita conflitti tra eth0 (LAN) e wlan0 (Hotspot 192.168.4.1)
+AVAHI_CONF="/etc/avahi/avahi-daemon.conf"
+if [[ -f "${AVAHI_CONF}" ]]; then
+  ETH0_IP_CFG="$(ip -4 -o addr show dev eth0 scope global 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n1 || true)"
+  if [[ -n "${ETH0_IP_CFG}" ]]; then
+    sudo sed -i '/^[#[:space:]]*deny-interfaces=/d' "${AVAHI_CONF}" || true
+    if grep -q '^\[server\]' "${AVAHI_CONF}"; then
+      sudo sed -i '/^\[server\]/a deny-interfaces=wlan0' "${AVAHI_CONF}" || true
+    fi
+    ok "Avahi mDNS: eth0 attivo (${ETH0_IP_CFG}), impostato deny-interfaces=wlan0 in ${AVAHI_CONF}."
+  else
+    sudo sed -i '/^[[:space:]]*deny-interfaces=wlan0/d' "${AVAHI_CONF}" || true
+  fi
+  if command -v systemctl >/dev/null 2>&1 && [[ -d /run/systemd/system ]]; then
+    sudo systemctl restart avahi-daemon >/dev/null 2>&1 || true
+  fi
+fi
 
 info "4/4 — Verifica e riavvio servizio systemd (${SERVICE_NAME})..."
 SERVICE_STATUS="non installato"
@@ -186,13 +205,21 @@ PORTS_STATUS="non verificato"
 SERVICE_PATH="/etc/systemd/system/${SERVICE_NAME}"
 if command -v systemctl >/dev/null 2>&1 && [[ -d /run/systemd/system ]] && \
    { [[ -f "${SERVICE_PATH}" ]] || systemctl list-unit-files 2>/dev/null | grep -q "^${SERVICE_NAME}"; }; then
-  # Assicura accesso I2C/Video e porta HTTPS 443 anche su unità preesistenti
+  # Assicura accesso I2C/Video, porta HTTPS 443 e permessi sudo nmcli (NoNewPrivileges=no, no CapabilityBoundingSet)
   if [[ -f "${SERVICE_PATH}" ]]; then
     if ! grep -q "SupplementaryGroups=i2c" "${SERVICE_PATH}"; then
       sudo sed -i '/^User=/a SupplementaryGroups=i2c video' "${SERVICE_PATH}" || true
     fi
     if grep -q "ws_server.py" "${SERVICE_PATH}" && ! grep -q -- "--ssl-port" "${SERVICE_PATH}"; then
       sudo sed -i 's|--port 80|--port 80 --ssl-port 443|' "${SERVICE_PATH}" || true
+    fi
+    if grep -q '^CapabilityBoundingSet=' "${SERVICE_PATH}"; then
+      sudo sed -i '/^CapabilityBoundingSet=/d' "${SERVICE_PATH}" || true
+    fi
+    if grep -q '^NoNewPrivileges=' "${SERVICE_PATH}"; then
+      sudo sed -i 's|^NoNewPrivileges=.*|NoNewPrivileges=no|' "${SERVICE_PATH}" || true
+    else
+      sudo sed -i '/^\[Service\]/a NoNewPrivileges=no' "${SERVICE_PATH}" || true
     fi
   fi
   sudo usermod -aG i2c,video "${USER:-$(id -un)}" 2>/dev/null || true
@@ -232,7 +259,13 @@ else
   warn "Servizio ${SERVICE_NAME} non installato su questo sistema: salto il riavvio systemd."
 fi
 
-LOCAL_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+ETH0_IP_SHOW="$(ip -4 -o addr show dev eth0 scope global 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n1 || echo "--")"
+WLAN0_IP_SHOW="$(ip -4 -o addr show dev wlan0 scope global 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n1 || echo "--")"
+AVAHI_RES="$(command -v avahi-resolve >/dev/null 2>&1 && avahi-resolve -4 -n starfinder.local 2>/dev/null | awk '{print $2}' || echo "--")"
+LOCAL_IP="${ETH0_IP_SHOW}"
+if [[ -z "${LOCAL_IP}" || "${LOCAL_IP}" == "--" ]]; then
+  LOCAL_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+fi
 if [[ -z "${LOCAL_IP}" ]]; then
   LOCAL_IP="${AP_IP}"
 fi
@@ -245,6 +278,7 @@ echo -e "  Revisione     : ${BOLD}${OLD_REV} -> ${NEW_REV}${NC}"
 echo -e "  Database      : ${BOLD}${DB_STATUS_FOV30} · ${DB_STATUS_FOV60} · ${DB_STATUS_FOV77}${NC}"
 echo -e "  Servizio      : ${BOLD}${SERVICE_STATUS}${NC}"
 echo -e "  Porte         : ${BOLD}${PORTS_STATUS}${NC}"
+echo -e "  Interfacce    : ${BOLD}eth0=${ETH0_IP_SHOW} · wlan0=${WLAN0_IP_SHOW} · mDNS=${AVAHI_RES}${NC}"
 echo -e "  PWA (Hotspot) : ${BOLD}https://${AP_IP}/${NC}  oppure  ${BOLD}https://starfinder.local/${NC}"
 echo -e "  PWA (LAN)     : ${BOLD}https://${LOCAL_IP}/${NC}  (HTTP :80 attivo)"
 echo ""

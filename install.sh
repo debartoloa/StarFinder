@@ -247,7 +247,7 @@ SupplementaryGroups=i2c video
 WorkingDirectory=${PI_SERVER_DIR}
 ExecStart=${VENV_DIR}/bin/python ${PI_SERVER_DIR}/ws_server.py --host 0.0.0.0 --port 80 --ssl-port 443 --db ${DB_FILE_FOV60}
 AmbientCapabilities=CAP_NET_BIND_SERVICE
-CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=no
 Restart=always
 RestartSec=3
 MemoryMax=450M
@@ -379,15 +379,34 @@ NMCLI_BIN="$(command -v nmcli 2>/dev/null || echo /usr/bin/nmcli)"
 SYSTEMCTL_BIN="$(command -v systemctl 2>/dev/null || echo /usr/bin/systemctl)"
 SUDOERS_TMP="$(mktemp)"
 cat <<EOF > "${SUDOERS_TMP}"
-${CURRENT_USER} ALL=(root) NOPASSWD: ${NMCLI_BIN} *, ${SYSTEMCTL_BIN} restart starfinder.service
+${CURRENT_USER} ALL=(root) NOPASSWD: ${NMCLI_BIN} *, ${SYSTEMCTL_BIN} restart starfinder.service, ${SYSTEMCTL_BIN} restart avahi-daemon
 EOF
 if ! command -v visudo >/dev/null 2>&1 || sudo visudo -cf "${SUDOERS_TMP}" >/dev/null 2>&1; then
+  sudo install -m 0440 "${SUDOERS_TMP}" /etc/sudoers.d/starfinder-wifi
   sudo install -m 0440 "${SUDOERS_TMP}" /etc/sudoers.d/starfinder-net
-  ok "Permessi PWA Wi-Fi/OTA configurati in /etc/sudoers.d/starfinder-net."
+  ok "Permessi PWA Wi-Fi/OTA configurati in /etc/sudoers.d/starfinder-wifi (0440)."
 else
-  warn "Validazione visudo fallita per /etc/sudoers.d/starfinder-net: salto."
+  warn "Validazione visudo fallita per /etc/sudoers.d/starfinder-wifi: salto."
 fi
 rm -f "${SUDOERS_TMP}"
+
+# Stabilizzazione mDNS / Avahi: evita conflitti tra eth0 (LAN) e wlan0 (Hotspot 192.168.4.1)
+AVAHI_CONF="/etc/avahi/avahi-daemon.conf"
+if [[ -f "${AVAHI_CONF}" ]]; then
+  ETH0_IP_CFG="$(ip -4 -o addr show dev eth0 scope global 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n1 || true)"
+  if [[ -n "${ETH0_IP_CFG}" ]]; then
+    sudo sed -i '/^[#[:space:]]*deny-interfaces=/d' "${AVAHI_CONF}" || true
+    if grep -q '^\[server\]' "${AVAHI_CONF}"; then
+      sudo sed -i '/^\[server\]/a deny-interfaces=wlan0' "${AVAHI_CONF}" || true
+    fi
+    ok "Avahi mDNS: eth0 attivo (${ETH0_IP_CFG}), impostato deny-interfaces=wlan0 in ${AVAHI_CONF}."
+  else
+    sudo sed -i '/^[[:space:]]*deny-interfaces=wlan0/d' "${AVAHI_CONF}" || true
+  fi
+  if command -v systemctl >/dev/null 2>&1 && [[ -d /run/systemd/system ]]; then
+    sudo systemctl restart avahi-daemon >/dev/null 2>&1 || true
+  fi
+fi
 
 # Disattiva USB autosuspend sul dispositivo USB associato a wlan0 (se presente e scrivibile)
 if [[ -e /sys/class/net/wlan0/device ]]; then

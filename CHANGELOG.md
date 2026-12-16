@@ -12,6 +12,15 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
   - Controllo automatico `vcgencmd get_throttled` con avviso esplicito in caso di undervoltage (`0x50000` o bit di undervoltage attivi).
 - Aggiornati `README.md` e `docs/INSTALL_RASPBERRY_PI.md` con diagnostica alimentazione e URL coerenti (`http://<ip>/`, `http://192.168.4.1/`, `http://starfinder.local/`).
 
+## [v0.5.3] - 2026-12-16
+
+### Fixed
+- **Fix Permessi `sudo nmcli` in `systemd`, Rilevamento Simultaneo Ethernet (`eth0`) & Stabilizzazione Avahi mDNS (`starfinder.local`):**
+  - **`install.sh`, `update.sh` & `pi-server/setup_pi.sh`:** rimosso `CapabilityBoundingSet=CAP_NET_BIND_SERVICE` (che bloccava `sudo: unable to change to root gid: Operation not permitted`), impostato `NoNewPrivileges=no`, configurato `/etc/sudoers.d/starfinder-wifi` (`0440`) e aggiunta la prevenzione automatica dei conflitti mDNS in `/etc/avahi/avahi-daemon.conf` (`deny-interfaces=wlan0` quando `eth0` ha un IP attivo sulla LAN).
+  - **`pi-server/network_manager.py`:** aggiunta pulizia dei profili Wi-Fi duplicati/incompleti prima di `nmcli device wifi connect`, timeout esplicito a `20 s` con messaggi di errore leggibili e ripristino `StarFinder-AP`, più rilevamento simultaneo di `eth0` (`eth_connected`, `eth_ip`) e `wlan0` (`hotspot_active`, `wifi_mode`, `wifi_ip`).
+  - **`pwa-client/js/app.js`:** aggiornata la scheda **Setup** e la pillola header per mostrare esplicitamente `"Connesso via Ethernet (IP: ...)"` insieme allo stato reale dell'Hotspot `StarFinder-AP`.
+  - **`tests/test_network_manager.py`:** aggiunte verifiche per la pulizia profili duplicati, messaggi di errore leggibili e stato simultaneo Ethernet + Hotspot.
+
 ## [v0.5.2] - 2026-12-14
 
 ### Changed

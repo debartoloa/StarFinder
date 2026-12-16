@@ -33,7 +33,7 @@ import {
   getDefaultWsUrl,
 } from './storage.js';
 
-export const APP_VERSION = 'v0.5.2';
+export const APP_VERSION = 'v0.5.3';
 
 /**
  * Explicit Finite State Machine (FSM)
@@ -101,6 +101,13 @@ const state = {
     online: false,
     apSsid: 'StarFinder-AP',
     apIp: '192.168.4.1',
+    ethConnected: false,
+    ethIp: '',
+    ethConnection: '',
+    wifiMode: 'unknown',
+    wifiSsid: '',
+    wifiIp: '',
+    hotspotActive: false,
     busy: false,
     scannedNetworks: [],
     selectedSsid: '',
@@ -1689,7 +1696,10 @@ function renderNetworkStatus() {
   if (dom['btn-header-net-pill'] && dom['header-net-pill-text']) {
     const pill = dom['btn-header-net-pill'];
     pill.classList.remove('mode-campo', 'mode-casa', 'mode-offline');
-    if (net.mode === 'client') {
+    if (net.ethConnected && net.ethIp) {
+      pill.classList.add('mode-casa');
+      dom['header-net-pill-text'].textContent = `ETH · ${net.ethIp}`;
+    } else if (net.mode === 'client') {
       pill.classList.add('mode-casa');
       dom['header-net-pill-text'].textContent = `CASA · ${net.ssid || 'Wi-Fi'}`;
     } else if (net.mode === 'hotspot') {
@@ -1708,7 +1718,10 @@ function renderNetworkStatus() {
 
   // 2. Card Header Badge
   dom['net-mode-badge'].classList.remove('is-amber');
-  if (net.mode === 'hotspot') {
+  if (net.ethConnected && net.ethIp) {
+    dom['net-mode-badge'].textContent = 'ETHERNET';
+    dom['net-mode-badge'].classList.add('is-amber');
+  } else if (net.mode === 'hotspot') {
     dom['net-mode-badge'].textContent = 'CAMPO · AP';
   } else if (net.mode === 'client') {
     dom['net-mode-badge'].textContent = 'CASA · WI-FI';
@@ -1720,12 +1733,14 @@ function renderNetworkStatus() {
   }
 
   // 3. CAMPO (Hotspot) Panel
+  const apIsActive = Boolean(net.hotspotActive || net.mode === 'hotspot');
   if (dom['net-campo-title'] && dom['net-campo-badge'] && dom['net-campo-meta']) {
-    if (net.mode === 'hotspot') {
-      dom['net-campo-title'].textContent = `Access Point ${net.ssid || net.apSsid}`;
+    if (apIsActive) {
+      dom['net-campo-title'].textContent = `Access Point ${net.wifiSsid || net.apSsid}`;
       dom['net-campo-badge'].textContent = 'ATTIVO';
-      dom['net-campo-meta'].textContent =
-        `Modalità Campo attiva su ${net.ip || net.apIp}. Nessuna connessione Internet richiesta sotto le stelle.`;
+      dom['net-campo-meta'].textContent = net.ethConnected && net.ethIp
+        ? `Hotspot ${net.apSsid} attivo su ${net.wifiIp || net.apIp} · Ethernet attivo su ${net.ethIp}.`
+        : `Modalità Campo attiva su ${net.wifiIp || net.ip || net.apIp}. Nessuna connessione Internet richiesta sotto le stelle.`;
     } else {
       dom['net-campo-title'].textContent = `Access Point ${net.apSsid}`;
       dom['net-campo-badge'].textContent = 'IN STANDBY';
@@ -1734,11 +1749,16 @@ function renderNetworkStatus() {
     }
   }
   if (dom['btn-net-hotspot']) {
-    dom['btn-net-hotspot'].classList.toggle('hidden', net.mode === 'hotspot');
+    dom['btn-net-hotspot'].classList.toggle('hidden', apIsActive);
   }
 
-  // 4. CASA / AGGIORNA (Wi-Fi) Panel
-  if (net.mode === 'client') {
+  // 4. CASA / AGGIORNA (Wi-Fi & Ethernet) Panel
+  if (net.ethConnected && net.ethIp) {
+    const hsLabel = apIsActive ? `ATTIVO (${net.wifiIp || net.apIp})` : 'IN STANDBY';
+    dom['net-status-title'].textContent = `Connesso via Ethernet (IP: ${net.ethIp})`;
+    dom['net-status-meta'].textContent =
+      `Hotspot ${net.apSsid}: ${hsLabel} · Indirizzo locale: https://starfinder.local/`;
+  } else if (net.mode === 'client') {
     dom['net-status-title'].textContent = `Connesso a ${net.ssid || 'Wi-Fi'}`;
     dom['net-status-meta'].textContent =
       `IP: ${net.ip || 'assegnazione...'} · Indirizzo locale: https://starfinder.local/`;
@@ -1780,6 +1800,13 @@ async function refreshNetworkStatus({ silent = false } = {}) {
     state.network.online = Boolean(data.online);
     state.network.apSsid = data.ap_ssid || 'StarFinder-AP';
     state.network.apIp = data.ap_ip || '192.168.4.1';
+    state.network.ethConnected = Boolean(data.eth_connected);
+    state.network.ethIp = data.eth_ip || '';
+    state.network.ethConnection = data.eth_connection || '';
+    state.network.wifiMode = data.wifi_mode || data.mode || 'offline';
+    state.network.wifiSsid = data.wifi_ssid || '';
+    state.network.wifiIp = data.wifi_ip || '';
+    state.network.hotspotActive = Boolean(data.hotspot_active);
     renderNetworkStatus();
     if (!silent) {
       setNetFeedback(
