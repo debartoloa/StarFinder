@@ -54,13 +54,19 @@ export function loadConfig() {
       };
     }
 
-    if (parsed.offset && Number.isFinite(parsed.offset.dAz) && Number.isFinite(parsed.offset.dAlt)) {
-      base.offset = {
-        dAz: parsed.offset.dAz,
-        dAlt: parsed.offset.dAlt,
-        starName: parsed.offset.starName || 'Stella',
-        timestamp: parsed.offset.timestamp || null,
-      };
+    // Never restore stale session alignment / auto-alignment state at boot from localStorage
+    base.offset = null;
+    for (const staleKey of [
+      'starfinder_auto_align',
+      'starfinder_alignment',
+      'starfinder_last_solve',
+      'starfinder_last_telemetry',
+    ]) {
+      try {
+        window.localStorage.removeItem(staleKey);
+      } catch (_ignore) {
+        // ignore storage errors
+      }
     }
 
     if (parsed.camera && typeof parsed.camera === 'object') {
@@ -96,7 +102,15 @@ export function loadConfig() {
 
 export function saveConfig(config) {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
+    // Strip transient alignment fields so old session alignment is never restored on next boot
+    const sanitized = { ...config, offset: null };
+    delete sanitized.aligned;
+    delete sanitized.auto_aligned;
+    delete sanitized.last_auto_align_ts;
+    delete sanitized.solve_source;
+    delete sanitized.constellation;
+    delete sanitized.center_object;
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitized));
     return true;
   } catch (err) {
     console.warn('[Storage] Impossibile salvare configurazione:', err);
@@ -112,10 +126,8 @@ export function saveLocation(lat, lon, source = 'manual') {
 }
 
 export function saveOffset(offset) {
-  const cfg = loadConfig();
-  cfg.offset = offset;
-  saveConfig(cfg);
-  return cfg.offset;
+  // Keep 1-Star Sync offset strictly in-memory for the current session (never persisted across reboots)
+  return offset || null;
 }
 
 export function saveCamera(camera) {

@@ -114,10 +114,25 @@ def test_pwa_manifest_icons_and_wakelock() -> None:
         assert asset in sw, f"Asset mancante in sw.js CORE_ASSETS: {asset}"
 
     app_js = (PWA_DIR / "js" / "app.js").read_text(encoding="utf-8")
-    for hook in ("wakeLock.request", "visibilitychange", "bindFirstTapWakeLock", "btn-header-wakelock"):
-        assert hook in app_js, f"Logica Wake Lock mancante in app.js: {hook}"
+    for hook in (
+        "wakeLock.request",
+        "visibilitychange",
+        "bindFirstTapWakeLock",
+        "btn-header-wakelock",
+        "hasLiveSessionAutoAlignment",
+        "solve_source: null",
+        "auto_aligned: false",
+        "last_auto_align_ts: null",
+    ):
+        assert hook in app_js, f"Logica mancante in app.js: {hook}"
 
-    print("[OK] Manifest PWA, icone HD (SVG + 180/192/512/maskable PNG), Service Worker e Wake Lock verificati.")
+    # Verify initial HTML does NOT display premature alignment badges at boot
+    html_lower = html.lower()
+    assert "posizione sincronizzata" not in html_lower, "index.html non deve mostrare 'Posizione sincronizzata' al boot!"
+    assert "auto-allineato" not in html_lower, "index.html non deve mostrare 'AUTO-ALLINEATO' al boot!"
+    assert 'id="align-status-text" class="mini-badge hidden"' in html, "Badge align-status-text deve essere nascosto al boot!"
+
+    print("[OK] Manifest PWA, icone HD (SVG + 180/192/512/maskable PNG), Service Worker, Wake Lock e boot neutro allineamento verificati.")
 
 
 def main() -> int:

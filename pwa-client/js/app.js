@@ -33,7 +33,7 @@ import {
   getDefaultWsUrl,
 } from './storage.js';
 
-export const APP_VERSION = 'v0.5.13';
+export const APP_VERSION = 'v0.5.14';
 
 /**
  * Explicit Finite State Machine (FSM)
@@ -78,8 +78,16 @@ const state = {
   lastError: null,
   cameraDebounceTimer: null,
 
+  // Explicit clean alignment state at boot (never pre-populated before a real LIVE Plate Solve)
+  aligned: false,
+  auto_aligned: false,
+  last_auto_align_ts: null,
+  solve_source: null,
+  constellation: null,
+  center_object: null,
+
   // Latest plate-solver telemetry
-  telemetry: null, // { solved, ra, dec, roll, stars, solve_ms, exposure_ms, gain, mode, receivedAt }
+  telemetry: null, // { solved, aligned, auto_aligned, last_auto_align_ts, solve_source, ra, dec, roll, stars, solve_ms, exposure_ms, gain, mode, constellation, center_object, receivedAt }
 
   // Internal Simulator state
   simTimer: null,
@@ -861,7 +869,9 @@ function connectWebSocket() {
     if (state.ws !== ws) return;
     state.ws = null;
     if (state.fsm !== AppState.SIMULATING) {
+      resetAlignmentState();
       resetMotorDisconnected('Connessione WebSocket chiusa.');
+      renderPushToHud();
     }
     if (state.fsm !== AppState.SIMULATING && state.fsm !== AppState.IDLE) {
       const reason = ev.reason ? ` (${ev.reason})` : '';
@@ -1011,8 +1021,9 @@ function emitSimulatedTelemetry() {
     exposure_ms: state.config.camera.exposure_ms,
     gain: state.config.camera.gain,
     mode: 'sim',
-    auto_aligned: true,
-    last_auto_align_ts: Date.now() / 1000,
+    solve_source: 'sim',
+    auto_aligned: false,
+    last_auto_align_ts: null,
     constellation: simConstAbbr,
     constellation_abbr: simConstAbbr,
     center_object: simCenterObj,
@@ -1065,8 +1076,48 @@ function startSimAutoSlew() {
    Telemetry Processing & Push-To HUD Rendering
    ========================================================================== */
 
+function resetAlignmentState() {
+  state.aligned = false;
+  state.auto_aligned = false;
+  state.last_auto_align_ts = null;
+  state.solve_source = null;
+  state.constellation = null;
+  state.center_object = null;
+  state.telemetry = null;
+  state.autoAlign.lastAlignTs = null;
+  state.autoAlign.lastConstellation = null;
+  state.autoAlign.lastRa = null;
+  state.autoAlign.lastDec = null;
+}
+
+function resolveSolveSource(msg) {
+  const raw =
+    typeof msg?.solve_source === 'string'
+      ? msg.solve_source.trim().toLowerCase()
+      : typeof msg?.source === 'string'
+        ? msg.source.trim().toLowerCase()
+        : '';
+  if (raw === 'live' || raw === 'sample' || raw === 'upload' || raw === 'test' || raw === 'sim') {
+    return raw;
+  }
+  if (msg?.camera_source === 'test_image' || msg?.mode === 'test_image') return 'test';
+  if (msg?.mode === 'sim' || msg?.mode === 'simulate') return 'sim';
+  return null;
+}
+
+function hasLiveSessionAutoAlignment() {
+  return Boolean(
+    state.auto_aligned === true &&
+      state.last_auto_align_ts !== null &&
+      state.solve_source === 'live' &&
+      state.telemetry &&
+      state.telemetry.solved === true
+  );
+}
+
 function maybeTriggerReticleAutoAlignPulse(tele) {
   if (!tele || !tele.solved || !Number.isFinite(tele.ra) || !Number.isFinite(tele.dec)) return;
+  if (tele.solve_source !== 'live' || tele.auto_aligned !== true || tele.last_auto_align_ts == null) return;
 
   const aa = state.autoAlign;
   const nowMs = Date.now();
@@ -1115,7 +1166,13 @@ function maybeTriggerReticleAutoAlignPulse(tele) {
 }
 
 function handleTelemetryMessage(msg) {
-  const isTestImageMsg = msg.camera_source === 'test_image' || msg.mode === 'test_image';
+  const solveSource = resolveSolveSource(msg);
+  const isTestImageMsg =
+    msg.camera_source === 'test_image' ||
+    msg.mode === 'test_image' ||
+    solveSource === 'sample' ||
+    solveSource === 'upload' ||
+    solveSource === 'test';
 
   if (msg.camera_source === 'camera' || msg.camera_source === 'test_image') {
     state.cameraSource.source = msg.camera_source;
@@ -1132,10 +1189,20 @@ function handleTelemetryMessage(msg) {
     return;
   }
 
+  const isLiveAutoAligned = Boolean(
+    msg.solved === true &&
+      msg.auto_aligned === true &&
+      msg.last_auto_align_ts !== null &&
+      msg.last_auto_align_ts !== undefined &&
+      solveSource === 'live'
+  );
+  const prevAlignTs = state.autoAlign.lastAlignTs;
+
   state.telemetry = {
     solved: Boolean(msg.solved),
-    ra: Number(msg.ra),
-    dec: Number(msg.dec),
+    aligned: Boolean(isLiveAutoAligned || state.config.offset),
+    ra: msg.ra !== null && msg.ra !== undefined ? Number(msg.ra) : NaN,
+    dec: msg.dec !== null && msg.dec !== undefined ? Number(msg.dec) : NaN,
     roll: Number.isFinite(msg.roll) ? msg.roll : 0,
     stars: Number.isFinite(msg.stars) ? msg.stars : 0,
     solve_ms: Number.isFinite(msg.solve_ms) ? msg.solve_ms : 0,
@@ -1144,19 +1211,33 @@ function handleTelemetryMessage(msg) {
     fov_deg: Number.isFinite(msg.fov_deg) ? msg.fov_deg : null,
     camera_profile: msg.camera_profile || null,
     mode: msg.mode || (state.fsm === AppState.SIMULATING ? 'sim' : 'live'),
-    constellation: msg.constellation || null,
-    constellation_abbr: msg.constellation_abbr || null,
-    center_object: msg.center_object || null,
-    auto_aligned: Boolean(msg.auto_aligned),
-    last_auto_align_ts: msg.last_auto_align_ts ?? null,
+    solve_source: solveSource,
+    constellation: isLiveAutoAligned || (state.fsm === AppState.SIMULATING && msg.solved) ? msg.constellation || null : null,
+    constellation_abbr:
+      isLiveAutoAligned || (state.fsm === AppState.SIMULATING && msg.solved) ? msg.constellation_abbr || null : null,
+    center_object: isLiveAutoAligned || (state.fsm === AppState.SIMULATING && msg.solved) ? msg.center_object || null : null,
+    auto_aligned: isLiveAutoAligned,
+    last_auto_align_ts: isLiveAutoAligned ? msg.last_auto_align_ts : null,
     receivedAt: Date.now(),
   };
-  if (
-    state.telemetry.solved &&
-    (msg.auto_aligned === true ||
-      (msg.last_auto_align_ts != null && msg.last_auto_align_ts !== state.autoAlign.lastAlignTs))
-  ) {
-    maybeTriggerReticleAutoAlignPulse(state.telemetry);
+
+  if (isLiveAutoAligned) {
+    state.aligned = true;
+    state.auto_aligned = true;
+    state.last_auto_align_ts = msg.last_auto_align_ts;
+    state.solve_source = 'live';
+    state.constellation = state.telemetry.constellation;
+    state.center_object = state.telemetry.center_object;
+    if (msg.last_auto_align_ts !== prevAlignTs) {
+      maybeTriggerReticleAutoAlignPulse(state.telemetry);
+    }
+  } else {
+    state.auto_aligned = false;
+    state.last_auto_align_ts = null;
+    state.solve_source = solveSource === 'sim' ? 'sim' : null;
+    state.constellation = null;
+    state.center_object = null;
+    state.aligned = Boolean(state.config.offset);
   }
   if (!state.cameraProfile.busy && (msg.camera_profile === 'fov30' || msg.camera_profile === 'fov60' || msg.camera_profile === 'fov77')) {
     state.cameraProfile.active = msg.camera_profile;
@@ -1228,24 +1309,29 @@ function renderPushToHud() {
   }
 
   // Calibration status (Observer-friendly + technical offset in .tech-only)
+  const isLiveSynced = hasLiveSessionAutoAlignment();
   const offset = state.config.offset;
   if (dom['telemetry-cal-badge']) dom['telemetry-cal-badge'].classList.toggle('hidden', !offset);
   dom['btn-align-reset'].disabled = !offset;
   if (offset) {
+    dom['align-status-text'].classList.remove('hidden');
     dom['align-status-text'].textContent = `SYNC: ${offset.starName || '1-STELLA'}`;
-    dom['align-desc'].innerHTML =
-      `Posizione sincronizzata. <span class="tech-only">Offset attivo: ΔAz ${formatDegArcmin(offset.dAz, true)} · ΔAlt ${formatDegArcmin(offset.dAlt, true)}</span>`;
-  } else if (state.telemetry && state.telemetry.solved) {
+    dom['align-desc'].innerHTML = isLiveSynced
+      ? `Posizione sincronizzata. <span class="tech-only">Offset attivo: ΔAz ${formatDegArcmin(offset.dAz, true)} · ΔAlt ${formatDegArcmin(offset.dAlt, true)}</span>`
+      : `Offset manuale 1-Stella attivo. <span class="tech-only">ΔAz ${formatDegArcmin(offset.dAz, true)} · ΔAlt ${formatDegArcmin(offset.dAlt, true)}</span>`;
+  } else if (isLiveSynced) {
+    dom['align-status-text'].classList.remove('hidden');
     dom['align-status-text'].textContent = 'AUTO-ALLINEATO';
     dom['align-desc'].textContent = 'Posizione sincronizzata automaticamente dal Plate Solver.';
   } else {
-    dom['align-status-text'].textContent = 'NON ALLINEATO';
-    dom['align-desc'].textContent = 'Centra l\'oggetto attivo nell\'oculare principale e premi Allinea per sincronizzare il cercatore.';
+    dom['align-status-text'].classList.add('hidden');
+    dom['align-status-text'].textContent = 'Non ancora allineato';
+    dom['align-desc'].textContent = 'In attesa di allineamento dal Plate Solver sulla camera live (oppure esegui Allinea 1-Stella).';
   }
 
   // Real-time Sky Identification Strip ("Stai inquadrando")
   if (dom['pushto-sky-now'] && dom['pushto-align-state-badge']) {
-    if (state.telemetry && state.telemetry.solved) {
+    if (isLiveSynced) {
       const cName = state.telemetry.constellation || state.telemetry.constellation_abbr || '';
       const centerShort = state.telemetry.center_object?.short_name || state.telemetry.center_object?.id || '';
       const skyLabel = cName && centerShort
@@ -1254,9 +1340,18 @@ function renderPushToHud() {
       dom['pushto-sky-now'].textContent = skyLabel;
       dom['pushto-align-state-badge'].textContent = 'Posizione sincronizzata';
       dom['pushto-align-state-badge'].classList.add('is-amber');
+    } else if (state.fsm === AppState.SIMULATING && state.telemetry && state.telemetry.solved) {
+      const cName = state.telemetry.constellation || state.telemetry.constellation_abbr || '';
+      const centerShort = state.telemetry.center_object?.short_name || state.telemetry.center_object?.id || '';
+      const skyLabel = cName && centerShort
+        ? `${cName} · ${centerShort}`
+        : (cName || centerShort || 'Campo simulato');
+      dom['pushto-sky-now'].textContent = skyLabel;
+      dom['pushto-align-state-badge'].textContent = 'SIMULAZIONE';
+      dom['pushto-align-state-badge'].classList.remove('is-amber');
     } else {
-      dom['pushto-sky-now'].textContent = 'In attesa di campo stellare...';
-      dom['pushto-align-state-badge'].textContent = 'IN ATTESA';
+      dom['pushto-sky-now'].textContent = 'In attesa di allineamento...';
+      dom['pushto-align-state-badge'].textContent = 'Non ancora allineato';
       dom['pushto-align-state-badge'].classList.remove('is-amber');
     }
   }
@@ -1301,7 +1396,11 @@ function renderPushToHud() {
 
   if (!targetAltAz) {
     dom['reticle-box'].classList.remove('on-target', 'in-target');
-    dom['reticle-status-text'].textContent = 'ALLINEATO';
+    dom['reticle-status-text'].textContent = isLiveSynced
+      ? 'ALLINEATO'
+      : state.fsm === AppState.SIMULATING
+        ? 'SIMULAZIONE'
+        : 'IN ATTESA';
     clearArrows();
     return;
   }
@@ -3003,7 +3102,7 @@ function bindEvents() {
     } else {
       stopSimulator();
       transitionTo(AppState.IDLE);
-      state.telemetry = null;
+      resetAlignmentState();
       renderPushToHud();
     }
   });
@@ -3478,10 +3577,11 @@ async function triggerMotorConnect() {
 }
 
 function isSystemAligned() {
-  const hasSolved = Boolean(state.telemetry && state.telemetry.solved);
+  const hasLiveSolve = hasLiveSessionAutoAlignment();
+  const hasSimSolve = Boolean(state.fsm === AppState.SIMULATING && state.telemetry && state.telemetry.solved);
   const hasSync = Boolean(state.config.offset);
   const backendAligned = Boolean(state.motor.aligned);
-  return hasSolved || hasSync || backendAligned;
+  return hasLiveSolve || hasSimSolve || hasSync || backendAligned;
 }
 
 function renderMotorUi() {

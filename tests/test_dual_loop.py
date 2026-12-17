@@ -161,12 +161,106 @@ def test_false_positive_filters() -> None:
     print("[OK] Filtri anti-falsi-positivi verificati: min_inliers>=5 (RMSE<0.30°), max_stars<=22, orizzonte, gravità (15°) e anti-teletrasporto (10°).")
 
 
+def test_clean_boot_alignment_and_live_only_gating() -> None:
+    srv = StarFinderServer(
+        db_path=DEFAULT_DB_PATH,
+        pwa_dir=REPO_ROOT / "pwa-client",
+        simulate=False,
+    )
+    # 1. Clean boot state before any Plate Solve
+    assert srv.aligned is False and srv.is_aligned() is False
+    assert srv.auto_aligned is False
+    assert srv.last_auto_align_ts is None
+    assert srv.solve_source is None
+    assert srv.constellation is None
+    assert srv.center_object is None
+    assert srv.last_telemetry.get("solved") is False
+    assert srv.last_telemetry.get("aligned") is False
+    assert srv.last_telemetry.get("auto_aligned") is False
+    assert srv.last_telemetry.get("last_auto_align_ts") is None
+    assert srv.last_telemetry.get("solve_source") is None
+    assert srv.last_telemetry.get("constellation") is None
+    assert srv.last_telemetry.get("center_object") is None
+
+    # 2. IMU tick at boot (no Plate Solve yet) MUST NOT fabricate solved=True or auto_aligned=True
+    imu = MPU6050Reader(slew_threshold_dps=3.0)
+    imu.present = True
+    imu.source = "mpu6050"
+    imu.pitch_deg = 42.0
+    imu.yaw_deg = 10.0
+    imu.moving = False
+    srv.imu = imu
+    fused_boot = srv._apply_imu_fusion(dict(srv.last_telemetry), from_plate_solve=False)
+    assert fused_boot["solved"] is False, f"IMU al boot non deve fabbricare solved=True: {fused_boot}"
+    assert fused_boot["auto_aligned"] is False, fused_boot
+    assert fused_boot["last_auto_align_ts"] is None, fused_boot
+    assert fused_boot["solve_source"] is None, fused_boot
+    assert srv._imu_anchor is None, "IMU al boot non deve creare un ancoraggio fittizio!"
+    assert srv.is_aligned() is False
+
+    # 3. Test image solve (sample/upload) MUST NOT set real live auto_aligned
+    class DummyCam:
+        backend = "picamera2"
+        source = "test_image"
+        test_image_origin = "sample"
+
+    srv.camera = DummyCam()  # type: ignore[assignment]
+    lat = float(srv.observer_location["lat"])
+    lon = float(srv.observer_location["lon"])
+    ra_ok, dec_ok = altaz_to_radec(42.0, 180.0, lat, lon, datetime.now(timezone.utc))
+    test_payload = {
+        "type": "TELEMETRY",
+        "solved": True,
+        "ra": ra_ok,
+        "dec": dec_ok,
+        "camera_source": "test_image",
+        "solve_source": "sample",
+        "constellation": "Orione",
+        "constellation_abbr": "Ori",
+        "center_object": {"id": "M42", "short_name": "M42"},
+        "slewing": False,
+    }
+    res_test, is_test = srv._finalize_solve_telemetry(test_payload)
+    assert is_test is True
+    assert res_test["auto_aligned"] is False
+    assert res_test["last_auto_align_ts"] is None
+    assert res_test["solve_source"] == "sample"
+    assert srv.auto_aligned is False and srv.last_auto_align_ts is None and srv.solve_source is None
+
+    # 4. Real live camera solve MUST set auto_aligned=True, last_auto_align_ts!=None, solve_source='live'
+    srv.camera.source = "camera"
+    srv.camera.test_image_origin = None
+    live_payload = {
+        "type": "TELEMETRY",
+        "solved": True,
+        "ra": ra_ok,
+        "dec": dec_ok,
+        "camera_source": "camera",
+        "solve_source": "live",
+        "constellation": "Orione",
+        "constellation_abbr": "Ori",
+        "center_object": {"id": "M42", "short_name": "M42"},
+        "slewing": False,
+    }
+    res_live, is_test2 = srv._finalize_solve_telemetry(live_payload)
+    assert is_test2 is False
+    assert res_live["solved"] is True
+    assert res_live["auto_aligned"] is True
+    assert res_live["last_auto_align_ts"] is not None
+    assert res_live["solve_source"] == "live"
+    assert srv.auto_aligned is True and srv.last_auto_align_ts is not None and srv.solve_source == "live"
+    assert srv._imu_anchor is not None
+
+    print("[OK] Boot pulito allineamento (zero falso ancoraggio IMU) e gating LIVE-only verificati.")
+
+
 def main() -> int:
     print("=== StarFinder CLI Test: Doppio Loop Notturno & Filtro Anti-Mosso ===")
     try:
         test_night_defaults()
         test_imu_peak_rate_and_slew_filter()
         test_false_positive_filters()
+        test_clean_boot_alignment_and_live_only_gating()
     except Exception as exc:
         print(f"[FAIL] Verifica doppio loop / anti-mosso fallita: {exc}", file=sys.stderr)
         return 1

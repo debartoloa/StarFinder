@@ -203,6 +203,7 @@ class CameraCapture:
         self._test_image_frame: Optional[np.ndarray] = None
         self.test_image_name: Optional[str] = None
         self.test_image_fov_deg: Optional[float] = None
+        self.test_image_origin: Optional[str] = None  # "sample" | "upload" | "test" | None
 
         # Synthetic simulation pointing state (defaults to Orion / M42)
         self.sim_ra = 83.822
@@ -373,9 +374,23 @@ class CameraCapture:
         self.sim_drift_enabled = bool(enabled)
         self._sim_last_t = time.monotonic()
 
+    @property
+    def solve_source(self) -> Optional[str]:
+        """Return canonical solve source: 'live' only for physical camera, never for test/sample/sim."""
+        if self.source == "test_image":
+            return self.test_image_origin or "test"
+        if self.backend in ("picamera2", "opencv"):
+            return "live"
+        if self.backend == "simulator":
+            return "sim"
+        if self.backend == "image_file":
+            return "test"
+        return None
+
     def get_source_info(self) -> Dict[str, Any]:
         return {
             "source": self.source,
+            "solve_source": self.solve_source,
             "backend": self.backend,
             "test_image_name": self.test_image_name,
             "test_image_fov_deg": self.test_image_fov_deg,
@@ -393,6 +408,7 @@ class CameraCapture:
         self._test_image_frame = frame
         self.test_image_name = name or p.name
         self.test_image_fov_deg = float(fov_deg) if fov_deg is not None else None
+        self.test_image_origin = "sample"
         self.source = "test_image"
         logger.info(
             "Camera source switched to test_image: %s (%dx%d preprocessed, fov=%s)",
@@ -414,6 +430,7 @@ class CameraCapture:
         self._test_image_frame = frame
         self.test_image_name = name
         self.test_image_fov_deg = float(fov_deg) if fov_deg is not None else None
+        self.test_image_origin = "upload"
         self.source = "test_image"
         logger.info(
             "Camera source switched to uploaded test_image: %s (%dx%d preprocessed, fov=%s)",
@@ -520,6 +537,7 @@ class CameraCapture:
         self._test_image_frame = None
         self.test_image_name = None
         self.test_image_fov_deg = None
+        self.test_image_origin = None
         logger.info("Camera source restored to live camera (backend=%s)", self.backend)
         return self.get_source_info()
 

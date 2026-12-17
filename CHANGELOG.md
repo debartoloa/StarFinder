@@ -4,6 +4,15 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
 
 ## [Unreleased]
 
+## [v0.5.14] - 2026-12-17
+
+### Fixed
+- **Stato di allineamento pulito al boot & gating rigoroso camera LIVE per badge `"Posizione sincronizzata"` e `"AUTO-ALLINEATO"` (`pi-server/`, `pwa-client/`):**
+  - Rimosso il falso ancoraggio IMU al boot in `pi-server/ws_server.py` (`_apply_imu_fusion()`): prima di un vero Plate Solve sulla camera live, l'IMU non inventa più un ancoraggio fittizio né forza `solved: True`.
+  - Inizializzati esplicitamente a valori puliti (`aligned=False`, `auto_aligned=False`, `last_auto_align_ts=None`, `solve_source=None`, `constellation=None`, `center_object=None`) sia il backend `StarFinderServer` sia lo stato PWA (`pwa-client/js/app.js`), impedendo il ripristino di vecchi stati di allineamento da `localStorage` (`pwa-client/js/storage.js`) e l'inquinamento di `last_telemetry` da parte di `test_image`.
+  - Introdotto il campo canonico `solve_source` (`'live'` solo per camera fisica `picamera2`/`opencv`, mai `'sample'`/`'upload'`/`'test'`/`'sim'`): i badge `"Posizione sincronizzata"` e `"AUTO-ALLINEATO"` compaiono esclusivamente dopo un vero Plate Solve LIVE nella sessione corrente (`auto_aligned === true`, `last_auto_align_ts !== null`, `solve_source === 'live'`); all'avvio il badge `"AUTO-ALLINEATO"` resta nascosto e la strip mostra lo stato neutro `"Non ancora allineato"` / `"In attesa di allineamento..."`.
+  - Aggiornata la cache del Service Worker a `starfinder-v0.5.14` e aggiunti test automatici di regressione in `tests/test_dual_loop.py` e `tests/test_pwa_assets_and_bootstrap.py`.
+
 ## [v0.5.13] - 2026-12-17
 
 ### Fixed

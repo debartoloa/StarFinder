@@ -208,7 +208,13 @@ class StarFinderServer:
         )
         self._imu_anchor: Optional[Dict[str, float]] = None
         self._last_valid_solve: Optional[Tuple[float, float]] = None
+        self.aligned: bool = False
+        self.auto_aligned: bool = False
         self.last_auto_align_ts: Optional[float] = None
+        self.solve_source: Optional[str] = None
+        self.constellation: Optional[str] = None
+        self.constellation_abbr: Optional[str] = None
+        self.center_object: Optional[Dict[str, Any]] = None
         self.manual_aligned: bool = False
         self.false_match_count: int = 0
         self._solve_task: Optional[asyncio.Task] = None
@@ -263,6 +269,13 @@ class StarFinderServer:
         self.last_telemetry: Dict[str, Any] = {
             "type": "TELEMETRY",
             "solved": False,
+            "aligned": False,
+            "auto_aligned": False,
+            "last_auto_align_ts": None,
+            "solve_source": None,
+            "constellation": None,
+            "constellation_abbr": None,
+            "center_object": None,
             "ra": None,
             "dec": None,
             "roll": None,
@@ -589,23 +602,35 @@ class StarFinderServer:
             # Anti-motion-blur gyro check: skip plate solving if scope slewed > 3.0 deg/s during exposure
             cam_source = getattr(self.camera, "source", "camera")
             is_test_img = cam_source == "test_image"
+            frame_solve_source = self._current_solve_source()
             peak_rate = (
                 self.imu.get_peak_angular_rate_since(t_cap_start)
                 if (self.imu.present and not is_test_img)
                 else 0.0
             )
             if self.imu.present and not is_test_img and peak_rate > self.slew_threshold_dps:
+                has_prev_valid = self._last_valid_solve is not None
+                has_live_align = self._has_live_session_alignment()
                 slew_payload: Dict[str, Any] = {
                     "type": "TELEMETRY",
-                    "solved": bool(self.last_telemetry.get("solved", False)),
-                    "ra": self.last_telemetry.get("ra"),
-                    "dec": self.last_telemetry.get("dec"),
-                    "roll": self.last_telemetry.get("roll"),
+                    "solved": bool(has_prev_valid and self.last_telemetry.get("solved", False)),
+                    "aligned": self.is_aligned(),
+                    "auto_aligned": has_live_align,
+                    "last_auto_align_ts": self.last_auto_align_ts if has_live_align else None,
+                    "solve_source": self.solve_source if has_live_align else None,
+                    "constellation": self.constellation if has_live_align else None,
+                    "constellation_abbr": self.constellation_abbr if has_live_align else None,
+                    "center_object": self.center_object if has_live_align else None,
+                    "ra": self.last_telemetry.get("ra") if has_prev_valid else None,
+                    "dec": self.last_telemetry.get("dec") if has_prev_valid else None,
+                    "roll": self.last_telemetry.get("roll") if has_prev_valid else None,
                     "stars": 0,
                     "matches": 0,
                     "fov": None,
                     "fov_deg": prof_fov,
                     "camera_profile": self.active_profile_id,
+                    "camera_source": cam_source,
+                    "test_image_name": None,
                     "slewing": True,
                     "slew_rate_dps": round(peak_rate, 2),
                     "solve_ms": 0,
@@ -702,6 +727,10 @@ class StarFinderServer:
             payload: Dict[str, Any] = {
                 "type": "TELEMETRY",
                 "solved": bool(res["solved"]),
+                "aligned": self.is_aligned(),
+                "auto_aligned": False,
+                "last_auto_align_ts": self.last_auto_align_ts if self._has_live_session_alignment() else None,
+                "solve_source": frame_solve_source if res["solved"] else (self.solve_source if self._has_live_session_alignment() else None),
                 "ra": round(float(res["RA"]), 4) if res["RA"] is not None else None,
                 "dec": round(float(res["Dec"]), 4) if res["Dec"] is not None else None,
                 "alt": solved_alt,
@@ -789,20 +818,65 @@ class StarFinderServer:
 
         return True, None
 
+    def _current_solve_source(self) -> Optional[str]:
+        """Return canonical solve source: 'live' ONLY for real hardware camera, never for sample/upload/test/sim."""
+        if self.camera is None:
+            return None
+        source = getattr(self.camera, "source", "camera")
+        if source == "test_image":
+            return getattr(self.camera, "test_image_origin", None) or "test"
+        backend = getattr(self.camera, "backend", "none")
+        if backend in ("picamera2", "opencv"):
+            return "live"
+        if backend == "simulator":
+            return "sim"
+        if backend == "image_file":
+            return "test"
+        return None
+
+    def _has_live_session_alignment(self) -> bool:
+        """True ONLY after at least one valid Plate Solve from the real live camera in this session."""
+        return bool(
+            self.auto_aligned
+            and self.last_auto_align_ts is not None
+            and self.solve_source == "live"
+        )
+
     def _apply_imu_fusion(self, payload: Dict[str, Any], from_plate_solve: bool) -> Dict[str, Any]:
         """
         Fuse real-time MPU-6050 orientation with the latest plate-solve anchor.
-        Works in both `live` and `--simulate` modes whenever 0x68 is present on I2C1.
+        Never fabricates a solved sky position or alignment before a real Plate Solve anchors the IMU.
         """
         imu = self.imu.get_sample()
         payload["imu"] = imu
-        payload["auto_aligned"] = bool(from_plate_solve and payload.get("solved"))
-        payload.setdefault("last_auto_align_ts", self.last_auto_align_ts)
-        if not from_plate_solve and self.last_telemetry:
-            for key in ("constellation", "constellation_abbr", "center_object"):
-                if payload.get(key) is None and self.last_telemetry.get(key) is not None:
-                    payload[key] = self.last_telemetry.get(key)
-        if not imu["present"] or (self.camera is not None and getattr(self.camera, "source", "camera") == "test_image"):
+        is_test_img = (
+            payload.get("camera_source") == "test_image"
+            or (self.camera is not None and getattr(self.camera, "source", "camera") == "test_image")
+        )
+        has_live_align = self._has_live_session_alignment()
+        if is_test_img:
+            payload["auto_aligned"] = False
+            payload["last_auto_align_ts"] = None
+            payload.setdefault("solve_source", self._current_solve_source() or "test")
+        else:
+            payload["auto_aligned"] = has_live_align
+            payload["last_auto_align_ts"] = self.last_auto_align_ts if has_live_align else None
+            payload["solve_source"] = payload.get("solve_source") or (self.solve_source if has_live_align else None)
+            if not from_plate_solve and has_live_align:
+                if payload.get("constellation") is None:
+                    payload["constellation"] = self.constellation
+                if payload.get("constellation_abbr") is None:
+                    payload["constellation_abbr"] = self.constellation_abbr
+                if payload.get("center_object") is None:
+                    payload["center_object"] = self.center_object
+            elif not from_plate_solve and not has_live_align and not payload.get("solved"):
+                payload["constellation"] = None
+                payload["constellation_abbr"] = None
+                payload["center_object"] = None
+
+        payload["aligned"] = self.is_aligned()
+
+        if not imu["present"] or is_test_img:
             payload.setdefault("slewing", False)
             payload.setdefault("slew_rate_dps", 0.0)
             return payload
@@ -829,13 +903,9 @@ class StarFinderServer:
                     "yaw": float(imu["yaw_deg"]),
                 }
 
+        # Do NOT invent a fake anchor or force solved=True before a real Plate Solve has occurred
         if self._imu_anchor is None:
-            self._imu_anchor = {
-                "alt": max(0.0, min(89.9, abs(float(imu["pitch_deg"])))),
-                "az": 180.0,
-                "pitch": float(imu["pitch_deg"]),
-                "yaw": float(imu["yaw_deg"]),
-            }
+            return payload
 
         d_pitch = float(imu["pitch_deg"]) - self._imu_anchor["pitch"]
         d_yaw = ((float(imu["yaw_deg"]) - self._imu_anchor["yaw"] + 540.0) % 360.0) - 180.0
@@ -910,9 +980,80 @@ class StarFinderServer:
             return True
         if self._last_valid_solve is not None:
             return True
-        if self.last_telemetry and self.last_telemetry.get("solved"):
-            return True
         return False
+
+    def _finalize_solve_telemetry(self, telemetry: Dict[str, Any]) -> Tuple[Dict[str, Any], bool]:
+        """Validate solve telemetry, update session alignment ONLY for real live camera solves, and apply IMU fusion."""
+        telemetry["false_matches"] = self.false_match_count
+        is_test_img = telemetry.get("camera_source") == "test_image"
+        frame_source = telemetry.get("solve_source") or self._current_solve_source()
+        is_real_live = (not is_test_img) and (frame_source == "live")
+        from_plate_solve = False
+
+        if telemetry.get("solved") and not telemetry.get("slewing"):
+            valid_solve, reject_reason = self._validate_plate_solve(telemetry)
+            if valid_solve:
+                if is_test_img:
+                    # Never overwrite real telescope alignment / IMU anchor / last_auto_align_ts during test_image
+                    telemetry["auto_aligned"] = False
+                    telemetry["last_auto_align_ts"] = None
+                    telemetry["solve_source"] = frame_source or "test"
+                elif is_real_live:
+                    self._last_valid_solve = (float(telemetry["ra"]), float(telemetry["dec"]))
+                    self.aligned = True
+                    self.auto_aligned = True
+                    self.last_auto_align_ts = round(time.time(), 3)
+                    self.solve_source = "live"
+                    self.constellation = telemetry.get("constellation")
+                    self.constellation_abbr = telemetry.get("constellation_abbr")
+                    self.center_object = telemetry.get("center_object")
+                    telemetry["auto_aligned"] = True
+                    telemetry["last_auto_align_ts"] = self.last_auto_align_ts
+                    telemetry["solve_source"] = "live"
+                    from_plate_solve = True
+                else:
+                    # Simulator / non-live backend: permit simulated GoTo tests without marking real live auto_aligned
+                    self._last_valid_solve = (float(telemetry["ra"]), float(telemetry["dec"]))
+                    self.aligned = True
+                    telemetry["auto_aligned"] = False
+                    telemetry["last_auto_align_ts"] = None
+                    telemetry["solve_source"] = frame_source or "sim"
+                    from_plate_solve = True
+            else:
+                self.false_match_count += 1
+                logger.warning("%s (false_matches=%d)", reject_reason, self.false_match_count)
+                telemetry["solved"] = False
+                telemetry["auto_aligned"] = False
+                telemetry["last_auto_align_ts"] = self.last_auto_align_ts if self._has_live_session_alignment() else None
+                telemetry["solve_source"] = self.solve_source if self._has_live_session_alignment() else None
+                telemetry["ra"] = None
+                telemetry["dec"] = None
+                telemetry["roll"] = None
+                telemetry["constellation"] = None
+                telemetry["constellation_abbr"] = None
+                telemetry["center_object"] = None
+                telemetry["false_matches"] = self.false_match_count
+                telemetry["rejected_reason"] = reject_reason
+                telemetry["error"] = reject_reason
+                if isinstance(telemetry.get("solver_debug"), dict):
+                    dbg = telemetry["solver_debug"]
+                    dbg["matched_stars"] = []
+                    dbg["matched_asterisms"] = []
+                    if isinstance(dbg.get("reasoning_steps"), dict):
+                        dbg["reasoning_steps"]["status"] = (
+                            "ANTI_TELEPORT"
+                            if "Teletrasporto" in str(reject_reason)
+                            else "SANITY_CHECK_ALT"
+                        )
+                        dbg["reasoning_steps"]["reason"] = str(reject_reason)
+        else:
+            has_live = self._has_live_session_alignment()
+            telemetry["auto_aligned"] = False if is_test_img else has_live
+            telemetry["last_auto_align_ts"] = None if is_test_img else (self.last_auto_align_ts if has_live else None)
+            telemetry["solve_source"] = (frame_source or "test") if is_test_img else (self.solve_source if has_live else None)
+
+        telemetry = self._apply_imu_fusion(telemetry, from_plate_solve=from_plate_solve)
+        return telemetry, is_test_img
 
     async def _force_immediate_plate_solve(self, timeout_s: float = 12.0) -> Optional[Dict[str, Any]]:
         """Trigger an immediate camera capture + plate solve for closed-loop optical verification."""
@@ -936,39 +1077,12 @@ class StarFinderServer:
         except Exception as exc:
             return {"solved": False, "error": f"Errore plate solving: {exc}"}
 
-        telemetry["false_matches"] = self.false_match_count
-        is_test_img = telemetry.get("camera_source") == "test_image"
-        from_plate_solve = False
-        if telemetry.get("solved") and not telemetry.get("slewing"):
-            valid_solve, reject_reason = self._validate_plate_solve(telemetry)
-            if valid_solve:
-                if is_test_img:
-                    # Never overwrite real telescope alignment / IMU anchor / last_auto_align_ts during test_image
-                    telemetry["auto_aligned"] = False
-                    telemetry["last_auto_align_ts"] = self.last_auto_align_ts
-                else:
-                    self._last_valid_solve = (float(telemetry["ra"]), float(telemetry["dec"]))
-                    self.last_auto_align_ts = round(time.time(), 3)
-                    telemetry["auto_aligned"] = True
-                    telemetry["last_auto_align_ts"] = self.last_auto_align_ts
-                    from_plate_solve = True
-            else:
-                self.false_match_count += 1
-                telemetry["solved"] = False
-                telemetry["auto_aligned"] = False
-                telemetry["last_auto_align_ts"] = self.last_auto_align_ts
-                telemetry["ra"] = None
-                telemetry["dec"] = None
-                telemetry["error"] = reject_reason
-        else:
-            telemetry["auto_aligned"] = False
-            telemetry["last_auto_align_ts"] = self.last_auto_align_ts
-
-        telemetry = self._apply_imu_fusion(telemetry, from_plate_solve=from_plate_solve)
+        telemetry, is_test_img = self._finalize_solve_telemetry(telemetry)
         light_snapshot = {
             k: v for k, v in telemetry.items() if k not in ("preview_frame", "solver_debug")
         }
-        self.last_telemetry = light_snapshot
+        if not is_test_img:
+            self.last_telemetry = light_snapshot
         await self.broadcast(telemetry)
         return light_snapshot
 
@@ -997,70 +1111,35 @@ class StarFinderServer:
 
             try:
                 telemetry = await asyncio.to_thread(self._run_one_cycle_sync)
-                telemetry["false_matches"] = self.false_match_count
-                is_test_img = telemetry.get("camera_source") == "test_image"
-                from_plate_solve = False
-
-                if telemetry.get("solved") and not telemetry.get("slewing"):
-                    valid_solve, reject_reason = self._validate_plate_solve(telemetry)
-                    if valid_solve:
-                        if is_test_img:
-                            telemetry["auto_aligned"] = False
-                            telemetry["last_auto_align_ts"] = self.last_auto_align_ts
-                        else:
-                            self._last_valid_solve = (float(telemetry["ra"]), float(telemetry["dec"]))
-                            self.last_auto_align_ts = round(time.time(), 3)
-                            telemetry["auto_aligned"] = True
-                            telemetry["last_auto_align_ts"] = self.last_auto_align_ts
-                            from_plate_solve = True
-                    else:
-                        self.false_match_count += 1
-                        logger.warning("%s (false_matches=%d)", reject_reason, self.false_match_count)
-                        telemetry["solved"] = False
-                        telemetry["auto_aligned"] = False
-                        telemetry["last_auto_align_ts"] = self.last_auto_align_ts
-                        telemetry["ra"] = None
-                        telemetry["dec"] = None
-                        telemetry["roll"] = None
-                        telemetry["false_matches"] = self.false_match_count
-                        telemetry["rejected_reason"] = reject_reason
-                        telemetry["error"] = reject_reason
-                        if isinstance(telemetry.get("solver_debug"), dict):
-                            dbg = telemetry["solver_debug"]
-                            dbg["matched_stars"] = []
-                            dbg["matched_asterisms"] = []
-                            if isinstance(dbg.get("reasoning_steps"), dict):
-                                dbg["reasoning_steps"]["status"] = (
-                                    "ANTI_TELEPORT"
-                                    if "Teletrasporto" in str(reject_reason)
-                                    else "SANITY_CHECK_ALT"
-                                )
-                                dbg["reasoning_steps"]["reason"] = str(reject_reason)
-                else:
-                    telemetry["auto_aligned"] = False
-                    telemetry["last_auto_align_ts"] = self.last_auto_align_ts
-
-                telemetry = self._apply_imu_fusion(
-                    telemetry,
-                    from_plate_solve=from_plate_solve,
-                )
+                telemetry, is_test_img = self._finalize_solve_telemetry(telemetry)
                 consecutive_errors = 0
-                # Store lightweight telemetry snapshot without base64 preview so 10 Hz IMU loop stays tiny
+                # Store lightweight telemetry snapshot without base64 preview so 10 Hz IMU loop stays tiny.
+                # Never overwrite real session last_telemetry with test_image results.
                 light_snapshot = {
                     k: v for k, v in telemetry.items() if k not in ("preview_frame", "solver_debug")
                 }
-                self.last_telemetry = light_snapshot
+                if not is_test_img:
+                    self.last_telemetry = light_snapshot
                 await self.broadcast(telemetry)
-                await self.guider.on_telemetry(light_snapshot)
+                if not is_test_img:
+                    await self.guider.on_telemetry(light_snapshot)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
                 consecutive_errors += 1
                 self.last_error = f"Capture/solve failure: {exc}"
                 logger.error("Solve loop error (%d): %s", consecutive_errors, exc)
+                has_live = self._has_live_session_alignment()
                 err_payload = {
                     "type": "TELEMETRY",
                     "solved": False,
+                    "aligned": self.is_aligned(),
+                    "auto_aligned": False,
+                    "last_auto_align_ts": self.last_auto_align_ts if has_live else None,
+                    "solve_source": self.solve_source if has_live else None,
+                    "constellation": None,
+                    "constellation_abbr": None,
+                    "center_object": None,
                     "ra": None,
                     "dec": None,
                     "roll": None,
@@ -1404,6 +1483,11 @@ class StarFinderServer:
                 "camera_source": self.camera.get_source_info() if self.camera else {"source": "camera"},
                 "imu": self.imu.get_sample(),
                 "aligned": self.is_aligned(),
+                "auto_aligned": self.auto_aligned,
+                "last_auto_align_ts": self.last_auto_align_ts,
+                "solve_source": self.solve_source,
+                "constellation": self.constellation,
+                "center_object": self.center_object,
                 "guide": self.guider.get_status(),
                 "motor": self.motors.get_status(),
                 "https": {
