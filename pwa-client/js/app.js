@@ -33,7 +33,7 @@ import {
   getDefaultWsUrl,
 } from './storage.js';
 
-export const APP_VERSION = 'v0.5.7';
+export const APP_VERSION = 'v0.5.8';
 
 /**
  * Explicit Finite State Machine (FSM)
@@ -212,6 +212,14 @@ function cacheDom() {
   const ids = [
     'night-dimmer-overlay',
     'app-version-badge',
+    'header-conn-status',
+    'conn-icon-wifi',
+    'conn-icon-hotspot',
+    'conn-icon-ethernet',
+    'conn-icon-error',
+    'header-conn-error-badge',
+    'btn-mode-observer',
+    'btn-mode-tech',
     'btn-header-dimmer',
     'header-brightness-val',
     'fsm-badge',
@@ -440,10 +448,101 @@ function transitionTo(nextState, context = {}) {
   return true;
 }
 
+function applyUiMode(mode) {
+  const normalized = mode === 'tech' ? 'tech' : 'observer';
+  const isTech = normalized === 'tech';
+  document.documentElement.classList.toggle('mode-tech', isTech);
+  document.documentElement.classList.toggle('mode-observer', !isTech);
+  if (document.body) {
+    document.body.classList.toggle('mode-tech', isTech);
+    document.body.classList.toggle('mode-observer', !isTech);
+  }
+  if (dom['btn-mode-observer']) {
+    dom['btn-mode-observer'].classList.toggle('active', !isTech);
+    dom['btn-mode-observer'].setAttribute('aria-pressed', String(!isTech));
+  }
+  if (dom['btn-mode-tech']) {
+    dom['btn-mode-tech'].classList.toggle('active', isTech);
+    dom['btn-mode-tech'].setAttribute('aria-pressed', String(isTech));
+  }
+  try {
+    localStorage.setItem('starfinder_ui_mode', normalized);
+  } catch (_err) {
+    // Ignore storage quota/privacy mode errors
+  }
+  if (!isTech && state.catalogFilter === 'NGC/Caldwell') {
+    state.catalogFilter = 'Tutti';
+    document.querySelectorAll('#catalog-filters .chip-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.cat === 'Tutti');
+    });
+    renderCatalogList();
+  }
+}
+
+function renderHeaderConnectionStatus() {
+  const btn = dom['header-conn-status'];
+  if (!btn) return;
+
+  const iconWifi = dom['conn-icon-wifi'];
+  const iconHotspot = dom['conn-icon-hotspot'];
+  const iconEth = dom['conn-icon-ethernet'];
+  const iconErr = dom['conn-icon-error'];
+  const errBadge = dom['header-conn-error-badge'];
+
+  const net = state.network;
+  const isFsmError = state.fsm === AppState.ERROR;
+  const hasAnyLink =
+    Boolean(net.wifiMode === 'client') ||
+    Boolean(net.hotspotActive) ||
+    Boolean(net.ethConnected && net.ethIp) ||
+    net.mode === 'client' ||
+    net.mode === 'hotspot';
+
+  let variant = 'wifi';
+  let label = 'Verifica connessione in corso...';
+
+  if (isFsmError || (net.mode === 'offline' && !hasAnyLink && state.fsm !== AppState.SIMULATING)) {
+    variant = 'error';
+    label = state.lastError
+      ? `Errore connessione: ${state.lastError}`
+      : 'Errore connessione / Backend non raggiungibile';
+  } else if (net.wifiMode === 'client' || (net.mode === 'client' && !net.ethConnected)) {
+    variant = 'wifi';
+    const ssid = net.wifiSsid || net.ssid || 'Client';
+    label = `Connesso via Wi-Fi (${ssid})`;
+  } else if (net.hotspotActive || net.mode === 'hotspot') {
+    variant = 'hotspot';
+    label = `Hotspot ${net.apSsid || 'StarFinder-AP'} attivo`;
+  } else if (net.ethConnected && net.ethIp) {
+    variant = 'ethernet';
+    label = `Connesso via Ethernet (${net.ethIp})`;
+  } else if (state.fsm === AppState.SIMULATING) {
+    variant = 'wifi';
+    label = 'Simulatore interno attivo';
+  } else if (state.fsm === AppState.CONNECTING || state.fsm === AppState.RECOVERY) {
+    variant = 'wifi';
+    label = 'Connessione al Raspberry Pi in corso...';
+  }
+
+  if (iconWifi) iconWifi.classList.toggle('hidden', variant !== 'wifi');
+  if (iconHotspot) iconHotspot.classList.toggle('hidden', variant !== 'hotspot');
+  if (iconEth) iconEth.classList.toggle('hidden', variant !== 'ethernet');
+  if (iconErr) iconErr.classList.toggle('hidden', variant !== 'error');
+  if (errBadge) errBadge.classList.toggle('hidden', variant !== 'error');
+
+  btn.classList.remove('is-wifi', 'is-hotspot', 'is-ethernet', 'is-error');
+  btn.classList.add(`is-${variant}`);
+  btn.setAttribute('title', label);
+  btn.setAttribute('aria-label', label);
+}
+
 function renderFsmState(context = {}) {
   const badge = dom['fsm-badge'];
-  badge.textContent = state.fsm;
-  badge.className = `fsm-badge state-${state.fsm.toLowerCase()}`;
+  if (badge) {
+    badge.textContent = state.fsm;
+    badge.className = `fsm-badge state-${state.fsm.toLowerCase()}`;
+  }
+  renderHeaderConnectionStatus();
 
   const isSim = state.fsm === AppState.SIMULATING;
   dom['sim-slew-card'].classList.toggle('hidden', !isSim);
@@ -511,8 +610,8 @@ function applyBrightness(pct) {
   const overlayOpacity = (100 - clamped) / 100;
   dom['night-dimmer-overlay'].style.opacity = overlayOpacity.toFixed(2);
   dom['slider-brightness'].value = String(clamped);
-  dom['val-brightness'].textContent = `${clamped}%`;
-  dom['header-brightness-val'].textContent = `${clamped}%`;
+  if (dom['val-brightness']) dom['val-brightness'].textContent = `${clamped}%`;
+  if (dom['header-brightness-val']) dom['header-brightness-val'].textContent = `${clamped}%`;
   state.config.brightness = clamped;
 }
 
@@ -946,6 +1045,7 @@ function handleTelemetryMessage(msg) {
   }
   renderPushToHud();
   renderMotorUi();
+  renderHeaderConnectionStatus();
 }
 
 function getRawSolvedAltAz(now = new Date()) {
@@ -1328,6 +1428,7 @@ function performOneStarAlign() {
   transitionTo(prevState, { alignedTo: state.activeTarget.name });
   renderPushToHud();
   renderMotorUi();
+  renderHeaderConnectionStatus();
 }
 
 function resetAlignmentOffset() {
@@ -1335,6 +1436,7 @@ function resetAlignmentOffset() {
   sendWsJson({ type: 'SET_ALIGNMENT', aligned: false });
   renderPushToHud();
   renderMotorUi();
+  renderHeaderConnectionStatus();
 }
 
 /* ==========================================================================
@@ -1439,7 +1541,13 @@ function renderCatalogList() {
 
       const sub = document.createElement('div');
       sub.className = 'cat-sub';
-      sub.textContent = `${obj.type} · ${obj.constellation} · Mag ${obj.mag.toFixed(1)}`;
+      sub.textContent = `${obj.type} · ${obj.constellation}`;
+      const techMeta = document.createElement('span');
+      techMeta.className = 'tech-only';
+      const raH = (Number(obj.ra) / 15).toFixed(2);
+      const decS = Number(obj.dec) >= 0 ? `+${Number(obj.dec).toFixed(1)}°` : `${Number(obj.dec).toFixed(1)}°`;
+      techMeta.textContent = ` · Mag ${obj.mag.toFixed(1)} · J2000 ${raH}h ${decS}`;
+      sub.appendChild(techMeta);
 
       main.append(titleRow, sub);
 
@@ -1716,6 +1824,7 @@ function renderNetworkStatus() {
       dom['header-net-pill-text'].textContent = net.mode === 'offline' ? 'RETE · Offline' : 'CAMPO · Hotspot';
     }
   }
+  renderHeaderConnectionStatus();
 
   // Auto-select matching tab on first load before user manually taps a tab
   if (!net.userPickedTab && (net.mode === 'hotspot' || net.mode === 'client')) {
@@ -2639,13 +2748,33 @@ function bindEvents() {
   // Quick Catalog Jump
   dom['btn-change-target'].addEventListener('click', () => switchView('view-catalog'));
 
-  // Header Dimmer Quick Cycle (100 -> 60 -> 35 -> 15 -> 100)
-  dom['btn-header-dimmer'].addEventListener('click', () => {
-    const cur = state.config.brightness;
-    const next = cur > 70 ? 60 : cur > 40 ? 35 : cur > 20 ? 15 : 100;
-    applyBrightness(next);
-    saveBrightness(next);
-  });
+  // Header UI Mode Toggle (Osservatore / Tecnico)
+  if (dom['btn-mode-observer']) {
+    dom['btn-mode-observer'].addEventListener('click', () => applyUiMode('observer'));
+  }
+  if (dom['btn-mode-tech']) {
+    dom['btn-mode-tech'].addEventListener('click', () => applyUiMode('tech'));
+  }
+
+  // Header Connection Icon -> Jump to Setup Network Card
+  if (dom['header-conn-status']) {
+    dom['header-conn-status'].addEventListener('click', () => {
+      switchView('view-setup');
+      if (dom['card-network']) {
+        dom['card-network'].scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    });
+  }
+
+  // Setup: Dimmer Quick Cycle (100 -> 60 -> 35 -> 15 -> 100)
+  if (dom['btn-header-dimmer']) {
+    dom['btn-header-dimmer'].addEventListener('click', () => {
+      const cur = state.config.brightness;
+      const next = cur > 70 ? 60 : cur > 40 ? 35 : cur > 20 ? 15 : 100;
+      applyBrightness(next);
+      saveBrightness(next);
+    });
+  }
 
   // Banner Retry / Simulator
   dom['btn-banner-retry'].addEventListener('click', () => {
@@ -2991,6 +3120,7 @@ function resetMotorDisconnected(reason = 'StarDrive non connesso') {
   state.motor.statusMessage = reason;
   state.motor.tracking.enabled = false;
   renderMotorUi();
+  renderHeaderConnectionStatus();
 }
 
 function handleMotorStatusMessage(msg) {
@@ -3017,6 +3147,7 @@ function handleMotorStatusMessage(msg) {
   if (msg.transport) m.transport = msg.transport;
   m.busy = false;
   renderMotorUi();
+  renderHeaderConnectionStatus();
 }
 
 function handleMotorAckMessage(msg) {
@@ -3050,6 +3181,7 @@ function handleMotorErrorMessage(msg) {
     if (dom['motor-setup-badge']) dom['motor-setup-badge'].textContent = 'ERRORE';
   }
   renderMotorUi();
+  renderHeaderConnectionStatus();
 }
 
 function showMotorSetupFeedback(text, isError = false) {
@@ -3366,6 +3498,7 @@ async function runSimulatedJoystickMove(dAz, dAlt) {
   state.motor.progress.rem_alt = 0;
   state.motor.statusMessage = 'Movimento joystick completato';
   renderMotorUi();
+  renderHeaderConnectionStatus();
 }
 
 function triggerMotorGotoStart() {
@@ -3561,6 +3694,7 @@ function initSimulatedStarDrive() {
   state.motor.transport = { transport: 'simulated', port: 'sim://stardrive-esp32' };
   hydrateMotorConfigInputs();
   renderMotorUi();
+  renderHeaderConnectionStatus();
 }
 
 function stopSimulatedStarDrive() {
@@ -3582,6 +3716,7 @@ function stopSimulatedMotorMotion(reason) {
   state.motor.statusMessage = reason || 'Fermato';
   state.motor.lastError = null;
   renderMotorUi();
+  renderHeaderConnectionStatus();
 }
 
 function computeSimTrackingRates(target) {
@@ -3914,7 +4049,12 @@ function registerServiceWorker() {
 }
 
 function hydrateSetupInputs() {
-  dom['app-version-badge'].textContent = APP_VERSION;
+  if (dom['app-version-badge']) dom['app-version-badge'].textContent = APP_VERSION;
+  try {
+    applyUiMode(localStorage.getItem('starfinder_ui_mode') === 'tech' ? 'tech' : 'observer');
+  } catch (_err) {
+    applyUiMode('observer');
+  }
   applyBrightness(state.config.brightness);
   try {
     const savedRedShift = localStorage.getItem('starfinder_red_shift');
@@ -3980,6 +4120,7 @@ function init() {
   refreshSampleSkyImages({ silent: true });
   refreshStarDriveStatus({ silent: true });
   renderMotorUi();
+  renderHeaderConnectionStatus();
 }
 
 document.addEventListener('DOMContentLoaded', init);

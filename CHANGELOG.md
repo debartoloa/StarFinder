@@ -4,6 +4,16 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
 
 ## [Unreleased]
 
+## [v0.5.8] - 2026-12-17
+
+### Changed
+- **Header Sticky a Riga Singola, Icona Rete SVG Dinamica & Doppia Modalità `Osservatore` / `Tecnico` (`pwa-client/`):**
+  - Riorganizzato `<header class="app-header">` in una singola riga fissa (`position: sticky; top: 0; z-index: 1000;`, `backdrop-filter: blur(8px)` e `scroll-padding-top` su `html`): logo + `StarFinder` (con badge versione `.tech-only`) a sinistra, icona SVG dinamica di stato connessione + toggle **`Osservatore` / `Tecnico`** a destra.
+  - Spostati nella scheda **Setup** i controlli rapidi di luminosità (`#btn-header-dimmer`), Wake Lock (`#btn-header-wakelock`), pillola rete dettagliata (`#btn-header-net-pill`) e badge FSM (`#fsm-badge`).
+  - Sostituito il testo `"OK"` con 4 icone SVG inline dinamiche in `#header-conn-status` (Wi-Fi Client, Hotspot `StarFinder-AP`, Ethernet `eth0`, Wi-Fi barrato + badge rosso `ERROR`) dotate di `title`/`aria-label` espliciti.
+  - Introdotta la modalità globale **`Osservatore`** (predefinita, interfaccia semplificata) vs **`Tecnico`** (diagnostica completa) persistita in `localStorage` (`starfinder_ui_mode`) con regola `.mode-observer .tech-only { display: none !important; }` e applicata su header, Push-To, Catalogo, Live e Setup.
+  - Aggiornata la cache del Service Worker a `starfinder-v0.5.8`.
+
 ## [v0.5.7] - 2026-12-16
 
 ### Added
