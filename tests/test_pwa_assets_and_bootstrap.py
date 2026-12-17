@@ -132,6 +132,11 @@ def test_pwa_manifest_icons_and_wakelock() -> None:
     assert "auto-allineato" not in html_lower, "index.html non deve mostrare 'AUTO-ALLINEATO' al boot!"
     assert 'id="align-status-text" class="mini-badge hidden"' in html, "Badge align-status-text deve essere nascosto al boot!"
 
+    # Verify discrete 3-step Red Night Vision segmented control (0% / 50% / 100%)
+    for token in ('id="red-shift-segmented"', 'data-red-shift="0"', 'data-red-shift="50"', 'data-red-shift="100"', 'normalizeNightVisionMix'):
+        assert token in html, f"Controllo discreto Filtro Rosso mancante in index.html: {token}"
+    assert 'id="slider-red-shift"' not in html, "Vecchio slider continuo slider-red-shift ancora presente in index.html!"
+
     print("[OK] Manifest PWA, icone HD (SVG + 180/192/512/maskable PNG), Service Worker, Wake Lock e boot neutro allineamento verificati.")
 
 

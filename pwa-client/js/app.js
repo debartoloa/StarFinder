@@ -33,7 +33,7 @@ import {
   getDefaultWsUrl,
 } from './storage.js';
 
-export const APP_VERSION = 'v0.5.14';
+export const APP_VERSION = 'v0.5.15';
 
 /**
  * Explicit Finite State Machine (FSM)
@@ -333,7 +333,7 @@ function cacheDom() {
     'btn-loc-apply',
     'slider-brightness',
     'val-brightness',
-    'slider-red-shift',
+    'red-shift-segmented',
     'val-red-shift',
     'toggle-wakelock',
     'wakelock-status',
@@ -3171,21 +3171,27 @@ function bindEvents() {
     saveBrightness(Number(e.target.value));
   });
 
-  // Setup: Night Vision Pure-Red Filter Slider (0% amber -> 100% pure OLED red)
-  if (dom['slider-red-shift']) {
-    const onRedShiftInput = (val) => {
-      const clamped = clamp(Math.round(Number(val)), 0, 100);
+  // Setup: Night Vision Pure-Red Filter Segmented Control (discrete 0% / 50% / 100%)
+  if (dom['red-shift-segmented']) {
+    const applyRedShiftStep = (val) => {
+      const normalized =
+        typeof window.normalizeNightVisionMix === 'function'
+          ? window.normalizeNightVisionMix(val)
+          : Math.round(clamp(Number(val) || 0, 0, 100) / 50) * 50;
       if (typeof window.applyNightVisionMix === 'function') {
-        window.applyNightVisionMix(clamped);
+        window.applyNightVisionMix(normalized);
       }
       try {
-        localStorage.setItem('starfinder_red_shift', String(clamped));
+        localStorage.setItem('starfinder_red_shift', String(normalized));
       } catch (_err) {
         // Ignore storage quota/privacy mode errors
       }
     };
-    dom['slider-red-shift'].addEventListener('input', (e) => onRedShiftInput(e.target.value));
-    dom['slider-red-shift'].addEventListener('change', (e) => onRedShiftInput(e.target.value));
+    dom['red-shift-segmented'].addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-red-shift]');
+      if (!btn) return;
+      applyRedShiftStep(btn.getAttribute('data-red-shift'));
+    });
   }
 
   // Setup: Wake Lock (Setup toggle + Header quick toggle + first tap & visibilitychange)
@@ -4398,8 +4404,16 @@ function hydrateSetupInputs() {
   applyBrightness(state.config.brightness);
   try {
     const savedRedShift = localStorage.getItem('starfinder_red_shift');
+    const rawShift = savedRedShift !== null && savedRedShift !== '' ? Number(savedRedShift) : 0;
+    const normalizedShift =
+      typeof window.normalizeNightVisionMix === 'function'
+        ? window.normalizeNightVisionMix(rawShift)
+        : Math.round(clamp(Number.isFinite(rawShift) ? rawShift : 0, 0, 100) / 50) * 50;
+    if (savedRedShift !== null && String(normalizedShift) !== savedRedShift) {
+      localStorage.setItem('starfinder_red_shift', String(normalizedShift));
+    }
     if (typeof window.applyNightVisionMix === 'function') {
-      window.applyNightVisionMix(savedRedShift !== null ? Number(savedRedShift) : 0);
+      window.applyNightVisionMix(normalizedShift);
     }
   } catch (_err) {
     if (typeof window.applyNightVisionMix === 'function') window.applyNightVisionMix(0);

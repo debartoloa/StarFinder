@@ -4,6 +4,14 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
 
 ## [Unreleased]
 
+## [v0.5.15] - 2026-12-17
+
+### Changed
+- **Filtro Rosso / Visione Notturna semplificato a 3 posizioni discrete (`0%` / `50%` / `100%`) (`pwa-client/`):**
+  - Sostituito lo slider continuo `#slider-red-shift` nella scheda **Setup** con un controllo segmentato a 3 pulsanti touch-friendly (`0% Spento`, `50% Intermedio`, `100% Rosso Puro`) con evidenziazione attiva coerente con il tema OLED notturno.
+  - Aggiunta la normalizzazione automatica `normalizeNightVisionMix()` al boot (sia nello script inline anti-flash di `index.html` sia in `app.js`): eventuali vecchi valori intermedi salvati in `localStorage` (`starfinder_red_shift`, es. `35` o `72`) vengono arrotondati automaticamente al valore più vicino tra `0`, `50` e `100`.
+  - Aggiornata la cache del Service Worker a `starfinder-v0.5.15`.
+
 ## [v0.5.14] - 2026-12-17
 
 ### Fixed
