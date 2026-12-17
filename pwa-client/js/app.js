@@ -33,7 +33,7 @@ import {
   getDefaultWsUrl,
 } from './storage.js';
 
-export const APP_VERSION = 'v0.5.10';
+export const APP_VERSION = 'v0.5.11';
 
 /**
  * Explicit Finite State Machine (FSM)
@@ -463,6 +463,15 @@ function transitionTo(nextState, context = {}) {
   return true;
 }
 
+function syncFixedHeaderOffset() {
+  const header = document.querySelector('.app-header');
+  if (!header) return;
+  const h = Math.ceil(header.getBoundingClientRect().height);
+  if (h > 0) {
+    document.documentElement.style.setProperty('--header-offset', `${h}px`);
+  }
+}
+
 function applyUiMode(mode) {
   const normalized = mode === 'tech' ? 'tech' : 'observer';
   const isTech = normalized === 'tech';
@@ -492,6 +501,7 @@ function applyUiMode(mode) {
     });
     renderCatalogList();
   }
+  syncFixedHeaderOffset();
 }
 
 function renderHeaderConnectionStatus() {
@@ -2854,6 +2864,7 @@ function handleLivePreviewTelemetry(msg) {
 function switchView(viewId) {
   const prevView = state.activeView;
   state.activeView = viewId;
+  window.scrollTo(0, 0);
   document.querySelectorAll('.view').forEach((sec) => {
     sec.classList.toggle('active', sec.id === viewId);
   });
@@ -4272,6 +4283,8 @@ function init() {
   refreshStarDriveStatus({ silent: true });
   renderMotorUi();
   renderHeaderConnectionStatus();
+  syncFixedHeaderOffset();
+  window.addEventListener('resize', syncFixedHeaderOffset);
 }
 
 document.addEventListener('DOMContentLoaded', init);

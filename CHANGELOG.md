@@ -4,6 +4,14 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
 
 ## [Unreleased]
 
+## [v0.5.11] - 2026-12-17
+
+### Fixed
+- **Header superiore realmente fisso (`position: fixed`) & compensazione dinamica altezza (`pwa-client/`):**
+  - Convertito `.app-header` da `position: sticky` (bloccato da `overflow-x: hidden` su `html`/`body`/`#app-container`) a `position: fixed; top: 0; left: 0; right: 0; z-index: 1000;` con sfondo opaco `rgb(var(--bg-page-rgb))` coerente con Red Night Vision e `env(safe-area-inset-top)`.
+  - Aggiunta compensazione dinamica `--header-offset` (`syncFixedHeaderOffset()` su init/resize/cambio modalità) applicata a `#app-container` (`padding-top`) e `html` (`scroll-padding-top`), con reset scroll al cambio scheda.
+  - Aggiornata la cache del Service Worker a `starfinder-v0.5.11`.
+
 ## [v0.5.10] - 2026-12-17
 
 ### Changed
