@@ -33,7 +33,7 @@ import {
   getDefaultWsUrl,
 } from './storage.js';
 
-export const APP_VERSION = 'v0.5.9';
+export const APP_VERSION = 'v0.5.10';
 
 /**
  * Explicit Finite State Machine (FSM)
@@ -245,7 +245,9 @@ function cacheDom() {
     'target-title',
     'target-meta',
     'target-thumb',
+    'btn-clear-target',
     'btn-change-target',
+    'btn-pushto-no-target',
     'target-alt-val',
     'target-az-val',
     'total-sep-val',
@@ -1168,20 +1170,38 @@ function renderPushToHud() {
   const now = new Date();
   const { lat, lon } = state.config.location;
 
-  // Target info & Alt/Az
+  // Target info & Alt/Az (never auto-overwritten by Plate Solver)
   let targetAltAz = null;
-  if (state.activeTarget) {
+  const hasTarget = Boolean(state.activeTarget);
+  if (dom['btn-clear-target']) dom['btn-clear-target'].classList.toggle('hidden', !hasTarget);
+  if (dom['btn-pushto-no-target']) dom['btn-pushto-no-target'].classList.toggle('hidden', hasTarget);
+
+  if (hasTarget) {
     const t = state.activeTarget;
     dom['target-title'].textContent = `${t.name} · ${t.commonName}`;
     dom['target-meta'].textContent = `${t.type} · ${t.constellation} · Mag ${t.mag.toFixed(1)}`;
-    if (dom['target-thumb'] && state.lastTargetThumbId !== t.id) {
-      state.lastTargetThumbId = t.id;
-      dom['target-thumb'].innerHTML = getCatalogThumbnailInnerHTML(t);
+    if (dom['target-thumb']) {
+      dom['target-thumb'].classList.remove('hidden');
+      if (state.lastTargetThumbId !== t.id) {
+        state.lastTargetThumbId = t.id;
+        dom['target-thumb'].innerHTML = getCatalogThumbnailInnerHTML(t);
+      }
     }
     targetAltAz = raDecToAltAz(t.ra, t.dec, lat, lon, now);
     dom['target-alt-val'].textContent = formatDeg(targetAltAz.alt, 1);
     dom['target-az-val'].textContent = formatDeg(targetAltAz.az, 1);
     dom['target-horizon-warn'].classList.toggle('hidden', targetAltAz.alt >= 0);
+  } else {
+    state.lastTargetThumbId = null;
+    dom['target-title'].textContent = 'Nessun obiettivo selezionato';
+    dom['target-meta'].textContent = 'Scegli un oggetto nel Catalogo per avviare la guida.';
+    if (dom['target-thumb']) dom['target-thumb'].classList.add('hidden');
+    dom['target-alt-val'].textContent = '--°';
+    dom['target-az-val'].textContent = '--°';
+    dom['total-sep-val'].textContent = "--° --'";
+    dom['summary-daz'].textContent = "--° --'";
+    dom['summary-dalt'].textContent = "--° --'";
+    dom['target-horizon-warn'].classList.add('hidden');
   }
 
   // Calibration status (Observer-friendly + technical offset in .tech-only)
@@ -1241,7 +1261,7 @@ function renderPushToHud() {
     dom['summary-daz'].textContent = "--° --'";
     dom['summary-dalt'].textContent = "--° --'";
     dom['reticle-status-text'].textContent = state.telemetry && !state.telemetry.solved ? 'NO SOLVE' : 'IN ATTESA';
-    dom['reticle-box'].classList.remove('on-target');
+    dom['reticle-box'].classList.remove('on-target', 'in-target');
     clearArrows();
     return;
   }
@@ -1256,7 +1276,12 @@ function renderPushToHud() {
   dom['tele-alt'].textContent = formatDeg(scopeAltAz.alt, 2);
   dom['tele-az'].textContent = formatDeg(scopeAltAz.az, 2);
 
-  if (!targetAltAz) return;
+  if (!targetAltAz) {
+    dom['reticle-box'].classList.remove('on-target', 'in-target');
+    dom['reticle-status-text'].textContent = 'ALLINEATO';
+    clearArrows();
+    return;
+  }
 
   const dAzVal = deltaAz(scopeAltAz.az, targetAltAz.az);
   const dAltVal = deltaAlt(scopeAltAz.alt, targetAltAz.alt);
@@ -1297,6 +1322,7 @@ function renderPushToHud() {
 
   const onTarget = sep < ON_TARGET_THRESHOLD_DEG;
   dom['reticle-box'].classList.toggle('on-target', onTarget);
+  dom['reticle-box'].classList.toggle('in-target', onTarget);
   dom['reticle-status-text'].textContent = onTarget
     ? 'IN TARGET'
     : formatDegArcmin(sep, false);
@@ -1575,20 +1601,7 @@ function refreshCatalogData() {
 
 function pickInitialTarget() {
   refreshCatalogData();
-  const now = new Date();
-  const { lat, lon } = state.config.location;
-  const preferredIds = ['M42', 'M31', 'M45', 'M13', 'JUPITER', 'HIP11767'];
-  for (const id of preferredIds) {
-    const obj = state.catalog.find((o) => o.id === id);
-    if (obj) {
-      const pos = raDecToAltAz(obj.ra, obj.dec, lat, lon, now);
-      if (pos.alt > 10) {
-        state.activeTarget = obj;
-        return;
-      }
-    }
-  }
-  state.activeTarget = state.catalog.find((o) => o.id === 'HIP11767') || state.catalog[0];
+  state.activeTarget = null;
 }
 
 function getCatalogThumbnailInnerHTML(item) {
@@ -2871,8 +2884,20 @@ function bindEvents() {
     btn.addEventListener('click', () => switchView(btn.dataset.view));
   });
 
-  // Quick Catalog Jump
+  // Quick Catalog Jump & Clear Target
   dom['btn-change-target'].addEventListener('click', () => switchView('view-catalog'));
+  if (dom['btn-pushto-no-target']) {
+    dom['btn-pushto-no-target'].addEventListener('click', () => switchView('view-catalog'));
+  }
+  if (dom['btn-clear-target']) {
+    dom['btn-clear-target'].addEventListener('click', () => {
+      state.activeTarget = null;
+      state.lastTargetThumbId = null;
+      renderPushToHud();
+      renderMotorUi();
+      renderCatalogList();
+    });
+  }
 
   // Header UI Mode Toggle (Osservatore / Tecnico)
   if (dom['btn-mode-observer']) {

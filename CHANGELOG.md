@@ -4,6 +4,15 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
 
 ## [Unreleased]
 
+## [v0.5.10] - 2026-12-17
+
+### Changed
+- **Separazione netta tra "Stai inquadrando" e "Obiettivo (Target)" & Stato Neutro in Push-To (`pwa-client/`):**
+  - L'auto-allineamento dal Plate Solver aggiorna esclusivamente la posizione corrente (`Stai inquadrando:` + IMU/mirino) senza mai selezionare o sovrascrivere automaticamente `state.activeTarget`.
+  - Avvio pulito con nessun obiettivo preselezionato (`state.activeTarget = null`) e pulsante `Azzera` (`#btn-clear-target`) quando un target è attivo.
+  - Con nessun obiettivo selezionato, la Guida Direzionale resta in stato neutro (niente `IN TARGET`, nessuna freccia attiva) e mostra l'invito cliccabile `"Nessun obiettivo selezionato — Scegli un oggetto nel Catalogo"` (`#btn-pushto-no-target`), continuando ad aggiornare in tempo reale `Stai inquadrando:` e la pulsazione del mirino (con cooldown 3 s).
+  - Aggiornata la cache del Service Worker a `starfinder-v0.5.10`.
+
 ## [v0.5.9] - 2026-12-17
 
 ### Added
