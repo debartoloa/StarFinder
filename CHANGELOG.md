@@ -4,6 +4,14 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
 
 ## [Unreleased]
 
+## [v0.5.12] - 2026-12-17
+
+### Changed
+- **Auto-ripristino 3 secondi & isolamento Push-To per la Modalità Test Immagine (`pwa-client/js/app.js`):**
+  - Dopo ogni solve o errore/timeout in Modalità Test Immagine, mostra il risultato in Live con badge `TEST` per **`3000 ms`** e ripristina automaticamente la camera live (`restoreLiveCameraSource`), annullando il timer se l'utente clicca manualmente `Torna a Camera` o avvia un nuovo test.
+  - Isolata la scheda **Push-To**: i pacchetti `test_image` non sovrascrivono più lo stato reale di allineamento (`state.telemetry`, badge `Posizione sincronizzata`, pulsazione mirino).
+  - Aggiornata la cache del Service Worker a `starfinder-v0.5.12`.
+
 ## [v0.5.11] - 2026-12-17
 
 ### Fixed

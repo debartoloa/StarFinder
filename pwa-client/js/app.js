@@ -33,7 +33,7 @@ import {
   getDefaultWsUrl,
 } from './storage.js';
 
-export const APP_VERSION = 'v0.5.11';
+export const APP_VERSION = 'v0.5.12';
 
 /**
  * Explicit Finite State Machine (FSM)
@@ -132,6 +132,7 @@ const state = {
     testSolveTimeoutMs: 12000,
     samples: [],
     busy: false,
+    autoRestoreTimer: null,
   },
 
   // Live Camera Preview & Plate Solver Debug tab
@@ -1114,6 +1115,23 @@ function maybeTriggerReticleAutoAlignPulse(tele) {
 }
 
 function handleTelemetryMessage(msg) {
+  const isTestImageMsg = msg.camera_source === 'test_image' || msg.mode === 'test_image';
+
+  if (msg.camera_source === 'camera' || msg.camera_source === 'test_image') {
+    state.cameraSource.source = msg.camera_source;
+    state.cameraSource.testImageName = msg.test_image_name || null;
+    renderCameraSourceUi();
+  }
+
+  // Test Image Mode isolation: never overwrite real Push-To alignment / IMU / reticle state
+  if (isTestImageMsg) {
+    if (msg.preview_frame || msg.solver_debug || msg.constellation !== undefined) {
+      handleLivePreviewTelemetry(msg);
+    }
+    renderHeaderConnectionStatus();
+    return;
+  }
+
   state.telemetry = {
     solved: Boolean(msg.solved),
     ra: Number(msg.ra),
@@ -1150,11 +1168,6 @@ function handleTelemetryMessage(msg) {
     state.cameraProfile.fovRange =
       msg.camera_profile === 'fov77' ? '66°–88°' : msg.camera_profile === 'fov30' ? '15°–40°' : '50°–65°';
     renderCameraProfile();
-  }
-  if (msg.camera_source === 'camera' || msg.camera_source === 'test_image') {
-    state.cameraSource.source = msg.camera_source;
-    state.cameraSource.testImageName = msg.test_image_name || null;
-    renderCameraSourceUi();
   }
   if (msg.preview_frame || msg.solver_debug || msg.constellation !== undefined) {
     handleLivePreviewTelemetry(msg);
@@ -2822,7 +2835,11 @@ function handleLivePreviewTelemetry(msg) {
       dom['live-placeholder'].classList.add('hidden');
     }
     if (dom['live-status-badge']) {
-      dom['live-status-badge'].textContent = msg.mode === 'simulate' ? 'LIVE (SIM)' : 'LIVE';
+      if (msg.camera_source === 'test_image' || msg.mode === 'test_image') {
+        dom['live-status-badge'].textContent = 'TEST';
+      } else {
+        dom['live-status-badge'].textContent = msg.mode === 'simulate' ? 'LIVE (SIM)' : 'LIVE';
+      }
     }
   }
 
@@ -4093,6 +4110,26 @@ async function refreshSampleSkyImages({ silent = false } = {}) {
   }
 }
 
+// Isolated auto-restore for Test Image Mode (3s after solve/error -> back to live camera)
+const TEST_IMAGE_AUTO_RESTORE_MS = 3000;
+
+function cancelTestImageAutoRestore() {
+  if (state.cameraSource.autoRestoreTimer) {
+    clearTimeout(state.cameraSource.autoRestoreTimer);
+    state.cameraSource.autoRestoreTimer = null;
+  }
+}
+
+function scheduleTestImageAutoRestore() {
+  cancelTestImageAutoRestore();
+  state.cameraSource.autoRestoreTimer = setTimeout(() => {
+    state.cameraSource.autoRestoreTimer = null;
+    if (state.cameraSource.source === 'test_image') {
+      restoreLiveCameraSource({ auto: true });
+    }
+  }, TEST_IMAGE_AUTO_RESTORE_MS);
+}
+
 function _applyTestImageResult(data) {
   if (data.camera_source) {
     state.cameraSource.source = data.camera_source.source || 'test_image';
@@ -4104,19 +4141,21 @@ function _applyTestImageResult(data) {
   }
   renderCameraSourceUi();
   if (tel && tel.solved) {
+    const constTxt = tel.constellation ? ` · ${tel.constellation}` : '';
     const raTxt = formatRA(tel.ra);
     const decTxt = formatDec(tel.dec);
     setTestImageFeedback(
-      `Plate Solve riuscito (${tel.stars} stelle, ${tel.matches} match, ${tel.solve_ms} ms): RA ${raTxt} · Dec ${decTxt}. Ora puoi usare Sync / DRIVE TO.`,
+      `[TEST] Plate Solve riuscito (${tel.stars} stelle, ${tel.matches} match, ${tel.solve_ms} ms${constTxt}): RA ${raTxt} · Dec ${decTxt}. Ripristino Camera Live tra 3s...`,
       false
     );
   } else {
     const errReason = (tel && tel.error) || 'nessuna corrispondenza stellare (verifica FOV / DB caricato).';
     setTestImageFeedback(
-      `Immagine caricata (${state.cameraSource.testImageName}), ma Plate Solve non agganciato: ${errReason}`,
+      `[TEST] Immagine caricata (${state.cameraSource.testImageName}), ma Plate Solve non agganciato: ${errReason} Ripristino Camera Live tra 3s...`,
       true
     );
   }
+  scheduleTestImageAutoRestore();
 }
 
 async function loadSelectedSampleSky() {
@@ -4126,6 +4165,7 @@ async function loadSelectedSampleSky() {
     setTestImageFeedback('Seleziona prima un file immagine dal menu a discesa.', true);
     return;
   }
+  cancelTestImageAutoRestore();
   state.cameraSource.busy = true;
   renderCameraSourceUi();
   setTestImageFeedback(`Caricamento e Plate Solving di "${sample}" in corso...`, false);
@@ -4139,6 +4179,7 @@ async function loadSelectedSampleSky() {
     _applyTestImageResult(data);
   } catch (err) {
     setTestImageFeedback(`Errore caricamento immagine test: ${err.message}`, true);
+    if (state.cameraSource.source === 'test_image') scheduleTestImageAutoRestore();
   } finally {
     state.cameraSource.busy = false;
     renderCameraSourceUi();
@@ -4146,6 +4187,7 @@ async function loadSelectedSampleSky() {
 }
 
 async function uploadTestSkyFile(file) {
+  cancelTestImageAutoRestore();
   state.cameraSource.busy = true;
   renderCameraSourceUi();
   setTestImageFeedback(`Upload e Plate Solving di "${file.name}" in corso...`, false);
@@ -4165,16 +4207,21 @@ async function uploadTestSkyFile(file) {
     _applyTestImageResult(data);
   } catch (err) {
     setTestImageFeedback(`Errore upload immagine test: ${err.message}`, true);
+    if (state.cameraSource.source === 'test_image') scheduleTestImageAutoRestore();
   } finally {
     state.cameraSource.busy = false;
     renderCameraSourceUi();
   }
 }
 
-async function restoreLiveCameraSource() {
+async function restoreLiveCameraSource({ auto = false } = {}) {
+  cancelTestImageAutoRestore();
   state.cameraSource.busy = true;
   renderCameraSourceUi();
-  setTestImageFeedback('Ripristino sorgente Camera Live in corso...', false);
+  setTestImageFeedback(
+    auto ? 'Fine anteprima test (3s): ripristino Camera Live...' : 'Ripristino sorgente Camera Live in corso...',
+    false
+  );
   try {
     const data = await apiFetchJson(
       '/api/camera/source',
