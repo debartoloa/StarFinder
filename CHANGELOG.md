@@ -4,6 +4,15 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
 
 ## [Unreleased]
 
+## [v0.5.13] - 2026-12-17
+
+### Fixed
+- **Opzione `Real-Time Capture (Camera Live)` di default, funzione unica `returnToLiveCapture()` (3s) & protezione allineamento reale (`pi-server/ws_server.py`, `pwa-client/`):**
+  - Aggiunta `Real-Time Capture (Camera Live)` (`value="live"`) come prima voce predefinita del selettore `#select-sample-sky`, disabilitando `Risolvi Sample` quando è attiva la cattura reale.
+  - Consolidato il ritorno alla camera live nella funzione unica `returnToLiveCapture()` (richiamata sia dal timer 3 s sia dal pulsante manuale `Torna a Camera`): invia esplicitamente `source: "live"` / `exit_test_mode: true` al backend, riporta il menu a tendina su `"live"`, nasconde il banner test e pulisce overlay/pannello risolto del test.
+  - Protetto il backend (`ws_server.py`): quando la sorgente attiva è `test_image`, il solver non sovrascrive `_last_valid_solve`, `_imu_anchor` o `last_auto_align_ts` e imposta `auto_aligned: False`.
+  - Aggiornata la cache del Service Worker a `starfinder-v0.5.13`.
+
 ## [v0.5.12] - 2026-12-17
 
 ### Changed

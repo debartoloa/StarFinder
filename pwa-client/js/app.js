@@ -33,7 +33,7 @@ import {
   getDefaultWsUrl,
 } from './storage.js';
 
-export const APP_VERSION = 'v0.5.12';
+export const APP_VERSION = 'v0.5.13';
 
 /**
  * Explicit Finite State Machine (FSM)
@@ -3265,9 +3265,23 @@ function bindEvents() {
       sendWsJson({ type: 'SET_CAMERA', test_solve_timeout_ms: val });
     });
   }
+  if (dom['select-sample-sky']) {
+    dom['select-sample-sky'].addEventListener('change', () => {
+      const val = dom['select-sample-sky'].value;
+      if (val === 'live' && state.cameraSource.source === 'test_image') {
+        returnToLiveCapture({ auto: false });
+      } else {
+        renderCameraSourceUi();
+      }
+    });
+  }
   if (dom['btn-load-sample-sky']) dom['btn-load-sample-sky'].addEventListener('click', loadSelectedSampleSky);
-  if (dom['btn-camera-source-live']) dom['btn-camera-source-live'].addEventListener('click', restoreLiveCameraSource);
-  if (dom['btn-live-restore-camera']) dom['btn-live-restore-camera'].addEventListener('click', restoreLiveCameraSource);
+  if (dom['btn-camera-source-live']) {
+    dom['btn-camera-source-live'].addEventListener('click', () => returnToLiveCapture({ auto: false }));
+  }
+  if (dom['btn-live-restore-camera']) {
+    dom['btn-live-restore-camera'].addEventListener('click', () => returnToLiveCapture({ auto: false }));
+  }
   if (dom['input-test-sky-file']) {
     dom['input-test-sky-file'].addEventListener('change', (e) => {
       const file = e.target.files && e.target.files[0];
@@ -4065,7 +4079,8 @@ function renderCameraSourceUi() {
     dom['btn-camera-source-live'].disabled = state.cameraSource.busy;
   }
   if (dom['btn-load-sample-sky']) {
-    dom['btn-load-sample-sky'].disabled = state.cameraSource.busy;
+    const selVal = dom['select-sample-sky'] ? dom['select-sample-sky'].value : 'live';
+    dom['btn-load-sample-sky'].disabled = state.cameraSource.busy || !selVal || selVal === 'live';
   }
   if (dom['live-test-image-banner']) {
     dom['live-test-image-banner'].classList.toggle('hidden', !isTest);
@@ -4086,27 +4101,29 @@ async function refreshSampleSkyImages({ silent = false } = {}) {
       state.cameraSource.testImageName = data.test_image_name || null;
     }
     sel.innerHTML = '';
-    if (state.cameraSource.samples.length === 0) {
+    const liveOpt = document.createElement('option');
+    liveOpt.value = 'live';
+    liveOpt.textContent = 'Real-Time Capture (Camera Live)';
+    if (state.cameraSource.source !== 'test_image') liveOpt.selected = true;
+    sel.appendChild(liveOpt);
+
+    for (const item of state.cameraSource.samples) {
       const opt = document.createElement('option');
-      opt.value = '';
-      opt.textContent = 'Nessuna immagine trovata in tests/sample_sky/';
-      sel.appendChild(opt);
-    } else {
-      for (const item of state.cameraSource.samples) {
-        const opt = document.createElement('option');
-        opt.value = item.filename;
-        const fovTxt = item.fov_deg ? ` · ${item.fov_deg}°` : '';
-        opt.textContent = `${item.label || item.filename}${fovTxt}`;
-        if (item.filename === state.cameraSource.testImageName) opt.selected = true;
-        sel.appendChild(opt);
+      opt.value = item.filename;
+      const fovTxt = item.fov_deg ? ` · ${item.fov_deg}°` : '';
+      opt.textContent = `${item.label || item.filename}${fovTxt}`;
+      if (state.cameraSource.source === 'test_image' && item.filename === state.cameraSource.testImageName) {
+        opt.selected = true;
       }
+      sel.appendChild(opt);
     }
     renderCameraSourceUi();
   } catch (err) {
     if (!silent) {
       setTestImageFeedback(`Impossibile leggere tests/sample_sky/: ${err.message}`, true);
     }
-    sel.innerHTML = '<option value="">Server Raspberry Pi non raggiungibile</option>';
+    sel.innerHTML = '<option value="live" selected>Real-Time Capture (Camera Live)</option>';
+    renderCameraSourceUi();
   }
 }
 
@@ -4124,9 +4141,7 @@ function scheduleTestImageAutoRestore() {
   cancelTestImageAutoRestore();
   state.cameraSource.autoRestoreTimer = setTimeout(() => {
     state.cameraSource.autoRestoreTimer = null;
-    if (state.cameraSource.source === 'test_image') {
-      restoreLiveCameraSource({ auto: true });
-    }
+    returnToLiveCapture({ auto: true });
   }, TEST_IMAGE_AUTO_RESTORE_MS);
 }
 
@@ -4161,8 +4176,10 @@ function _applyTestImageResult(data) {
 async function loadSelectedSampleSky() {
   const sel = dom['select-sample-sky'];
   const sample = sel ? sel.value : '';
-  if (!sample) {
-    setTestImageFeedback('Seleziona prima un file immagine dal menu a discesa.', true);
+  if (!sample || sample === 'live') {
+    if (state.cameraSource.source === 'test_image') {
+      await returnToLiveCapture({ auto: false });
+    }
     return;
   }
   cancelTestImageAutoRestore();
@@ -4214,26 +4231,38 @@ async function uploadTestSkyFile(file) {
   }
 }
 
-async function restoreLiveCameraSource({ auto = false } = {}) {
+async function returnToLiveCapture({ auto = false } = {}) {
   cancelTestImageAutoRestore();
   state.cameraSource.busy = true;
+  state.cameraSource.source = 'camera';
+  state.cameraSource.testImageName = null;
+
+  // Reset dropdown to Real-Time Capture and clear test overlay/banner immediately
+  if (dom['select-sample-sky']) dom['select-sample-sky'].value = 'live';
+  if (dom['live-test-image-banner']) dom['live-test-image-banner'].classList.add('hidden');
+  if (dom['live-solved-panel']) dom['live-solved-panel'].classList.add('hidden');
+  state.live.lastDebug = null;
+  state.live.lastFieldContext = null;
+  drawLiveOverlay(null);
   renderCameraSourceUi();
+
   setTestImageFeedback(
-    auto ? 'Fine anteprima test (3s): ripristino Camera Live...' : 'Ripristino sorgente Camera Live in corso...',
+    auto ? 'Fine anteprima test (3s): ripristino Real-Time Capture...' : 'Ripristino Real-Time Capture (Camera Live) in corso...',
     false
   );
   try {
     const data = await apiFetchJson(
       '/api/camera/source',
-      { method: 'POST', body: JSON.stringify({ source: 'camera' }) },
+      { method: 'POST', body: JSON.stringify({ source: 'live', set_camera_mode: 'live', exit_test_mode: true }) },
       12000
     );
     state.cameraSource.source = 'camera';
     state.cameraSource.testImageName = null;
+    if (dom['select-sample-sky']) dom['select-sample-sky'].value = 'live';
     if (data.telemetry && data.telemetry.type === 'TELEMETRY') {
       handleTelemetryMessage(data.telemetry);
     }
-    setTestImageFeedback('Sorgente ripristinata su Camera Live.', false);
+    setTestImageFeedback('Sorgente ripristinata su Real-Time Capture (Camera Live).', false);
   } catch (err) {
     setTestImageFeedback(`Impossibile ripristinare la camera live: ${err.message}`, true);
   } finally {
@@ -4241,6 +4270,8 @@ async function restoreLiveCameraSource({ auto = false } = {}) {
     renderCameraSourceUi();
   }
 }
+
+const restoreLiveCameraSource = returnToLiveCapture;
 
 /* ==========================================================================
    Service Worker & Initialization

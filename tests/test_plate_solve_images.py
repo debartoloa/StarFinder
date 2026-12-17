@@ -201,24 +201,22 @@ def run_api_test_image_e2e() -> None:
             assert res["camera_source"]["source"] == "test_image", res
             assert res["telemetry"]["solved"] is True, res
             assert res["telemetry"]["alt"] is not None and res["telemetry"]["az"] is not None, res
-            assert res["telemetry"].get("auto_aligned") is True, res["telemetry"]
-            assert res["telemetry"].get("last_auto_align_ts") is not None, res["telemetry"]
+            assert res["telemetry"].get("auto_aligned") is False, "La modalità test_image non deve sovrascrivere auto_aligned reale!"
             assert res["telemetry"].get("constellation") == "Orione", res["telemetry"]
             assert res["telemetry"].get("constellation_abbr") == "Ori", res["telemetry"]
             assert (res["telemetry"].get("center_object") or {}).get("id") == "M42", res["telemetry"]
             assert len(res["telemetry"].get("field_objects") or []) >= 3, res["telemetry"]
             assert len(res["telemetry"].get("constellation_lines") or []) >= 1, res["telemetry"]
-            assert res["aligned"] is True, "L'immagine di test risolta deve sbloccare aligned=True!"
 
             # 4. Hot-switch profile to fov30 and verify DB range updates in memory without restart
             prof30 = _post_profile("fov30")
             assert prof30.get("ok") is True and prof30.get("active_profile") == "fov30", prof30
             assert prof30.get("fov_range") == "15°–40°", prof30
 
-            # 5. Restore live camera via POST /api/camera/source
+            # 5. Restore live camera via POST /api/camera/source (source='live' / exit_test_mode)
             req2 = urllib.request.Request(
                 f"http://{host}:{port}/api/camera/source",
-                data=json.dumps({"source": "camera"}).encode("utf-8"),
+                data=json.dumps({"source": "live", "set_camera_mode": "live", "exit_test_mode": True}).encode("utf-8"),
                 headers={"Content-Type": "application/json"},
                 method="POST",
             )

@@ -937,15 +937,21 @@ class StarFinderServer:
             return {"solved": False, "error": f"Errore plate solving: {exc}"}
 
         telemetry["false_matches"] = self.false_match_count
+        is_test_img = telemetry.get("camera_source") == "test_image"
         from_plate_solve = False
         if telemetry.get("solved") and not telemetry.get("slewing"):
             valid_solve, reject_reason = self._validate_plate_solve(telemetry)
             if valid_solve:
-                self._last_valid_solve = (float(telemetry["ra"]), float(telemetry["dec"]))
-                self.last_auto_align_ts = round(time.time(), 3)
-                telemetry["auto_aligned"] = True
-                telemetry["last_auto_align_ts"] = self.last_auto_align_ts
-                from_plate_solve = True
+                if is_test_img:
+                    # Never overwrite real telescope alignment / IMU anchor / last_auto_align_ts during test_image
+                    telemetry["auto_aligned"] = False
+                    telemetry["last_auto_align_ts"] = self.last_auto_align_ts
+                else:
+                    self._last_valid_solve = (float(telemetry["ra"]), float(telemetry["dec"]))
+                    self.last_auto_align_ts = round(time.time(), 3)
+                    telemetry["auto_aligned"] = True
+                    telemetry["last_auto_align_ts"] = self.last_auto_align_ts
+                    from_plate_solve = True
             else:
                 self.false_match_count += 1
                 telemetry["solved"] = False
@@ -992,16 +998,21 @@ class StarFinderServer:
             try:
                 telemetry = await asyncio.to_thread(self._run_one_cycle_sync)
                 telemetry["false_matches"] = self.false_match_count
+                is_test_img = telemetry.get("camera_source") == "test_image"
                 from_plate_solve = False
 
                 if telemetry.get("solved") and not telemetry.get("slewing"):
                     valid_solve, reject_reason = self._validate_plate_solve(telemetry)
                     if valid_solve:
-                        self._last_valid_solve = (float(telemetry["ra"]), float(telemetry["dec"]))
-                        self.last_auto_align_ts = round(time.time(), 3)
-                        telemetry["auto_aligned"] = True
-                        telemetry["last_auto_align_ts"] = self.last_auto_align_ts
-                        from_plate_solve = True
+                        if is_test_img:
+                            telemetry["auto_aligned"] = False
+                            telemetry["last_auto_align_ts"] = self.last_auto_align_ts
+                        else:
+                            self._last_valid_solve = (float(telemetry["ra"]), float(telemetry["dec"]))
+                            self.last_auto_align_ts = round(time.time(), 3)
+                            telemetry["auto_aligned"] = True
+                            telemetry["last_auto_align_ts"] = self.last_auto_align_ts
+                            from_plate_solve = True
                     else:
                         self.false_match_count += 1
                         logger.warning("%s (false_matches=%d)", reject_reason, self.false_match_count)
@@ -1550,8 +1561,8 @@ class StarFinderServer:
             return web.json_response({"ok": False, "error": "Camera non inizializzata."}, status=503)
         try:
             data = await request.json()
-            source = str(data.get("source", "camera")).strip().lower()
-            if source == "camera":
+            source = str(data.get("source") or data.get("set_camera_mode") or "camera").strip().lower()
+            if source in ("camera", "live") or bool(data.get("exit_test_mode")):
                 with self._solve_lock:
                     info = self.camera.clear_test_image()
                     if self.solver and self.solver.smoother:
