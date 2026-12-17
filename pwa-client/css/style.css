@@ -2472,6 +2472,87 @@ input[type="search"] {
   color: var(--amber-highlight);
 }
 
+/* Real-Time Push-To Sky Strip & Reticle Auto-Align Pulse */
+.pushto-sky-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--amber-border);
+  background: var(--amber-surface);
+}
+
+.pushto-sky-main {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.pushto-sky-kicker {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+
+#pushto-sky-now {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--amber-bright);
+  letter-spacing: 0.01em;
+}
+
+.reticle-align-caption {
+  position: absolute;
+  top: -6px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background-color: rgba(var(--accent-dark-rgb), 0.85);
+  border: 1px solid var(--amber-bright);
+  color: var(--amber-highlight);
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+
+.reticle-box.show-align-caption .reticle-align-caption {
+  opacity: 1;
+}
+
+@keyframes reticle-align-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(var(--accent-rgb), 0.55);
+  }
+  45% {
+    box-shadow: 0 0 18px 5px rgba(var(--accent-rgb), 0.42);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(var(--accent-rgb), 0);
+  }
+}
+
+.reticle-box.align-pulse {
+  border-radius: 50%;
+  animation: reticle-align-pulse 700ms ease-out 1;
+}
+
+.reticle-box.align-pulse .reticle-ring.outer,
+.reticle-box.align-pulse .reticle-ring.inner {
+  stroke: var(--amber-bright);
+  stroke-width: 2.2;
+}
+
 /* Bottom Δ Altitudine / Δ Azimut Bar */
 .delta-summary-row {
   display: grid;

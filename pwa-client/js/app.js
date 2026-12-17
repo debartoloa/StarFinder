@@ -33,7 +33,7 @@ import {
   getDefaultWsUrl,
 } from './storage.js';
 
-export const APP_VERSION = 'v0.5.8';
+export const APP_VERSION = 'v0.5.9';
 
 /**
  * Explicit Finite State Machine (FSM)
@@ -144,6 +144,15 @@ const state = {
     lastFieldContext: null,
   },
   lastTargetThumbId: null,
+  autoAlign: {
+    lastPulseAt: 0,
+    lastAlignTs: null,
+    lastConstellation: null,
+    lastRa: null,
+    lastDec: null,
+    pulseTimer: null,
+    captionTimer: null,
+  },
   sonar: {
     enabled: false,
     ctx: null,
@@ -254,8 +263,12 @@ function cacheDom() {
     'sonar-icon-off',
     'sonar-audio-label',
     'reticle-box',
+    'reticle-align-caption',
     'reticle-target-dot',
     'reticle-status-text',
+    'pushto-sky-strip',
+    'pushto-sky-now',
+    'pushto-align-state-badge',
     'summary-daz',
     'summary-dalt',
     'sim-slew-card',
@@ -949,6 +962,31 @@ function emitSimulatedTelemetry() {
 
   const eq = altAzToRaDec(rawAlt, rawAz, state.config.location.lat, state.config.location.lon, now);
 
+  // Identify nearest catalog object & constellation for simulated auto-alignment
+  if (!Array.isArray(state.catalog) || state.catalog.length === 0) {
+    refreshCatalogData();
+  }
+  let nearestObj = null;
+  let nearestSep = 999;
+  for (const obj of state.catalog) {
+    const sep = angularSeparation(eq.ra, eq.dec, obj.ra, obj.dec);
+    if (sep < nearestSep) {
+      nearestSep = sep;
+      nearestObj = obj;
+    }
+  }
+  const simConstAbbr = nearestObj ? nearestObj.constellation : null;
+  const simCenterObj =
+    nearestObj && nearestSep <= 18
+      ? {
+          id: nearestObj.id,
+          name: `${nearestObj.name} - ${nearestObj.commonName}`,
+          short_name: nearestObj.name,
+          type: nearestObj.type,
+          sep_deg: Number(nearestSep.toFixed(2)),
+        }
+      : null;
+
   handleTelemetryMessage({
     type: 'TELEMETRY',
     solved: true,
@@ -960,6 +998,11 @@ function emitSimulatedTelemetry() {
     exposure_ms: state.config.camera.exposure_ms,
     gain: state.config.camera.gain,
     mode: 'sim',
+    auto_aligned: true,
+    last_auto_align_ts: Date.now() / 1000,
+    constellation: simConstAbbr,
+    constellation_abbr: simConstAbbr,
+    center_object: simCenterObj,
   });
 }
 
@@ -1009,6 +1052,55 @@ function startSimAutoSlew() {
    Telemetry Processing & Push-To HUD Rendering
    ========================================================================== */
 
+function maybeTriggerReticleAutoAlignPulse(tele) {
+  if (!tele || !tele.solved || !Number.isFinite(tele.ra) || !Number.isFinite(tele.dec)) return;
+
+  const aa = state.autoAlign;
+  const nowMs = Date.now();
+  const elapsed = nowMs - aa.lastPulseAt;
+  const hasPrevPos = Number.isFinite(aa.lastRa) && Number.isFinite(aa.lastDec);
+  const moveDeg = hasPrevPos ? angularSeparation(aa.lastRa, aa.lastDec, tele.ra, tele.dec) : null;
+  const constChanged = Boolean(tele.constellation && tele.constellation !== aa.lastConstellation);
+  const movedFar = moveDeg !== null && moveDeg > 1.5;
+  const movedSlightly = moveDeg !== null && moveDeg > 0.15;
+
+  const shouldPulse =
+    aa.lastPulseAt === 0 ||
+    ((constChanged || movedFar) && elapsed >= 800) ||
+    (movedSlightly && elapsed >= 3000);
+
+  aa.lastAlignTs = tele.last_auto_align_ts ?? nowMs;
+  if (!shouldPulse) return;
+
+  aa.lastPulseAt = nowMs;
+  aa.lastConstellation = tele.constellation || aa.lastConstellation;
+  aa.lastRa = tele.ra;
+  aa.lastDec = tele.dec;
+
+  const box = dom['reticle-box'];
+  if (box) {
+    if (aa.pulseTimer) clearTimeout(aa.pulseTimer);
+    if (aa.captionTimer) clearTimeout(aa.captionTimer);
+    box.classList.remove('align-pulse');
+    void box.offsetWidth; // restart single CSS pulse animation
+    box.classList.add('align-pulse', 'show-align-caption');
+    aa.pulseTimer = setTimeout(() => {
+      box.classList.remove('align-pulse');
+      aa.pulseTimer = null;
+    }, 720);
+    aa.captionTimer = setTimeout(() => {
+      box.classList.remove('show-align-caption');
+      aa.captionTimer = null;
+    }, 1500);
+  }
+
+  try {
+    if (navigator.vibrate) navigator.vibrate(25);
+  } catch (_err) {
+    // Ignore unsupported or blocked haptics
+  }
+}
+
 function handleTelemetryMessage(msg) {
   state.telemetry = {
     solved: Boolean(msg.solved),
@@ -1022,8 +1114,20 @@ function handleTelemetryMessage(msg) {
     fov_deg: Number.isFinite(msg.fov_deg) ? msg.fov_deg : null,
     camera_profile: msg.camera_profile || null,
     mode: msg.mode || (state.fsm === AppState.SIMULATING ? 'sim' : 'live'),
+    constellation: msg.constellation || null,
+    constellation_abbr: msg.constellation_abbr || null,
+    center_object: msg.center_object || null,
+    auto_aligned: Boolean(msg.auto_aligned),
+    last_auto_align_ts: msg.last_auto_align_ts ?? null,
     receivedAt: Date.now(),
   };
+  if (
+    state.telemetry.solved &&
+    (msg.auto_aligned === true ||
+      (msg.last_auto_align_ts != null && msg.last_auto_align_ts !== state.autoAlign.lastAlignTs))
+  ) {
+    maybeTriggerReticleAutoAlignPulse(state.telemetry);
+  }
   if (!state.cameraProfile.busy && (msg.camera_profile === 'fov30' || msg.camera_profile === 'fov60' || msg.camera_profile === 'fov77')) {
     state.cameraProfile.active = msg.camera_profile;
     if (Number.isFinite(msg.fov_deg)) {
@@ -1080,16 +1184,38 @@ function renderPushToHud() {
     dom['target-horizon-warn'].classList.toggle('hidden', targetAltAz.alt >= 0);
   }
 
-  // Calibration status
+  // Calibration status (Observer-friendly + technical offset in .tech-only)
   const offset = state.config.offset;
-  dom['telemetry-cal-badge'].classList.toggle('hidden', !offset);
+  if (dom['telemetry-cal-badge']) dom['telemetry-cal-badge'].classList.toggle('hidden', !offset);
   dom['btn-align-reset'].disabled = !offset;
   if (offset) {
     dom['align-status-text'].textContent = `SYNC: ${offset.starName || '1-STELLA'}`;
-    dom['align-desc'].textContent = `Offset attivo: ΔAz ${formatDegArcmin(offset.dAz, true)} · ΔAlt ${formatDegArcmin(offset.dAlt, true)}`;
+    dom['align-desc'].innerHTML =
+      `Posizione sincronizzata. <span class="tech-only">Offset attivo: ΔAz ${formatDegArcmin(offset.dAz, true)} · ΔAlt ${formatDegArcmin(offset.dAlt, true)}</span>`;
+  } else if (state.telemetry && state.telemetry.solved) {
+    dom['align-status-text'].textContent = 'AUTO-ALLINEATO';
+    dom['align-desc'].textContent = 'Posizione sincronizzata automaticamente dal Plate Solver.';
   } else {
     dom['align-status-text'].textContent = 'NON ALLINEATO';
     dom['align-desc'].textContent = 'Centra l\'oggetto attivo nell\'oculare principale e premi Allinea per sincronizzare il cercatore.';
+  }
+
+  // Real-time Sky Identification Strip ("Stai inquadrando")
+  if (dom['pushto-sky-now'] && dom['pushto-align-state-badge']) {
+    if (state.telemetry && state.telemetry.solved) {
+      const cName = state.telemetry.constellation || state.telemetry.constellation_abbr || '';
+      const centerShort = state.telemetry.center_object?.short_name || state.telemetry.center_object?.id || '';
+      const skyLabel = cName && centerShort
+        ? `${cName} · ${centerShort}`
+        : (cName || centerShort || 'Campo stellare risolto');
+      dom['pushto-sky-now'].textContent = skyLabel;
+      dom['pushto-align-state-badge'].textContent = 'Posizione sincronizzata';
+      dom['pushto-align-state-badge'].classList.add('is-amber');
+    } else {
+      dom['pushto-sky-now'].textContent = 'In attesa di campo stellare...';
+      dom['pushto-align-state-badge'].textContent = 'IN ATTESA';
+      dom['pushto-align-state-badge'].classList.remove('is-amber');
+    }
   }
 
   // Solver strip

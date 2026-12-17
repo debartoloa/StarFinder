@@ -208,6 +208,7 @@ class StarFinderServer:
         )
         self._imu_anchor: Optional[Dict[str, float]] = None
         self._last_valid_solve: Optional[Tuple[float, float]] = None
+        self.last_auto_align_ts: Optional[float] = None
         self.manual_aligned: bool = False
         self.false_match_count: int = 0
         self._solve_task: Optional[asyncio.Task] = None
@@ -795,6 +796,12 @@ class StarFinderServer:
         """
         imu = self.imu.get_sample()
         payload["imu"] = imu
+        payload["auto_aligned"] = bool(from_plate_solve and payload.get("solved"))
+        payload.setdefault("last_auto_align_ts", self.last_auto_align_ts)
+        if not from_plate_solve and self.last_telemetry:
+            for key in ("constellation", "constellation_abbr", "center_object"):
+                if payload.get(key) is None and self.last_telemetry.get(key) is not None:
+                    payload[key] = self.last_telemetry.get(key)
         if not imu["present"] or (self.camera is not None and getattr(self.camera, "source", "camera") == "test_image"):
             payload.setdefault("slewing", False)
             payload.setdefault("slew_rate_dps", 0.0)
@@ -935,13 +942,21 @@ class StarFinderServer:
             valid_solve, reject_reason = self._validate_plate_solve(telemetry)
             if valid_solve:
                 self._last_valid_solve = (float(telemetry["ra"]), float(telemetry["dec"]))
+                self.last_auto_align_ts = round(time.time(), 3)
+                telemetry["auto_aligned"] = True
+                telemetry["last_auto_align_ts"] = self.last_auto_align_ts
                 from_plate_solve = True
             else:
                 self.false_match_count += 1
                 telemetry["solved"] = False
+                telemetry["auto_aligned"] = False
+                telemetry["last_auto_align_ts"] = self.last_auto_align_ts
                 telemetry["ra"] = None
                 telemetry["dec"] = None
                 telemetry["error"] = reject_reason
+        else:
+            telemetry["auto_aligned"] = False
+            telemetry["last_auto_align_ts"] = self.last_auto_align_ts
 
         telemetry = self._apply_imu_fusion(telemetry, from_plate_solve=from_plate_solve)
         light_snapshot = {
@@ -983,11 +998,16 @@ class StarFinderServer:
                     valid_solve, reject_reason = self._validate_plate_solve(telemetry)
                     if valid_solve:
                         self._last_valid_solve = (float(telemetry["ra"]), float(telemetry["dec"]))
+                        self.last_auto_align_ts = round(time.time(), 3)
+                        telemetry["auto_aligned"] = True
+                        telemetry["last_auto_align_ts"] = self.last_auto_align_ts
                         from_plate_solve = True
                     else:
                         self.false_match_count += 1
                         logger.warning("%s (false_matches=%d)", reject_reason, self.false_match_count)
                         telemetry["solved"] = False
+                        telemetry["auto_aligned"] = False
+                        telemetry["last_auto_align_ts"] = self.last_auto_align_ts
                         telemetry["ra"] = None
                         telemetry["dec"] = None
                         telemetry["roll"] = None
@@ -1005,6 +1025,9 @@ class StarFinderServer:
                                     else "SANITY_CHECK_ALT"
                                 )
                                 dbg["reasoning_steps"]["reason"] = str(reject_reason)
+                else:
+                    telemetry["auto_aligned"] = False
+                    telemetry["last_auto_align_ts"] = self.last_auto_align_ts
 
                 telemetry = self._apply_imu_fusion(
                     telemetry,

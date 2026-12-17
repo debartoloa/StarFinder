@@ -4,6 +4,15 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
 
 ## [Unreleased]
 
+## [v0.5.9] - 2026-12-17
+
+### Added
+- **Auto-Allineamento Automatico in Push-To, Identificazione Cielo & Pulsazione Mirino (`pi-server/ws_server.py`, `pwa-client/`):**
+  - Arricchita la telemetria backend con `auto_aligned` e `last_auto_align_ts` a ogni solve valido (con ri-ancoraggio automatico IMU in `_apply_imu_fusion()` e propagazione di `constellation`, `constellation_abbr` e `center_object` anche sui tick IMU).
+  - Aggiunta la barra **"Stai inquadrando:"** nella scheda **Push-To** con costellazione/oggetto al centro in tempo reale (es. `Orione · M42`) e stato `"Posizione sincronizzata"` (in modalità `Osservatore` i dettagli tecnici di offset `ΔAz`/`ΔAlt` restano nascosti in `.tech-only`).
+  - Aggiunta animazione CSS singola `@keyframes reticle-align-pulse` (~700 ms, coerente col tema notturno/Red Night Vision) e micro-didascalia `"Allineato"` (~1.5 s) sul mirino con cooldown anti-lampeggio (minimo 3 s da fermo o trigger immediato su cambio costellazione / spostamento `> 1.5°`) e vibrazione aptica opzionale (`25 ms`).
+  - Aggiornata la cache del Service Worker a `starfinder-v0.5.9`.
+
 ## [v0.5.8] - 2026-12-17
 
 ### Changed

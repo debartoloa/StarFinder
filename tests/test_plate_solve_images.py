@@ -201,6 +201,8 @@ def run_api_test_image_e2e() -> None:
             assert res["camera_source"]["source"] == "test_image", res
             assert res["telemetry"]["solved"] is True, res
             assert res["telemetry"]["alt"] is not None and res["telemetry"]["az"] is not None, res
+            assert res["telemetry"].get("auto_aligned") is True, res["telemetry"]
+            assert res["telemetry"].get("last_auto_align_ts") is not None, res["telemetry"]
             assert res["telemetry"].get("constellation") == "Orione", res["telemetry"]
             assert res["telemetry"].get("constellation_abbr") == "Ori", res["telemetry"]
             assert (res["telemetry"].get("center_object") or {}).get("id") == "M42", res["telemetry"]
