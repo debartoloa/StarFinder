@@ -37,8 +37,10 @@ desktop.ini
 *.csr
 *.p12
 *.pfx
+san.ext
 certs/
 ssl/
+starfinder-ca/
 pi-server/certs/
 pi-server/ssl/
 

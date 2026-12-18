@@ -86,7 +86,7 @@ NEW_VERSION="$(read_repo_version "${NEW_REV}")"
 
 # Ripristina permessi di esecuzione sugli script principali
 chmod +x "${REPO_DIR}/update.sh" "${REPO_DIR}/install.sh" 2>/dev/null || true
-chmod +x "${PI_SERVER_DIR}/setup_pi.sh" "${PI_SERVER_DIR}/setup_ssl_nginx.sh" 2>/dev/null || true
+chmod +x "${PI_SERVER_DIR}/setup_pi.sh" 2>/dev/null || true
 
 if [[ "${OLD_REV}" == "${NEW_REV}" ]]; then
   ok "StarFinder è già all'ultima versione (${NEW_VERSION})."
@@ -321,8 +321,8 @@ echo -e "  Servizio      : ${BOLD}${SERVICE_STATUS}${NC}"
 echo -e "  Porte         : ${BOLD}${PORTS_STATUS}${NC}"
 echo -e "  Interfacce    : ${BOLD}eth0=${ETH0_IP_SHOW} · wlan0=${WLAN0_IP_SHOW} · mDNS=${AVAHI_RES}${NC}"
 if [[ "${NGINX_PROXY_ACTIVE}" -eq 1 ]]; then
-  echo -e "  PWA (Hotspot) : ${BOLD}https://starfinder.accesscam.org/${NC}  (http://${AP_IP} -> 301 HTTPS)"
-  echo -e "  PWA (LAN)     : ${BOLD}http://starfinder.local/${NC}  oppure  ${BOLD}http://${LOCAL_IP}/${NC}"
+  echo -e "  PWA (Hotspot) : ${BOLD}https://starfinder.local/${NC}  oppure  ${BOLD}https://${AP_IP}/${NC}  (CA: /cert)"
+  echo -e "  PWA (LAN)     : ${BOLD}https://starfinder.local/${NC}  oppure  ${BOLD}http://${LOCAL_IP}/${NC}"
 else
   echo -e "  PWA (Hotspot) : ${BOLD}https://${AP_IP}/${NC}  oppure  ${BOLD}https://starfinder.local/${NC}"
   echo -e "  PWA (LAN)     : ${BOLD}https://${LOCAL_IP}/${NC}  (HTTP :80 attivo)"
