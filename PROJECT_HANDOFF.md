@@ -1,53 +1,59 @@
 # StarFinder — Project Handoff
 
-> **Ultimo aggiornamento:** 2026-12-17  
+> **Ultimo aggiornamento:** 2026-12-18  
 > **Repository:** `debartoloa/StarFinder` (`origin/main`)  
-> **Versione applicativa attuale:** `v0.5.13` (tag `v0.5.13`)
+> **Versione applicativa attuale:** `v0.5.18` (tag `v0.5.18`, ultimo commit `ea690a9`)
 
 ---
 
 ## 1. Stato Attuale & Versione
 
-- **Branch principale:** `main` (allineata con `origin/main`, ultimo tag `v0.5.13`)
-- **Versione:** `v0.5.13` (centralizzata in `VERSION`, allineata in `pi-server/build_db.py`, `pwa-client/js/app.js`, `pwa-client/index.html`, `pwa-client/sw.js`, `README.md`, `CHANGELOG.md`)
+- **Branch principale:** `main` (allineata con `origin/main`, ultimo tag `v0.5.18`)
+- **Versione:** `v0.5.18` (centralizzata in `VERSION`, allineata in `pi-server/build_db.py`, `pwa-client/js/app.js`, `pwa-client/index.html`, `pwa-client/sw.js`, `README.md`, `CHANGELOG.md`)
 - **Licenza:** Proprietaria / Solo uso personale non commerciale (`All Rights Reserved`, `Copyright (c) 2026 debartoloa`) in `LICENSE`, con attribuzioni open-source integrali in `THIRD_PARTY_NOTICES.md`.
-- **Architettura Hardware:**
+- **Architettura Hardware & Rete/SSL:**
   - **SBC:** Raspberry Pi 2 Model B (5V ≥ 2A Micro-USB)
   - **Ottica:** Camera CSI OV5647 (5 MP) — profili DB selezionabili a caldo: `fov30` (`15°–40°`), `fov60` (`50°–65°`), `fov77` (`66°–88°`)
   - **IMU:** GY-521 / MPU-6050 su I2C1 (`0x68`, solo `smbus2` MIT)
-  - **Motori (opzionale):** modulo esterno **StarDrive** (ESP32-S3 + 2× TMC2209) via USB CDC NDJSON (`115200` baud, `/dev/ttyACM0` / `/dev/ttyUSB0`, `DTR=True`, `RTS=False`)
-  - **Connettività:** Wi-Fi USB (`wlan0`, auto-switch tra 10 reti note e HotSpot `StarFinder-AP` `192.168.4.1`) + Ethernet `eth0`
-- **Struttura Software:**
-  - `pi-server/`: `ws_server.py` (HTTP/WS :80 + HTTPS/WSS :443), `sky_context.py` (88 costellazioni IAU + 154 oggetti catalogo + asterismi), `plate_solver.py` (`min_inliers=5`, `max_stars=22`, `12000 ms`), `motor_transport.py`, `motor_controller.py`, `build_db.py`, `camera_capture.py`, `imu_mpu6050.py`, `network_manager.py`, `guider.py`.
-  - `pwa-client/`: PWA 100% Vanilla HTML/CSS/JS tema notturno ambra → rosso puro OLED (`0%–100%`), header fisso (`position: fixed`) a riga singola con icona rete SVG dinamica e selettore globale **`Osservatore` / `Tecnico`**, 4 tab (`Push-To`, `Catalogo`, `Live`, `Setup`), 154 foto reali WebP, Wake Lock, Sonar Web Audio.
-  - `tests/`: suite diagnostica CLI (`run_all.sh`, `test_goto_closed_loop.py`, `test_plate_solve_images.py`, `test_dual_loop.py`, `test_network_manager.py`, `test_live_preview.py`, `test_pwa_assets_and_bootstrap.py`) + dataset `tests/sample_sky/`.
-  - `hardware/` & `docs/`: enclosure `.3mf`, schema pinout SVG originale, protocollo WS/REST, manuale tascabile A6 & booklet A4.
+  - **Motori (opzionale):** modulo esterno **StarDrive** (ESP32-S3 + 2× TMC2209) via USB CDC NDJSON (`115200` baud)
+  - **Connettività & SSL:** Wi-Fi USB (`wlan0`, auto-switch tra 10 reti note e Hotspot `StarFinder-AP` `192.168.4.1`) + Ethernet `eth0`; **Root CA privata (10 anni)** in `/etc/ssl/starfinder-ca/` + `/var/www/starfinder-cert/` (`/cert` e `/StarFinderCA.crt`), Nginx reverse proxy su `:80`/`:443` verso backend interno `127.0.0.1:8080`.
+- **Struttura Principale:**
+  - `pi-server/`: `ws_server.py`, `sky_context.py`, `plate_solver.py`, `motor_transport.py`, `motor_controller.py`, `build_db.py`, `camera_capture.py`, `imu_mpu6050.py`, `network_manager.py`, `guider.py`.
+  - `pwa-client/`: PWA 100% Vanilla HTML/CSS/JS tema notturno ambra → rosso puro OLED (`0% / 50% / 100%` discreti), header fisso con icona rete SVG e toggle **`Osservatore` / `Tecnico`**, 4 tab (`Push-To`, `Catalogo`, `Live`, `Setup`), rilevamento automatico Root CA (HTTP→HTTPS), banner installazione PWA (solo HTTPS), Wake Lock, Sonar Web Audio.
+  - `docs/`: `MANUAL_NOTES.md`, `INSTALL_RASPBERRY_PI.md`, `PROTOCOLLO_WEBSOCKET.md`, **Manuale Tascabile A6 16 pagine** (`docs/manual/manual_a6.html`) e **Booklet A4 8 facciate** (`docs/manual/manual_a6_booklet_a4.html`).
+  - `AGENTS.md`: regole di progetto (aggiornamento `docs/MANUAL_NOTES.md`, QR/link primo accesso sempre `http://`, divieto commit file certificati/chiavi).
 
 ---
 
-## 2. Completato nell'Ultima Sessione (`v0.5.4` → `v0.5.13`)
+## 2. Completato nell'Ultima Sessione (`v0.5.14` → `v0.5.18` + Manuale)
 
-- **Fix falso timeout Wi-Fi PWA (`v0.5.4`–`v0.5.5`):** normalizzazione lowercase di `st.state`, verifica esplicita `wifi_mode === 'client'` + `wifi_ssid` / `wifi_ip` quando `eth0` è attivo, controllo finale autorevole prima del timeout; `update.sh` ora mostra `Versione : vx.x.x -> vy.y.y` invece degli hash Git.
-- **Ottimizzazione Plate Solver per Raspberry Pi 2 (`v0.5.5`–`v0.5.6`):** soglia `min_inliers = 5` con residuo angolare `five_inlier_max_rmse_deg = 0.30°`, controllo stabilità IMU, early-exit immediato, cap a `22` stelle più luminose (`max_stars = 22`), eliminato cap `3500 ms` e portato timeout a `>= 12000 ms`.
-- **Ordine DB FOV preset-only, Contesto Cielo IAU & "Campo Risolto" (`v0.5.7`):** rimossa forzatura `fov77` dal nome file (`wide`); nuovo modulo offline `pi-server/sky_context.py` (88 costellazioni IAU in italiano, proiezione nel FOV di tutti i 154 oggetti StarFinder con `(px_x, px_y)`, `center_object` e linee asterismi); riquadro **"Campo Risolto"** in **Live** con badge cliccabili verso Push-To e overlay costellazioni/oggetti; polling retry 20 s su porte `:80`/`:443` in `update.sh`.
-- **Header fisso a riga singola, Icona Rete SVG & Modalità `Osservatore` / `Tecnico` (`v0.5.8`, `v0.5.11`):** `.app-header` con `position: fixed; top: 0; left: 0; right: 0; z-index: 1000;` e compensazione dinamica `--header-offset`; 4 icone SVG inline dinamiche (Wi-Fi / Hotspot / Ethernet / Wi-Fi barrato + badge rosso `ERROR`, rimosso `"OK"`); controlli luminosità/Wake Lock/rete dettagliata spostati in **Setup**; toggle globale `Osservatore` (default) / `Tecnico` persistito in `localStorage` (`starfinder_ui_mode`) con `.mode-observer .tech-only { display: none !important; }`.
-- **Auto-allineamento Push-To, separazione Target vs Posizione & pulsazione mirino (`v0.5.9`–`v0.5.10`):** `auto_aligned` e `last_auto_align_ts` dal backend con ri-ancoraggio IMU automatico; barra **"Stai inquadrando:"** + `"Posizione sincronizzata"` distinta da **"OBIETTIVO (TARGET)"** (avvio neutro senza target preselezionato, invito cliccabile verso Catalogo, pulsante `Azzera`); pulsazione singola `@keyframes reticle-align-pulse` (~700 ms) + `"Allineato"` (~1.5 s) con cooldown anti-lampeggio di 3 s e vibrazione aptica opzionale (`25 ms`).
-- **`Real-Time Capture (Camera Live)` & auto-ripristino 3 s Modalità Test Immagine (`v0.5.12`–`v0.5.13`):** prima voce predefinita `"live"` nel selettore sorgente, funzione unica `returnToLiveCapture()` richiamata dal timer `3000 ms` e dai pulsanti `Torna a Camera` (pulisce banner/overlay e invia `source: "live"` / `exit_test_mode: true`), isolamento totale dell'allineamento reale sia backend sia Push-To durante `test_image`.
-- **Test verificati (tutti exit code 0):** `py_compile`, `node --check` (`app.js`, `sw.js`), `test_pwa_assets_and_bootstrap.py`, `test_network_manager.py --unit-only`, `test_dual_loop.py`, `test_plate_solve_images.py`.
+- **Boot pulito allineamento & gating LIVE-only (`v0.5.14`):** rimosso il falso ancoraggio IMU al boot in `pi-server/ws_server.py`; inizializzazione esplicita (`aligned=false`, `auto_aligned=false`, `last_auto_align_ts=null`, `solve_source=null`, `constellation=null`, `center_object=null`) su backend e `pwa-client/js/app.js`; impedito il ripristino di vecchi offset/stati di allineamento da `localStorage`; i badge **"Posizione sincronizzata"** e **"AUTO-ALLINEATO"** compaiono esclusivamente dopo un vero solve `live`.
+- **Filtro Rosso / Visione Notturna a 3 step discreti (`v0.5.15`):** sostituito lo slider continuo in Setup con 3 pulsanti segmentati (`0% Spento`, `50% Intermedio`, `100% Rosso Puro`) e normalizzazione automatica `normalizeNightVisionMix()` di eventuali vecchi valori in `localStorage`.
+- **Passaggio a Root CA privata (10 anni) & pulizia ZeroSSL/Dynu (`v0.5.16`–`v0.5.17`):**
+  - Blindato `.gitignore` (`*.crt`, `*.key`, `*.pem`, `*.csr`, `*.p12`, `*.pfx`, `san.ext`, `certs/`, `ssl/`, `starfinder-ca/`).
+  - Rimosso lo script obsoleto ZeroSSL `pi-server/setup_ssl_nginx.sh`, aggiornato `update.sh` e rimossi tutti i riferimenti a `starfinder.accesscam.org`, ZeroSSL e Dynu da `pwa-client/`.
+  - Implementato `checkHttpsCertificateAndUpgrade()` in `pwa-client/js/app.js`: su `http:` (escluso `/cert` e saltato se `sessionStorage.sf_skip_https === '1'`), controlla `https://<host>/StarFinderCA.crt` (`HEAD`, `no-cors`, `no-store`, timeout `1500 ms`); se presente passa automaticamente a `https://`, altrimenti mostra il banner discreto `#cert-upgrade-banner` (*"Attiva GPS (consigliato)"* → `/cert` | *"Continua senza GPS"*).
+- **Banner discreto installazione PWA (`v0.5.18`):** aggiunto `#pwa-install-banner` attivo solo su `https:`, non in standalone e non chiuso (`localStorage.sf_pwa_install_dismissed === '1'`), con supporto `beforeinstallprompt`/`appinstalled` (Android/Chrome/Edge) e guida dedicata iOS Safari. Aggiornati `id`, `start_url`, `scope` a `"/"` in `manifest.json`.
+- **Regole di progetto & Manuale Utente A6 16 pagine (`ea690a9`):**
+  - Creati `AGENTS.md` e `docs/MANUAL_NOTES.md`.
+  - Riscritto integralmente `docs/manual/manual_a6.html` su **16 pagine A6** (preservando copertina, Sicurezza e Componenti; riducendo Installazione al solo *Allineamento Grossolano al Tubo* + rimando *Calibrazione 1-Stella* a Pag. 13), con QR Code rigorosamente **`http://starfinder.local`**, 5 nuovi mockup SVG (`cert_ios.svg`, `cert_android.svg`, `cert_windows.svg`, `cert_macos.svg`, `ui_header_modes.svg`), `build_manual.py` generalizzato e booklet A4 a 8 facciate.
+  - Pagina **15 · Specifiche** (`16 / 16`) e testi residui convertiti in stile scheda tecnica commerciale (rimossi riferimenti a chip, librerie e indirizzi hardware interni).
+- **Test verificati:** `node --check` (`app.js`, `storage.js`, `sw.js`), `py_compile`, `test_pwa_assets_and_bootstrap.py`, `test_dual_loop.py`, `test_network_manager.py --unit-only`, `test_plate_solve_images.py`, `test_goto_closed_loop.py`, `test_live_preview.py`, `build_manual.py` e verifica automatica consistenza manuale/commercializzazione (zero file `.crt`/`.key`/`.pem`/`.csr` tracciati).
 
 ---
 
 ## 3. Problemi Noti / Attenzioni Operative
 
-- **Nessun accesso diretto al Raspberry Pi:** l'aggiornamento sul Pi viene eseguito manualmente dall'utente tramite `~/StarFinder/update.sh` (ora con riepilogo versione semantica e retry 20 s su porte `:80`/`:443`).
-- **Cache Service Worker PWA:** al primo aggiornamento su smartphone/browser, ricaricare la pagina una seconda volta se il vecchio SW era ancora attivo per attivare `starfinder-v0.5.13`.
+- **Nessun accesso SSH diretto al Raspberry Pi:** l'aggiornamento sul Pi viene eseguito manualmente tramite `~/StarFinder/update.sh`.
+- **Cache Service Worker PWA:** al primo aggiornamento su smartphone/browser, ricaricare la pagina per attivare `starfinder-v0.5.18`.
+- **Screenshot PNG reali nel manuale:** i 4 screenshot mobile `docs/manual/assets/pwa_*.png` sono ancora quelli precedenti; se desiderato si possono sostituire in futuro con catture reali della `v0.5.18`.
 - **Versioning:** restare in pre-release `v0.x.x` fino a conferma esplicita post-test notturno sul campo prima di promuovere a `v1.0.0`.
 
 ---
 
 ## 4. Prossimi Passi Prioritari
 
-1. Eseguire `~/StarFinder/update.sh` sul Raspberry Pi 2 per allineare a `v0.5.13` e verificare: header fisso durante lo scorrimento, icona rete SVG, toggle `Osservatore`/`Tecnico`, stato neutro Push-To senza target, `Real-Time Capture (Camera Live)` di default e ritorno automatico dopo 3 s dai sample test.
-2. Testare sul dispositivo fisico **StarDrive** il blocco di sicurezza `DRIVE TO`, il joystick radiale a 8 direzioni, lettura/salvataggio NVS (`set_config`) ed eseguire `~/StarFinder/tests/run_all.sh`.
-3. Eseguire calibrazione e test notturno sul campo: fuoco infinito OV5647, auto-allineamento Push-To con identificazione costellazione/oggetto e pulsazione mirino, Sync 1-Stella e GoTo closed-loop.
-4. Valutare la rimozione definitiva della Modalità Test Immagine (ora isolata in `app.js`) e la promozione a `v1.0.0` dopo conferma post-test sul campo.
+1. Eseguire `~/StarFinder/update.sh` sul Raspberry Pi 2 per allineare a `v0.5.18` e verificare sul campo il flusso completo: `http://starfinder.local` → rilevamento Root CA / `/cert` → passaggio automatico a `https://starfinder.local` → banner installazione PWA, pulsanti Filtro Rosso `0% / 50% / 100%` e boot neutro Push-To.
+2. Stampare/controllare il nuovo manuale A6 ([`docs/manual/manual_a6.html`](docs/manual/manual_a6.html)) o il booklet A4 ([`docs/manual/manual_a6_booklet_a4.html`](docs/manual/manual_a6_booklet_a4.html)) e, se opportuno, aggiornare i 4 screenshot reali `docs/manual/assets/pwa_*.png`.
+3. Testare sul dispositivo fisico **StarDrive** il blocco di sicurezza `DRIVE TO`, il joystick radiale a 8 direzioni, NVS (`set_config`) ed eseguire `~/StarFinder/tests/run_all.sh`.
+4. Eseguire calibrazione e test notturno sul campo prima di valutare la rimozione della Modalità Test Immagine e la promozione a `v1.0.0`.
