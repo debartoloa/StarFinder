@@ -165,11 +165,11 @@ export function getDefaultWsUrl() {
     const proto = isHttps ? 'wss:' : 'ws:';
     if (loc && (loc.protocol === 'http:' || loc.protocol === 'https:') && loc.host) {
       if (!loc.hostname.endsWith('.github.io')) {
-        // Dynamically matches page protocol & host: wss://starfinder.accesscam.org/ws or ws://starfinder.local/ws
+        // Dynamically matches page protocol & host: wss://starfinder.local/ws (HTTPS) or ws://starfinder.local/ws (HTTP)
         return `${proto}//${loc.host}/ws`;
       }
-      // Hosted on GitHub Pages (https://): connect to local Pi via trusted ZeroSSL WSS
-      return `${proto}//starfinder.accesscam.org/ws`;
+      // Hosted on GitHub Pages (https://): connect to local Pi via Private Root CA WSS
+      return `${proto}//starfinder.local/ws`;
     }
   } catch (_) {
     // ignore

@@ -4,6 +4,18 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
 
 ## [Unreleased]
 
+## [v0.5.17] - 2026-12-18
+
+### Added
+- **Rilevamento automatico StarFinder Root CA (10 anni) & passaggio HTTP → HTTPS (`pwa-client/`):**
+  - Aggiunto in `pwa-client/js/app.js` il controllo `checkHttpsCertificateAndUpgrade()` (attivo solo in `http:`, escluso `/cert` e saltato se `sessionStorage.sf_skip_https === '1'`): esegue `fetch('https://' + location.hostname + '/StarFinderCA.crt', { method: 'HEAD', mode: 'no-cors', cache: 'no-store' })` con `AbortController` e timeout `1500 ms`, mostrando uno stato visibile di verifica durante l'attesa.
+  - Se la Root CA è installata e fidata, effettua il passaggio automatico a `https://` (`window.location.replace`); in caso di errore o timeout mostra il banner discreto `#cert-upgrade-banner` con **"Attiva GPS (consigliato)"** (`href="/cert"`) e **"Continua senza GPS"** (imposta `sf_skip_https = '1'` e nasconde il banner).
+
+### Changed
+- **Rimozione riferimenti obsoleti ZeroSSL / Dynu / `starfinder.accesscam.org` in `pwa-client/`:**
+  - Aggiornati tutti i testi, placeholder e fallback WebSocket in `pwa-client/index.html`, `pwa-client/js/app.js` e `pwa-client/js/storage.js` verso `starfinder.local` / `192.168.4.1` e `/cert`.
+  - Mantenuta la registrazione relativa `./sw.js` protetta da `window.isSecureContext` e aggiornata la cache del Service Worker a `starfinder-v0.5.17`.
+
 ## [v0.5.16] - 2026-12-18
 
 ### Added

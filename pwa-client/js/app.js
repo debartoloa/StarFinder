@@ -33,7 +33,7 @@ import {
   getDefaultWsUrl,
 } from './storage.js';
 
-export const APP_VERSION = 'v0.5.16';
+export const APP_VERSION = 'v0.5.17';
 
 /**
  * Explicit Finite State Machine (FSM)
@@ -245,6 +245,14 @@ function cacheDom() {
     'header-net-pill-text',
     'btn-header-wakelock',
     'header-wakelock-val',
+    'cert-upgrade-banner',
+    'cert-banner-spinner',
+    'cert-banner-icon',
+    'cert-banner-title',
+    'cert-banner-detail',
+    'cert-banner-actions',
+    'btn-cert-activate',
+    'btn-cert-skip',
     'status-banner',
     'status-banner-spinner',
     'status-banner-title',
@@ -1893,7 +1901,7 @@ function acquireGpsLocation() {
       let reason = 'Errore sconosciuto.';
       if (err.code === 1) {
         reason = window.isSecureContext === false
-          ? `Contesto HTTP non sicuro: apri la PWA in HTTPS (https://${window.location.host}/) per usare il GPS.`
+          ? `Contesto HTTP non sicuro: attiva il certificato Root CA su /cert per usare il GPS in HTTPS (https://${window.location.host}/).`
           : 'Permesso GPS negato dall\'utente o contesto non HTTPS.';
       }
       else if (err.code === 2) reason = 'Segnale GPS/posizione non disponibile.';
@@ -1946,7 +1954,7 @@ function getApiBaseUrl() {
   const isHttpOrHttps = loc && (loc.protocol === 'http:' || loc.protocol === 'https:');
   const isGitHubPages = isHttpOrHttps && loc.hostname.endsWith('.github.io');
 
-  // Default same-origin mode (Hotspot HTTPS starfinder.accesscam.org or LAN HTTP starfinder.local):
+  // Default same-origin mode (HTTPS with Private Root CA or HTTP on starfinder.local / 192.168.4.1):
   // use pure relative paths ('/api/...') to prevent Mixed Content and port/host mismatches.
   if (!customWs && isHttpOrHttps && !isGitHubPages) {
     return '';
@@ -2435,7 +2443,7 @@ async function connectSelectedWifi() {
         consecutiveNetErrors += 1;
         if (consecutiveNetErrors >= 4) {
           setNetFeedback(
-            `Il Raspberry Pi ha lasciato l'Hotspot per collegarsi a "${ssid}". Collega il telefono a "${ssid}" e apri ${nextUrl} (se fallisce entro ${fallbackSec}s tornerà attivo ${state.network.apSsid} su https://starfinder.accesscam.org/).`,
+            `Il Raspberry Pi ha lasciato l'Hotspot per collegarsi a "${ssid}". Collega il telefono a "${ssid}" e apri ${nextUrl} (se fallisce entro ${fallbackSec}s tornerà attivo ${state.network.apSsid} su https://starfinder.local/ o https://${state.network.apIp}/).`,
             'info'
           );
           return;
@@ -2481,7 +2489,7 @@ async function switchToHotspotMode() {
     const data = await apiFetchJson('/api/network/hotspot', { method: 'POST', body: '{}' }, 12000);
     setNetFeedback(
       data.message ||
-        `Ritorno a Modalità Campo in corso. Collega il telefono al Wi-Fi ${state.network.apSsid} e apri https://starfinder.accesscam.org/`
+        `Ritorno a Modalità Campo in corso. Collega il telefono al Wi-Fi ${state.network.apSsid} e apri https://starfinder.local/ (o https://${state.network.apIp}/ — attiva CA su /cert)`
     );
     setTimeout(() => {
       refreshNetworkStatus({ silent: true });
@@ -4426,6 +4434,87 @@ function registerServiceWorker() {
   }
 }
 
+async function checkHttpsCertificateAndUpgrade() {
+  if (!window.location || window.location.protocol !== 'http:') return;
+  const path = window.location.pathname || '/';
+  if (path === '/cert' || path.startsWith('/cert/')) return;
+
+  try {
+    if (window.sessionStorage && window.sessionStorage.getItem('sf_skip_https') === '1') {
+      return;
+    }
+  } catch (_storageErr) {
+    // Ignore sessionStorage restrictions
+  }
+
+  const banner = dom['cert-upgrade-banner'];
+  const spinner = dom['cert-banner-spinner'];
+  const icon = dom['cert-banner-icon'];
+  const titleEl = dom['cert-banner-title'];
+  const detailEl = dom['cert-banner-detail'];
+  const actionsEl = dom['cert-banner-actions'];
+  const skipBtn = dom['btn-cert-skip'];
+
+  if (skipBtn && !skipBtn.dataset.boundCertSkip) {
+    skipBtn.dataset.boundCertSkip = '1';
+    skipBtn.addEventListener('click', () => {
+      try {
+        if (window.sessionStorage) {
+          window.sessionStorage.setItem('sf_skip_https', '1');
+        }
+      } catch (_storageErr) {
+        // Ignore sessionStorage restrictions
+      }
+      if (banner) banner.classList.add('hidden');
+    });
+  }
+
+  if (banner) {
+    if (spinner) spinner.classList.remove('hidden');
+    if (icon) icon.classList.add('hidden');
+    if (actionsEl) actionsEl.classList.add('hidden');
+    if (titleEl) titleEl.textContent = 'Verifica certificato HTTPS...';
+    if (detailEl) detailEl.textContent = 'Controllo presenza Root CA StarFinder (10 anni) per attivare GPS e HTTPS...';
+    banner.classList.remove('hidden');
+  }
+
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  let timedOut = false;
+  const timerId = setTimeout(() => {
+    timedOut = true;
+    if (controller) controller.abort();
+  }, 1500);
+
+  try {
+    const checkUrl = `https://${window.location.hostname}/StarFinderCA.crt`;
+    await fetch(checkUrl, {
+      method: 'HEAD',
+      mode: 'no-cors',
+      cache: 'no-store',
+      signal: controller ? controller.signal : undefined,
+    });
+    clearTimeout(timerId);
+    if (titleEl) titleEl.textContent = 'Certificato verificato';
+    if (detailEl) detailEl.textContent = 'Passaggio automatico a HTTPS...';
+    const targetHttps = `https://${window.location.host}${window.location.pathname}${window.location.search}${window.location.hash}`;
+    window.location.replace(targetHttps);
+  } catch (_err) {
+    clearTimeout(timerId);
+    if (banner) {
+      if (spinner) spinner.classList.add('hidden');
+      if (icon) icon.classList.remove('hidden');
+      if (actionsEl) actionsEl.classList.remove('hidden');
+      if (titleEl) titleEl.textContent = 'Attivazione GPS / HTTPS non attiva';
+      if (detailEl) {
+        detailEl.textContent = timedOut
+          ? 'Verifica HTTPS scaduta (timeout 1.5s): il certificato StarFinder Root CA non è attivo su questo dispositivo. Puoi attivare il GPS su /cert o continuare in HTTP.'
+          : 'Il certificato StarFinder Root CA non è ancora installato su questo dispositivo (necessario per GPS e PWA offline).';
+      }
+      banner.classList.remove('hidden');
+    }
+  }
+}
+
 function hydrateSetupInputs() {
   if (dom['app-version-badge']) dom['app-version-badge'].textContent = APP_VERSION;
   try {
@@ -4491,6 +4580,7 @@ function init() {
   hydrateSetupInputs();
   pickInitialTarget();
   bindEvents();
+  checkHttpsCertificateAndUpgrade();
   registerServiceWorker();
   startClocks();
   requestWakeLock();

@@ -137,6 +137,18 @@ def test_pwa_manifest_icons_and_wakelock() -> None:
         assert token in html, f"Controllo discreto Filtro Rosso mancante in index.html: {token}"
     assert 'id="slider-red-shift"' not in html, "Vecchio slider continuo slider-red-shift ancora presente in index.html!"
 
+    # Verify Private Root CA auto-detection & zero legacy ZeroSSL/Dynu/accesscam refs in pwa-client
+    storage_js = (PWA_DIR / "js" / "storage.js").read_text(encoding="utf-8")
+    for fname, content in (("index.html", html), ("js/app.js", app_js), ("js/storage.js", storage_js)):
+        low = content.lower()
+        for legacy in ("accesscam", "zerossl", "dynu"):
+            assert legacy not in low, f"Riferimento obsoleto '{legacy}' ancora presente in pwa-client/{fname}!"
+
+    for hook in ("cert-upgrade-banner", "btn-cert-activate", "btn-cert-skip", 'href="/cert"'):
+        assert hook in html, f"Elemento banner certificato mancante in index.html: {hook}"
+    for hook in ("sf_skip_https", "/StarFinderCA.crt", "AbortController", "window.isSecureContext", "checkHttpsCertificateAndUpgrade"):
+        assert hook in app_js, f"Logica rilevamento CA mancante in app.js: {hook}"
+
     print("[OK] Manifest PWA, icone HD (SVG + 180/192/512/maskable PNG), Service Worker, Wake Lock e boot neutro allineamento verificati.")
 
 

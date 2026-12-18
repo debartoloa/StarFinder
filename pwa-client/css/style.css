@@ -2107,6 +2107,65 @@ body,
   color: var(--amber-text);
 }
 
+/* Discreet HTTP -> HTTPS Private Root CA Detection Banner */
+.cert-banner {
+  margin: 10px 14px 0;
+  padding: 11px 14px;
+  max-width: 752px;
+  align-self: center;
+  width: calc(100% - 28px);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--amber-border);
+  background-color: var(--amber-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cert-banner-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.cert-banner-icon {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  color: var(--amber-bright);
+  margin-top: 1px;
+}
+
+.cert-banner-text strong {
+  display: block;
+  font-size: 0.88rem;
+  color: var(--amber-bright);
+}
+
+.cert-banner-text p {
+  margin: 2px 0 0;
+  font-size: 0.8rem;
+  color: var(--amber-text);
+  line-height: 1.35;
+}
+
+.cert-banner-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.cert-banner-actions a.btn {
+  text-decoration: none;
+  min-height: 44px;
+  justify-content: center;
+}
+
+.cert-banner-actions button.btn {
+  min-height: 44px;
+  justify-content: center;
+}
+
 .spinner {
   border-color: rgba(var(--nv-rgb), 0.25);
   border-top-color: var(--amber-bright);
@@ -2966,6 +3025,10 @@ input[type="search"] {
    ========================================================================== */
 
 @media (max-width: 400px) {
+  .cert-banner-actions {
+    grid-template-columns: 1fr;
+  }
+
   .app-header {
     padding: calc(6px + env(safe-area-inset-top, 0px)) 10px 6px;
     gap: 6px;
