@@ -67,13 +67,12 @@ vcgencmd get_throttled
 
 1. Alimenta il Raspberry Pi 2 con un alimentatore o power bank **5V stabile (≥ 2.5A)** e un cavo Micro-USB corto e di buona qualità, quindi attendi ~30–40 secondi.
 2. Connetti lo smartphone alla rete Wi-Fi **`StarFinder-AP`** (password: **`starfinder123`**).
-3. Apri il browser su **`https://192.168.4.1/`**, **`https://starfinder.local/`** oppure **`https://<ip>/`** (anche HTTP `:80` resta attivo) e seleziona **Aggiungi alla schermata Home** per installare la PWA offline.
+3. Apri il browser su **`http://starfinder.local/`** (o `http://192.168.4.1/`): al primo avvio in HTTP la PWA rileva automaticamente se la Root CA privata è già installata e, in caso contrario, propone il passaggio guidato su **`http://starfinder.local/cert`**.
 
-### Sblocco GPS (HTTPS) e Installazione Certificato su Smartphone
-I browser mobili abilitano `navigator.geolocation` (**Acquisisci GPS**) solo su connessioni **HTTPS**:
-- **Procedura rapida (Android / iOS):** apri `https://192.168.4.1/` (o `https://<ip>/`), tocca **Avanzate / Mostra dettagli → Procedi / Visita questo sito web** per accettare il certificato locale.
-- **Profilo attendibile permanente (consigliato su iPhone/iPad):**
-  1. Apri **`http://<ip>/starfinder.crt`** (o `/cert`) da Safari e conferma il download del profilo.
-  2. Vai in **Impostazioni → Generali → VPN e gestione dispositivi**, seleziona **starfinder.local** e premi **Installa**.
-  3. Vai in **Impostazioni → Generali → Info → Attendibilità certificati** e attiva l'interruttore per **starfinder.local**.
-  4. Riapri **`https://starfinder.local/`** (o usa `wss://starfinder.local/ws` da GitHub Pages): il GPS funzionerà senza alcun avviso.
+### Sblocco GPS (HTTPS) e Installazione Root CA (10 anni) su Smartphone / PC
+I browser mobili abilitano `navigator.geolocation` (**Acquisisci GPS**) e il Service Worker offline solo su connessioni **HTTPS** fidate:
+- **Procedura guidata (`/cert`):** apri **`http://starfinder.local/cert`** (o premi **Attiva GPS (consigliato)** nel banner della PWA) e scarica `StarFinderCA.crt`:
+  - **iPhone / iPad:** conferma il download del profilo, vai in **Impostazioni → Generali → VPN e gestione dispositivi → Installa**, poi in **Impostazioni → Generali → Info → Attendibilità certificati → Attiva** per **StarFinder Root CA**.
+  - **Android:** *Impostazioni → Sicurezza / Crittografia e credenziali → Installa certificato → Certificato CA*.
+  - **Windows:** apri `StarFinderCA.crt` → *Installa certificato* → **"Colloca tutti i certificati nel seguente archivio → Autorità di certificazione radice attendibili"**.
+- Dopo l'installazione, aprendo **`http://starfinder.local/`** la PWA passerà automaticamente a **`https://starfinder.local/`** con GPS e modalità offline attivi senza avvisi rossi.

@@ -4,7 +4,7 @@ StarFinder A6 Pocket Manual Builder (Zero-Dependency Pure Python).
 
 1. Generates ISO/IEC 18004 scannable QR codes in pure vector SVG:
    - docs/manual/assets/qr_wifi.svg  (WIFI:T:WPA;S:StarFinder-AP;P:starfinder123;;)
-   - docs/manual/assets/qr_pwa.svg   (https://192.168.4.1/)
+   - docs/manual/assets/qr_pwa.svg   (http://starfinder.local/)
 2. Builds `docs/manual/manual_a6_booklet_a4.html` with 4-up A4 Portrait saddle-stitch
    booklet imposition (3 duplex A4 sheets -> 2 complete 12-page A6 booklets per print).
 
@@ -444,7 +444,7 @@ def main() -> int:
     ASSETS_DIR.mkdir(parents=True, exist_ok=True)
 
     qr_wifi_payload = "WIFI:T:WPA;S:StarFinder-AP;P:starfinder123;;"
-    qr_pwa_payload = "https://192.168.4.1/"
+    qr_pwa_payload = "http://starfinder.local/"
 
     write_qr_svg(qr_wifi_payload, ASSETS_DIR / "qr_wifi.svg")
     write_qr_svg(qr_pwa_payload, ASSETS_DIR / "qr_pwa.svg")

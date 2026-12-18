@@ -64,9 +64,12 @@ StarFinder/
 │       └── README.md           # Quote camera 25×24mm, Pi 2, slitta Vixen/Synta e parametri PETG
 │
 ├── docs/                       # Guide tecniche dettagliate
+│   ├── MANUAL_NOTES.md         # Appunti vivi per aggiornamenti al manuale utente
 │   ├── INSTALL_RASPBERRY_PI.md # Installazione passo-passo su Raspberry Pi OS Lite Bookworm
 │   ├── CALIBRAZIONE_1_STELLA.md# Procedura sul campo di allineamento digitale 1-Stella
 │   └── PROTOCOLLO_WEBSOCKET.md # Specifica completa messaggi JSON /ws e /api/status
+│
+├── AGENTS.md                   # Regole operative di progetto (manuale, HTTP first-access, sicurezza CA)
 │
 ├── install.sh                  # Script di installazione rapida one-line per Raspberry Pi OS
 ├── update.sh                   # Script di aggiornamento rapido (git, dipendenze, restart systemd)
@@ -172,8 +175,8 @@ Tutto il sistema (dipendenze OS, `python3-picamera2`, ESA Tetra3, **entrambi i d
    ```
 2. **Collegati dal telefono al Wi-Fi `StarFinder-AP`** (password: **`starfinder123`**).
    *(Se hai installato il Pi tramite Wi-Fi domestico, riavvia il Pi o portalo sul campo affinché l'Hotspot si attivi senza interrompere la tua sessione SSH).*
-3. **Apri [`https://192.168.4.1/`](https://192.168.4.1/)** (oppure **`https://starfinder.local/`** / `https://<ip>/`; resta disponibile anche HTTP sulla porta `80`) sul browser dello smartphone e aggiungilo alla schermata Home come PWA offline.
-   - **Sblocco GPS (HTTPS autofirmato):** alla prima apertura in `https://` accetta l'avviso del certificato locale (*Avanzate → Procedi*) oppure scarica il profilo da **`http://<ip>/starfinder.crt`** (su iPhone: *Impostazioni → Generali → VPN e gestione dispositivi → Installa*, poi *Generali → Info → Attendibilità certificati → Attiva*). Questo abilita `navigator.geolocation` (**Acquisisci GPS**) e le connessioni `wss://` anche dalla demo GitHub Pages.
+3. **Apri [`http://starfinder.local/`](http://starfinder.local/)** (mai `https://` al primo accesso: la PWA verifica automaticamente la Root CA e ti guida su **`http://starfinder.local/cert`** se non è ancora installata).
+   - **Sblocco GPS (Root CA 10 anni):** installa `StarFinderCA.crt` seguendo la pagina guidata **`http://starfinder.local/cert`** (su iPhone: *Impostazioni → Generali → VPN e gestione dispositivi → Installa*, poi *Generali → Info → Attendibilità certificati → Attiva*; su Windows: *Colloca tutti i certificati nel seguente archivio → Autorità di certificazione radice attendibili*). Una volta installata la CA, `http://starfinder.local/` passerà automaticamente a **`https://starfinder.local/`** abilitando GPS e PWA offline senza avvisi.
 
 > Consulta [docs/INSTALL_RASPBERRY_PI.md](docs/INSTALL_RASPBERRY_PI.md) per i dettagli su `systemd`, HTTPS/certificati, driver Wi-Fi `rtl8xxxu`, diagnostica alimentazione (`vcgencmd get_throttled`) e Captive Portal.
 

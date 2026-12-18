@@ -213,14 +213,15 @@
         </div>
         <div class="qr-card">
           <div class="qr-label">2. Apri PWA</div>
-          <img src="./assets/qr_pwa.svg" alt="QR Code PWA https://192.168.4.1/">
-          <div class="qr-sub">https://192.168.4.1/<br>https://starfinder.local/</div>
+          <img src="./assets/qr_pwa.svg" alt="QR Code PWA http://starfinder.local/">
+          <div class="qr-sub">http://starfinder.local/<br>http://192.168.4.1/</div>
         </div>
       </div>
 
-      <h3>Primo Accesso HTTPS (Sblocco GPS)</h3>
+      <h3>Primo Accesso HTTP → HTTPS (Sblocco GPS)</h3>
       <ol>
-        <li>Al primo avvio il browser segnala il certificato locale autofirmato: tocca <strong>Avanzate → Procedi</strong> (necessario per abilitare il GPS dello smartphone).</li>
+        <li>Inquadra il QR Code per aprire <strong><code>http://starfinder.local/</code></strong> senza avvisi del browser: la PWA verifica automaticamente la Root CA privata.</li>
+        <li>Per abilitare il <strong>GPS</strong> e l'app offline, tocca <strong>Attiva GPS (consigliato)</strong> (<code>http://starfinder.local/cert</code>) e installa il certificato <code>StarFinder Root CA</code> (valido 10 anni).</li>
         <li>Su iPhone/Android aggiungi la pagina alla <strong>Schermata Home</strong> (<em>Condividi → Aggiungi a Home</em>) per usarla a schermo intero come app nativa.</li>
         <li>Se lo smartphone avvisa <em>"Nessuna connessione Internet"</em> sul Wi-Fi <code>StarFinder-AP</code>, scegli <strong>Mantieni connessione Wi-Fi</strong>.</li>
       </ol>
@@ -385,8 +386,8 @@
         </thead>
         <tbody>
           <tr>
-            <td><strong>GPS bloccato o errore SSL</strong></td>
-            <td>Apri la PWA in <code>https://192.168.4.1/</code> (non <code>http://</code>) e accetta il certificato autofirmato; in alternativa inserisci Lat/Lon manualmente in Setup.</td>
+            <td><strong>GPS bloccato o HTTPS non attivo</strong></td>
+            <td>Apri <code>http://starfinder.local/cert</code> e installa la Root CA privata (10 anni) per passare automaticamente a <code>https://starfinder.local/</code>; in alternativa inserisci Lat/Lon manualmente in Setup.</td>
           </tr>
           <tr>
             <td><strong>Avviso <code>SLEWING</code> in Live</strong></td>

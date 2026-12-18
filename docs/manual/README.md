@@ -20,7 +20,7 @@ docs/manual/
 │   ├── pwa_catalogo.png        # Screenshot mobile reale scheda Catalogo (Pag. 10)
 │   ├── pwa_setup.png           # Screenshot mobile reale scheda Setup (Pag. 10)
 │   ├── qr_wifi.svg             # QR Code Wi-Fi StarFinder-AP (Pag. 6)
-│   └── qr_pwa.svg              # QR Code PWA https://192.168.4.1/ (Pag. 6)
+│   └── qr_pwa.svg              # QR Code PWA http://starfinder.local/ (Pag. 6)
 └── README.md                   # Istruzioni di rigenerazione e stampa PDF
 ```
 
