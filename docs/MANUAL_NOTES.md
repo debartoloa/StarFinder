@@ -28,8 +28,15 @@
   - All'avvio la scheda **Push-To** mostra `In attesa di allineamento...` / `Non ancora allineato` (nessun badge `AUTO-ALLINEATO` o `Posizione sincronizzata` finché la camera live non risolve un campo reale).
   - La modalità **Setup → Sorgente Immagini** parte su `Real-Time Capture (Camera Live)` e torna automaticamente alla camera live dopo `3s` dal test con sample statici.
 
+### 4. Installabilità PWA guidata dopo attivazione HTTPS
+- **Cosa aggiornare (`manual_a6.html` Pag. 6 — Primo Accesso & Installazione App):**
+  - Annotare che, dopo la prima attivazione della Root CA e il passaggio automatico a **`https://starfinder.local/`**, la PWA propone automaticamente un banner discreto in basso (**"Installa StarFinder"**) per aggiungerla alla schermata Home:
+    - **Android / Chrome / Edge:** pulsante nativo **"Installa"** (+ **"Non ora"** che salva `sf_pwa_install_dismissed`).
+    - **iPhone / iPad (iOS Safari):** guida rapida *"Tocca l'icona Condividi in basso, poi scegli «Aggiungi alla schermata Home»"* con pulsante **"Ho capito"**.
+    - Il banner non appare in `http://`, né quando l'app è già avviata in modalità standalone.
+
 ---
 
 ## Roadmap / Da fare (Sviluppi futuri)
 
-- **Installabilità PWA guidata post-certificato:** subito dopo la prima installazione del certificato Root CA (`/cert`) e il passaggio riuscito a **`https://starfinder.local/`**, la PWA proporrà un pulsante/prompt guidato per **"Installare StarFinder come app"** (creazione rapida della scorciatoia sulla schermata Home su Android / iOS / Desktop).
+- Eventuali future guide video / onboarding interattivo per la calibrazione ottica notturna.

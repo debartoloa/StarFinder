@@ -4,6 +4,17 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
 
 ## [Unreleased]
 
+## [v0.5.18] - 2026-12-18
+
+### Added
+- **Banner discreto installazione PWA (`pwa-client/`):**
+  - Aggiunto il banner `#pwa-install-banner` sopra la barra di navigazione inferiore, attivo **esclusivamente** in `https:` quando l'app non è già in modalità `standalone` (`display-mode: standalone` / `navigator.standalone === true`) e non è stato chiuso (`localStorage.sf_pwa_install_dismissed === '1'`).
+  - **Android / Chrome / Edge:** intercetta `beforeinstallprompt`, mostra **"Installa"** (con spinner durante il prompt) + **"Non ora"** e ascolta `appinstalled`.
+  - **iOS Safari:** mostra la guida dedicata *"Tocca l'icona Condividi in basso, poi scegli «Aggiungi alla schermata Home»"* con pulsante **"Ho capito"**.
+
+### Changed
+- Aggiornati `"id"`, `"start_url"` e `"scope"` in `pwa-client/manifest.json` a `"/"`, `docs/MANUAL_NOTES.md`, la cache del Service Worker (`starfinder-v0.5.18`) e i test in `tests/test_pwa_assets_and_bootstrap.py`.
+
 ## [v0.5.17] - 2026-12-18
 
 ### Added

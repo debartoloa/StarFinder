@@ -1333,6 +1333,68 @@ input[type="range"] {
   color: var(--red-secondary);
 }
 
+/* Discreet Bottom PWA Install Banner (HTTPS only, non-standalone) */
+.pwa-install-banner {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 76px;
+  z-index: 40;
+  width: calc(100% - 24px);
+  max-width: 520px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--amber-border);
+  background-color: rgba(var(--bg-card-rgb), 0.96);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(8px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pwa-install-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.pwa-install-icon {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  color: var(--amber-bright);
+  margin-top: 1px;
+}
+
+.pwa-install-text strong {
+  display: block;
+  font-size: 0.9rem;
+  color: var(--amber-bright);
+}
+
+.pwa-install-text p {
+  margin: 2px 0 0;
+  font-size: 0.8rem;
+  color: var(--amber-text);
+  line-height: 1.35;
+}
+
+.pwa-install-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.pwa-install-actions.is-single {
+  grid-template-columns: 1fr;
+}
+
+.pwa-install-actions .btn {
+  min-height: 44px;
+  justify-content: center;
+}
+
 /* Fixed Bottom Navigation (NO safe-area-inset-bottom per iOS Standalone rules) */
 .bottom-nav {
   position: fixed;

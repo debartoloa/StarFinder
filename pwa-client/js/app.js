@@ -33,7 +33,7 @@ import {
   getDefaultWsUrl,
 } from './storage.js';
 
-export const APP_VERSION = 'v0.5.17';
+export const APP_VERSION = 'v0.5.18';
 
 /**
  * Explicit Finite State Machine (FSM)
@@ -253,6 +253,14 @@ function cacheDom() {
     'cert-banner-actions',
     'btn-cert-activate',
     'btn-cert-skip',
+    'pwa-install-banner',
+    'pwa-install-spinner',
+    'pwa-install-icon',
+    'pwa-install-title',
+    'pwa-install-desc',
+    'pwa-install-actions',
+    'btn-pwa-install',
+    'btn-pwa-dismiss',
     'status-banner',
     'status-banner-spinner',
     'status-banner-title',
@@ -4434,6 +4442,121 @@ function registerServiceWorker() {
   }
 }
 
+let deferredInstallPrompt = null;
+
+function isRunningStandalone() {
+  return Boolean(
+    (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+      window.navigator.standalone === true
+  );
+}
+
+function isInstallDismissed() {
+  try {
+    return Boolean(window.localStorage && window.localStorage.getItem('sf_pwa_install_dismissed') === '1');
+  } catch (_err) {
+    return false;
+  }
+}
+
+function markInstallDismissed() {
+  try {
+    if (window.localStorage) {
+      window.localStorage.setItem('sf_pwa_install_dismissed', '1');
+    }
+  } catch (_err) {
+    // Ignore localStorage restrictions
+  }
+  deferredInstallPrompt = null;
+  if (dom['pwa-install-banner']) {
+    dom['pwa-install-banner'].classList.add('hidden');
+  }
+}
+
+function isIosSafari() {
+  const ua = navigator.userAgent || '';
+  const isIos = /iPad|iPhone|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (!isIos) return false;
+  return /Safari/i.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS|DuckDuckGo/i.test(ua);
+}
+
+function initPwaInstallPrompt() {
+  if (!window.location || window.location.protocol !== 'https:') return;
+  if (isRunningStandalone() || isInstallDismissed()) return;
+
+  const banner = dom['pwa-install-banner'];
+  const spinner = dom['pwa-install-spinner'];
+  const icon = dom['pwa-install-icon'];
+  const titleEl = dom['pwa-install-title'];
+  const descEl = dom['pwa-install-desc'];
+  const actionsEl = dom['pwa-install-actions'];
+  const installBtn = dom['btn-pwa-install'];
+  const dismissBtn = dom['btn-pwa-dismiss'];
+  if (!banner) return;
+
+  if (dismissBtn && !dismissBtn.dataset.boundPwaDismiss) {
+    dismissBtn.dataset.boundPwaDismiss = '1';
+    dismissBtn.addEventListener('click', () => {
+      markInstallDismissed();
+    });
+  }
+
+  if (installBtn && !installBtn.dataset.boundPwaInstall) {
+    installBtn.dataset.boundPwaInstall = '1';
+    installBtn.addEventListener('click', async () => {
+      if (!deferredInstallPrompt) return;
+      installBtn.disabled = true;
+      if (spinner) spinner.classList.remove('hidden');
+      if (icon) icon.classList.add('hidden');
+      if (descEl) descEl.textContent = 'Apertura richiesta di installazione...';
+      try {
+        await deferredInstallPrompt.prompt();
+        const choice = await deferredInstallPrompt.userChoice;
+        if (choice && choice.outcome === 'accepted') {
+          markInstallDismissed();
+        } else {
+          banner.classList.add('hidden');
+        }
+      } catch (_err) {
+        banner.classList.add('hidden');
+      } finally {
+        deferredInstallPrompt = null;
+        installBtn.disabled = false;
+        if (spinner) spinner.classList.add('hidden');
+        if (icon) icon.classList.remove('hidden');
+      }
+    });
+  }
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    if (isRunningStandalone() || isInstallDismissed()) return;
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    if (titleEl) titleEl.textContent = 'Installa StarFinder';
+    if (descEl) descEl.textContent = 'Aggiungila alla schermata Home per aprirla subito a tutto schermo.';
+    if (installBtn) {
+      installBtn.textContent = 'Installa';
+      installBtn.classList.remove('hidden');
+    }
+    if (dismissBtn) dismissBtn.textContent = 'Non ora';
+    if (actionsEl) actionsEl.classList.remove('is-single');
+    banner.classList.remove('hidden');
+  });
+
+  window.addEventListener('appinstalled', () => {
+    markInstallDismissed();
+  });
+
+  if (isIosSafari()) {
+    if (titleEl) titleEl.textContent = 'Installa StarFinder';
+    if (descEl) descEl.textContent = "Tocca l'icona Condividi in basso, poi scegli «Aggiungi alla schermata Home».";
+    if (installBtn) installBtn.classList.add('hidden');
+    if (dismissBtn) dismissBtn.textContent = 'Ho capito';
+    if (actionsEl) actionsEl.classList.add('is-single');
+    banner.classList.remove('hidden');
+  }
+}
+
 async function checkHttpsCertificateAndUpgrade() {
   if (!window.location || window.location.protocol !== 'http:') return;
   const path = window.location.pathname || '/';
@@ -4582,6 +4705,7 @@ function init() {
   bindEvents();
   checkHttpsCertificateAndUpgrade();
   registerServiceWorker();
+  initPwaInstallPrompt();
   startClocks();
   requestWakeLock();
 
