@@ -54,14 +54,14 @@
 
       <div class="callout callout-danger">
         <span class="callout-title">ATTENZIONE — PERICOLO SOLARE</span>
-        <strong>Non puntare MAI</strong> il telescopio o il cercatore StarFinder verso il Sole senza filtri solari certificati a piena apertura (ISO 12312-2). La luce solare concentrata causa <strong>danni permanenti alla vista</strong> e distrugge istantaneamente il sensore ottico OV5647.
+        <strong>Non puntare MAI</strong> il telescopio o il cercatore StarFinder verso il Sole senza filtri solari certificati a piena apertura (ISO 12312-2). La luce solare concentrata causa <strong>danni permanenti alla vista</strong> e distrugge istantaneamente il sensore ottico integrato.
       </div>
 
       <h3>Alimentazione Elettrica (5V Stabilizzati)</h3>
       <ul>
         <li>Alimenta StarFinder esclusivamente a <strong>5V DC / ≥ 2.0A</strong> tramite porta Micro-USB (es. power bank USB di qualità).</li>
         <li>Evita cavi USB lunghi o sottili: cali di tensione sotto <code>4.65V</code> causano riavvii o instabilità del Wi-Fi e della camera.</li>
-        <li>Scollega sempre l'alimentazione prima di rimuovere la MicroSD o toccare il cavo flat CSI.</li>
+        <li>Scollega sempre l'alimentazione prima di rimuovere la MicroSD o toccare il cavo flat ottico.</li>
       </ul>
 
       <h3>Uso Notturno, Condensa &amp; Rugiada</h3>
@@ -108,15 +108,15 @@
           </tr>
           <tr>
             <td><code>BOX_BASE</code></td>
-            <td>Guscio inferiore con Raspberry Pi 2, IMU MPU-6050 e aperture USB/LAN/5V.</td>
+            <td>Guscio inferiore con unità di calcolo, sensore inerziale IMU e aperture USB/LAN/5V.</td>
           </tr>
           <tr>
             <td><code>BOX_CAP</code></td>
-            <td>Coperchio ad incastro con feritoia per passaggio cavo flat CSI-2.</td>
+            <td>Coperchio ad incastro con feritoia per passaggio cavo flat ottico.</td>
           </tr>
           <tr>
             <td><code>CAM_BOX</code> + <code>CAM_CAP</code></td>
-            <td>Torretta camera OV5647 NoIR (M12 60° o 77°) con ganci a scatto.</td>
+            <td>Torretta camera 5 MP NoIR (ottica M12 30° / 60° / 77°) con ganci a scatto.</td>
           </tr>
         </tbody>
       </table>
@@ -425,7 +425,7 @@
         </div>
         <div>
           <ul style="margin-top:0;">
-            <li><strong>Real-Time Capture:</strong> streaming on-demand della camera OV5647 (si spegne quando cambi scheda per risparmiare batteria).</li>
+            <li><strong>Real-Time Capture:</strong> streaming on-demand della camera ottica (si spegne quando cambi scheda per risparmiare batteria).</li>
             <li><strong>Fuoco M12 &amp; Controlli:</strong> usa <strong>Congela Frame</strong>, toggle <strong>Overlay</strong> e gli slider <strong>Esposizione / Gain</strong> per rendere le stelle puntiformi.</li>
             <li><strong>Campo Risolto:</strong> mostra la costellazione IAU (tra le 88) e i badge cliccabili degli oggetti nel campo per puntarli subito in <strong>Push-To</strong>.</li>
             <li><strong>Modalità Tecnico:</strong> abilita il ragionamento del solver (stelle, inliers, RMSE) e la <em>Modalità Test Immagine</em> (sample statici/upload con ritorno automatico alla camera live dopo <code>3s</code>).</li>
@@ -532,7 +532,7 @@
           </tr>
           <tr>
             <td><strong>Avviso <code>SLEWING</code> o LED rosso lampeggiante</strong></td>
-            <td><code>SLEWING</code> è normale mentre muovi il tubo (anti-mosso <code>&gt; 3°/s</code>: fermati 2s). Se il LED rosso del Pi lampeggia, usa un power bank <code>5V ≥ 2.0A</code> e un cavo corto.</td>
+            <td><code>SLEWING</code> è normale mentre muovi il tubo (anti-mosso <code>&gt; 3°/s</code>: fermati 2s). Se il LED rosso di stato lampeggia, usa un power bank <code>5V ≥ 2.0A</code> e un cavo corto.</td>
           </tr>
         </tbody>
       </table>
@@ -556,35 +556,35 @@
         <tbody>
           <tr>
             <th style="width:38%;">Unità di Calcolo</th>
-            <td>Raspberry Pi 2 Model B (ARMv7 Quad-Core, 1 GB RAM)</td>
+            <td>SoC ARM Quad-Core dedicato · 1 GB RAM</td>
           </tr>
           <tr>
             <th>Sensore Ottico</th>
-            <td>OV5647 5MP NoIR CSI-2 · Profili <code>fov30</code> / <code>fov60</code> / <code>fov77</code></td>
+            <td>Sensore CMOS 5 MP ad alta sensibilità (NoIR) · Profili ottici multipli (30° / 60° / 77° FOV)</td>
           </tr>
           <tr>
-            <th>Plate Solver</th>
-            <td>Offline ESA Tetra3 / NumPy · <code>min_inliers=5</code> · <code>max_stars=22</code> · <code>1 FPS</code></td>
+            <th>Riconoscimento Cielo</th>
+            <td>Motore di Plate Solving astrometrico offline ad alta velocità (fino a 1 FPS)</td>
           </tr>
           <tr>
-            <th>Contesto Cielo</th>
-            <td>88 costellazioni IAU + 154 oggetti catalogo + asterismi offline</td>
+            <th>Database Astronomico</th>
+            <td>88 costellazioni IAU + 154 oggetti catalogo e asterismi offline</td>
           </tr>
           <tr>
             <th>Sensore Inerziale</th>
-            <td>IMU MPU-6050 I2C (<code>0x68</code>, 25 Hz) · Anti-mosso <code>&gt; 3.0°/s</code> · 10 Hz fusion</td>
+            <td>IMU 6-assi integrata (25 Hz) · Filtro anti-mosso · Fusione dati a 10 Hz</td>
           </tr>
           <tr>
-            <th>Connettività &amp; SSL</th>
-            <td>Hotspot <code>StarFinder-AP</code> (<code>192.168.4.1</code>) + 10 reti note · Root CA 10 anni (<code>/cert</code>)</td>
+            <th>Connettività &amp; Sicurezza</th>
+            <td>Wi-Fi Dual Mode (Hotspot locale + fino a 10 reti memorizzabili) · Crittografia HTTPS con certificato locale (10 anni)</td>
           </tr>
           <tr>
-            <th>Interfaccia &amp; Motori</th>
-            <td>PWA Vanilla Night-Vision (<code>0%/50%/100%</code>) · Modulo opzionale StarDrive USB</td>
+            <th>Interfaccia &amp; Espansioni</th>
+            <td>Web App con modalità Visione Notturna (0% / 50% / 100%) · Predisposizione per moduli esterni USB</td>
           </tr>
           <tr>
             <th>Alimentazione &amp; Case</th>
-            <td>5V DC / ≥ 2.0A Micro-USB · PETG Nero Opaco · Slitta Vixen/Synta</td>
+            <td>5V DC / ≥ 2.0A Micro-USB · Scocca in PETG nero opaco · Slitta standard Vixen/Synta</td>
           </tr>
         </tbody>
       </table>

@@ -7,7 +7,7 @@
 
 ## Stato Manuale (`v0.5.18`)
 
-- **Manuale A6 (`docs/manual/manual_a6.html` + `manual_a6_booklet_a4.html`):** riscritto e rigenerato integralmente su **16 pagine** allineate alla `v0.5.18` (Sicurezza, Componenti, Installazione essenziale + Indice, Accensione & Rete, Primo Avvio HTTP + QR `http://starfinder.local`, Guide CA iOS/Android/Windows/macOS con mockup SVG, Header `Osservatore`/`Tecnico`, Push-To, Catalogo, Live, Calibrazione 1-Stella Pag. 13, Setup `0%/50%/100%`, Risoluzione Problemi, Specifiche).
+- **Manuale A6 (`docs/manual/manual_a6.html` + `manual_a6_booklet_a4.html`):** riscritto e rigenerato integralmente su **16 pagine** allineate alla `v0.5.18` (Sicurezza, Componenti, Installazione essenziale + Indice, Accensione & Rete, Primo Avvio HTTP + QR `http://starfinder.local`, Guide CA iOS/Android/Windows/macOS con mockup SVG, Header `Osservatore`/`Tecnico`, Push-To, Catalogo, Live, Calibrazione 1-Stella Pag. 13, Setup `0%/50%/100%`, Risoluzione Problemi, Specifiche commerciali senza BOM/chip interni).
 
 ## Da aggiornare nel Manuale (in coda)
 
