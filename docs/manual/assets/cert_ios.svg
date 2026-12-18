@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 165" font-family="Inter, system-ui, -apple-system, sans-serif">
+  <rect width="640" height="165" rx="10" fill="#F9FAFB" stroke="#E5E7EB" stroke-width="1.5"/>
+
+  <!-- Step 1: Profilo scaricato -->
+  <g transform="translate(14,12)">
+    <rect width="290" height="141" rx="8" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1.2"/>
+    <rect width="290" height="24" rx="8" fill="#111827"/>
+    <rect y="16" width="290" height="8" fill="#111827"/>
+    <text x="12" y="16" fill="#FFFFFF" font-size="10.5" font-weight="700">1. Impostazioni (iOS / iPadOS)</text>
+
+    <rect x="10" y="34" width="270" height="26" rx="5" fill="#FEF2F2" stroke="#B91C1C" stroke-width="1.2"/>
+    <circle cx="24" cy="47" r="7" fill="#B91C1C"/>
+    <text x="24" y="50.5" fill="#FFFFFF" font-size="9" font-weight="700" text-anchor="middle">1</text>
+    <text x="38" y="50" fill="#111827" font-size="10" font-weight="700">Profilo scaricato → StarFinder Root CA</text>
+
+    <rect x="10" y="68" width="270" height="26" rx="5" fill="#F9FAFB" stroke="#E5E7EB"/>
+    <text x="18" y="84" fill="#374151" font-size="9.5">Tocca <tspan font-weight="700" fill="#B91C1C">Installa</tspan> in alto a destra + PIN</text>
+
+    <rect x="10" y="102" width="270" height="28" rx="5" fill="#F3F4F6" stroke="#D1D5DB"/>
+    <text x="18" y="114" fill="#374151" font-size="8.8">Verifica: Generali → VPN e gestione dispositivi</text>
+    <text x="18" y="125" fill="#16A34A" font-size="8.8" font-weight="700">✓ Profilo StarFinder Root CA installato</text>
+  </g>
+
+  <!-- Arrow -->
+  <path d="M311 82 L329 82 M324 77 L329 82 L324 87" stroke="#B91C1C" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Step 2: Attendibilità certificati -->
+  <g transform="translate(336,12)">
+    <rect width="290" height="141" rx="8" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1.2"/>
+    <rect width="290" height="24" rx="8" fill="#111827"/>
+    <rect y="16" width="290" height="8" fill="#111827"/>
+    <text x="12" y="16" fill="#FFFFFF" font-size="10.5" font-weight="700">2. Attendibilità Totale (OBBLIGATORIO)</text>
+
+    <text x="12" y="42" fill="#374151" font-size="9.5">Generali → Info →</text>
+    <text x="12" y="55" fill="#111827" font-size="10" font-weight="700">Impostazioni attendibilità certificato</text>
+
+    <rect x="10" y="66" width="270" height="34" rx="6" fill="#FEF2F2" stroke="#B91C1C" stroke-width="1.4"/>
+    <text x="18" y="81" fill="#111827" font-size="10" font-weight="700">StarFinder Root CA</text>
+    <text x="18" y="93" fill="#6B7280" font-size="8.2">Attiva l'interruttore verde → Continua</text>
+
+    <!-- Toggle ON -->
+    <rect x="234" y="73" width="36" height="20" rx="10" fill="#16A34A"/>
+    <circle cx="260" cy="83" r="8" fill="#FFFFFF"/>
+
+    <text x="12" y="121" fill="#B91C1C" font-size="8.8" font-weight="700">Senza questo passaggio Safari blocca HTTPS/GPS.</text>
+  </g>
+</svg>

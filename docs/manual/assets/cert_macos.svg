@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 140" font-family="Inter, system-ui, -apple-system, sans-serif">
+  <rect width="640" height="140" rx="10" fill="#F9FAFB" stroke="#E5E7EB" stroke-width="1.5"/>
+
+  <!-- Left: Keychain Access -->
+  <g transform="translate(14,12)">
+    <rect width="294" height="116" rx="8" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1.2"/>
+    <rect width="294" height="22" rx="8" fill="#111827"/>
+    <rect y="14" width="294" height="8" fill="#111827"/>
+    <text x="10" y="15" fill="#FFFFFF" font-size="9.8" font-weight="700">1. Accesso Portachiavi (macOS)</text>
+
+    <rect x="10" y="30" width="90" height="76" rx="4" fill="#F3F4F6" stroke="#E5E7EB"/>
+    <text x="16" y="45" fill="#6B7280" font-size="8.2" font-weight="700">PORTACHIAVI</text>
+    <text x="16" y="60" fill="#374151" font-size="8.6">Login</text>
+    <rect x="14" y="66" width="82" height="18" rx="3" fill="#FEF2F2" stroke="#B91C1C"/>
+    <text x="18" y="78" fill="#B91C1C" font-size="8.6" font-weight="700">Sistema</text>
+
+    <text x="108" y="44" fill="#374151" font-size="8.6">Apri <tspan font-weight="700" fill="#111827">StarFinderCA.crt</tspan></text>
+    <text x="108" y="57" fill="#374151" font-size="8.6">e aggiungilo a <tspan font-weight="700">Sistema</tspan> (o Login).</text>
+    <rect x="108" y="67" width="176" height="24" rx="4" fill="#FEF2F2" stroke="#B91C1C"/>
+    <text x="114" y="83" fill="#111827" font-size="8.8" font-weight="700">Doppio click → StarFinder Root CA</text>
+  </g>
+
+  <path d="M314 70 L328 70 M323 65 L328 70 L323 75" stroke="#B91C1C" stroke-width="2" fill="none" stroke-linecap="round"/>
+
+  <!-- Right: Trust settings -->
+  <g transform="translate(334,12)">
+    <rect width="292" height="116" rx="8" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1.2"/>
+    <rect width="292" height="22" rx="8" fill="#111827"/>
+    <rect y="14" width="292" height="8" fill="#111827"/>
+    <text x="10" y="15" fill="#FFFFFF" font-size="9.8" font-weight="700">2. Attendibilità Certificato</text>
+
+    <text x="12" y="40" fill="#111827" font-size="9.2" font-weight="700">▸ Attendibilità</text>
+    <text x="18" y="56" fill="#374151" font-size="8.6">Quando usi questo certificato:</text>
+
+    <rect x="18" y="63" width="256" height="24" rx="5" fill="#FEF2F2" stroke="#B91C1C" stroke-width="1.4"/>
+    <text x="26" y="79" fill="#B91C1C" font-size="9.5" font-weight="700">✓ Usa sempre questo certificato</text>
+    <text x="262" y="79" fill="#B91C1C" font-size="9" text-anchor="middle">▾</text>
+
+    <text x="12" y="104" fill="#6B7280" font-size="8.2">Chiudi la finestra e inserisci la password Mac / Touch ID.</text>
+  </g>
+</svg>

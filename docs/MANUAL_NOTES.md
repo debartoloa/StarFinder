@@ -5,7 +5,13 @@
 
 ---
 
+## Stato Manuale (`v0.5.18`)
+
+- **Manuale A6 (`docs/manual/manual_a6.html` + `manual_a6_booklet_a4.html`):** riscritto e rigenerato integralmente su **16 pagine** allineate alla `v0.5.18` (Sicurezza, Componenti, Installazione essenziale + Indice, Accensione & Rete, Primo Avvio HTTP + QR `http://starfinder.local`, Guide CA iOS/Android/Windows/macOS con mockup SVG, Header `Osservatore`/`Tecnico`, Push-To, Catalogo, Live, Calibrazione 1-Stella Pag. 13, Setup `0%/50%/100%`, Risoluzione Problemi, Specifiche).
+
 ## Da aggiornare nel Manuale (in coda)
+
+- *(Opzionale)* Aggiornare gli screenshot PNG reali della PWA (`docs/manual/assets/pwa_pushto.png`, `pwa_live.png`, `pwa_catalogo.png`, `pwa_setup.png`) con catture aggiornate alla UI `v0.5.18` (pulsanti discreti `0%/50%/100%` e banner installazione PWA).
 
 ### 1. Primo accesso sempre in HTTP & attivazione Root CA privata (10 anni) via `/cert`
 - **Cosa aggiornare (`manual_a6.html` Pag. 6 & Pag. 11/Troubleshooting, `INSTALL_RASPBERRY_PI.md`):**

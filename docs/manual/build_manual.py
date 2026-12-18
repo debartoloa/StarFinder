@@ -4,9 +4,9 @@ StarFinder A6 Pocket Manual Builder (Zero-Dependency Pure Python).
 
 1. Generates ISO/IEC 18004 scannable QR codes in pure vector SVG:
    - docs/manual/assets/qr_wifi.svg  (WIFI:T:WPA;S:StarFinder-AP;P:starfinder123;;)
-   - docs/manual/assets/qr_pwa.svg   (http://starfinder.local/)
+   - docs/manual/assets/qr_pwa.svg   (http://starfinder.local)
 2. Builds `docs/manual/manual_a6_booklet_a4.html` with 4-up A4 Portrait saddle-stitch
-   booklet imposition (3 duplex A4 sheets -> 2 complete 12-page A6 booklets per print).
+   booklet imposition (4 duplex A4 sheets -> 2 complete 16-page A6 booklets per print).
 
 Usage:
     python docs/manual/build_manual.py
@@ -319,24 +319,23 @@ def write_qr_svg(text: str, out_path: Path, fg: str = "#111827", bg: str = "#FFF
 
 def build_a4_booklet(manual_html_path: Path, booklet_html_path: Path) -> int:
     html = manual_html_path.read_text(encoding="utf-8")
-    # Extract all <section class="page ...">...</section> blocks in order (1..12)
+    # Extract all <section class="page ...">...</section> blocks in order (1..N, N multiple of 4)
     pages = re.findall(r'<section class="page\b[^>]*>.*?</section>', html, flags=re.DOTALL)
-    if len(pages) != 12:
-        raise RuntimeError(f"Attese 12 pagine A6 in {manual_html_path.name}, trovate {len(pages)}.")
+    n = len(pages)
+    if n < 4 or n % 4 != 0:
+        raise RuntimeError(f"Atteso un numero di pagine A6 multiplo di 4 (>=4) in {manual_html_path.name}, trovate {n}.")
 
-    # 12-page saddle-stitch pairs (left, right) per A5 half:
-    # Sheet 1 Front: (12, 1) | Sheet 1 Back: (2, 11)
-    # Sheet 2 Front: (10, 3) | Sheet 2 Back: (4, 9)
-    # Sheet 3 Front: (8, 5)  | Sheet 3 Back: (6, 7)
-    # Each A4 Portrait side holds 2 identical A5 pairs (top + bottom -> 4-up, 2 booklets per print!)
-    sides: List[Tuple[str, int, int]] = [
-        ("Foglio 1 — FRONTE (Pag. 12 | 1)", 12, 1),
-        ("Foglio 1 — RETRO (Pag. 2 | 11)", 2, 11),
-        ("Foglio 2 — FRONTE (Pag. 10 | 3)", 10, 3),
-        ("Foglio 2 — RETRO (Pag. 4 | 9)", 4, 9),
-        ("Foglio 3 — FRONTE (Pag. 8 | 5)", 8, 5),
-        ("Foglio 3 — RETRO (Pag. 6 | 7)", 6, 7),
-    ]
+    # Saddle-stitch pairs (left, right) per A5 half across N/4 duplex A4 sheets.
+    # Each A4 Portrait side holds 2 identical A5 pairs (top + bottom -> 4-up, 2 booklets per print!).
+    sides: List[Tuple[str, int, int]] = []
+    for sheet_idx in range(n // 4):
+        sheet_num = sheet_idx + 1
+        fl = n - 2 * sheet_idx
+        fr = 1 + 2 * sheet_idx
+        bl = 2 + 2 * sheet_idx
+        br = n - 1 - 2 * sheet_idx
+        sides.append((f"Foglio {sheet_num} — FRONTE (Pag. {fl} | {fr})", fl, fr))
+        sides.append((f"Foglio {sheet_num} — RETRO (Pag. {bl} | {br})", bl, br))
 
     sheet_blocks = []
     for label, left_p, right_p in sides:
@@ -444,7 +443,7 @@ def main() -> int:
     ASSETS_DIR.mkdir(parents=True, exist_ok=True)
 
     qr_wifi_payload = "WIFI:T:WPA;S:StarFinder-AP;P:starfinder123;;"
-    qr_pwa_payload = "http://starfinder.local/"
+    qr_pwa_payload = "http://starfinder.local"
 
     write_qr_svg(qr_wifi_payload, ASSETS_DIR / "qr_wifi.svg")
     write_qr_svg(qr_pwa_payload, ASSETS_DIR / "qr_pwa.svg")
@@ -452,7 +451,8 @@ def main() -> int:
 
     if MANUAL_HTML.is_file():
         sides = build_a4_booklet(MANUAL_HTML, BOOKLET_HTML)
-        print(f"[OK] Generato {BOOKLET_HTML.name} ({sides} facciate A4, imposizione 4-up per 12 pagine A6).")
+        page_count = len(re.findall(r'<section class="page\b[^>]*>.*?</section>', MANUAL_HTML.read_text(encoding="utf-8"), flags=re.DOTALL))
+        print(f"[OK] Generato {BOOKLET_HTML.name} ({sides} facciate A4, imposizione 4-up per {page_count} pagine A6).")
     else:
         print(f"[WARN] {MANUAL_HTML.name} non ancora presente; salto imposizione booklet.")
 

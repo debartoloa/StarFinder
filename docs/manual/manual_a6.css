@@ -438,3 +438,92 @@ tbody tr:nth-child(even) {
   background: var(--surface-tint);
   font-size: 7.3pt;
 }
+
+/* Compact Table of Contents (Pag. 4) */
+.toc-list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.1mm 2.4mm;
+  margin-top: 0.5mm;
+}
+
+.toc-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1.2mm;
+  padding: 0.9mm 1.4mm;
+  border: 0.2mm solid var(--border-light);
+  border-radius: 0.9mm;
+  background: var(--surface-tint);
+  font-size: 6.8pt;
+  color: var(--ink-secondary);
+}
+
+.toc-row strong {
+  color: var(--ink-primary);
+  font-weight: 600;
+}
+
+.toc-page {
+  font-family: var(--font-mono);
+  font-size: 6.5pt;
+  font-weight: 700;
+  color: var(--accent-red);
+  flex-shrink: 0;
+}
+
+/* Certificate Install Guide Mockups (Pagg. 7-8) */
+.cert-card {
+  padding: 1.5mm 2mm;
+  border: 0.25mm solid var(--border-light);
+  border-left: 1mm solid var(--accent-red);
+  border-radius: 1.2mm;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 1.1mm;
+}
+
+.cert-card h3 {
+  margin: 0;
+  font-size: 8.4pt;
+}
+
+.cert-card ol,
+.cert-card ul {
+  font-size: 7.1pt;
+  line-height: 1.25;
+}
+
+.cert-card li {
+  margin-bottom: 0.55mm;
+}
+
+.cert-mockup {
+  width: 100%;
+  max-height: 23.5mm;
+  object-fit: contain;
+  display: block;
+  border-radius: 1mm;
+}
+
+.header-mockup {
+  width: 100%;
+  max-height: 22mm;
+  object-fit: contain;
+  display: block;
+  border-radius: 1mm;
+}
+
+.badge-inline {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 6.6pt;
+  font-weight: 700;
+  padding: 0.2mm 1.3mm;
+  border-radius: 0.8mm;
+  border: 0.25mm solid var(--accent-red-border);
+  background: var(--accent-red-soft);
+  color: var(--accent-red);
+}
