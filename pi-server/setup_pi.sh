@@ -91,9 +91,9 @@ EOF
 
 sudo mkdir -p /etc/NetworkManager/dnsmasq-shared.d
 sudo tee /etc/NetworkManager/dnsmasq-shared.d/starfinder.conf >/dev/null <<EOF
-# Risoluzione locale starfinder.local e Captive Portal su StarFinder-AP
+# Risoluzione DNS locale offline su StarFinder-AP (nessun captive portal hijack globale)
+address=/starfinder.accesscam.org/${AP_IP}
 address=/starfinder.local/${AP_IP}
-address=/#/${AP_IP}
 EOF
 
 if [[ -d /run/systemd/system ]]; then

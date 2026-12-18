@@ -86,7 +86,7 @@ NEW_VERSION="$(read_repo_version "${NEW_REV}")"
 
 # Ripristina permessi di esecuzione sugli script principali
 chmod +x "${REPO_DIR}/update.sh" "${REPO_DIR}/install.sh" 2>/dev/null || true
-chmod +x "${PI_SERVER_DIR}/setup_pi.sh" 2>/dev/null || true
+chmod +x "${PI_SERVER_DIR}/setup_pi.sh" "${PI_SERVER_DIR}/setup_ssl_nginx.sh" 2>/dev/null || true
 
 if [[ "${OLD_REV}" == "${NEW_REV}" ]]; then
   ok "StarFinder è già all'ultima versione (${NEW_VERSION})."
@@ -159,11 +159,16 @@ DB_STATUS_FOV77=$([[ -f "${DB_FILE_FOV77}" ]] && echo "fov77 OK" || echo "fov77 
 # ------------------------------------------------------------------------------
 # 4. Certificato SSL idempotente, riavvio automatico systemd & riepilogo
 # ------------------------------------------------------------------------------
+NGINX_PROXY_ACTIVE=0
+if [[ -f "/etc/nginx/sites-enabled/starfinder" && -f "/etc/ssl/starfinder/fullchain.pem" ]]; then
+  NGINX_PROXY_ACTIVE=1
+fi
+
 SSL_DIR="/etc/starfinder/ssl"
 SSL_CERT="${SSL_DIR}/cert.pem"
 SSL_KEY="${SSL_DIR}/key.pem"
 CURRENT_USER="${USER:-$(id -un)}"
-if [[ ! -f "${SSL_CERT}" || ! -f "${SSL_KEY}" ]] && command -v openssl >/dev/null 2>&1; then
+if [[ "${NGINX_PROXY_ACTIVE}" -eq 0 && ( ! -f "${SSL_CERT}" || ! -f "${SSL_KEY}" ) ]] && command -v openssl >/dev/null 2>&1; then
   info "Generazione certificato SSL autofirmato mancante in ${SSL_DIR}..."
   sudo mkdir -p "${SSL_DIR}"
   LOCAL_IP_FOR_SAN="$(hostname -I 2>/dev/null | awk '{print $1}')"
@@ -231,7 +236,7 @@ if command -v systemctl >/dev/null 2>&1 && [[ -d /run/systemd/system ]] && \
     if ! grep -q "SupplementaryGroups=i2c" "${SERVICE_PATH}"; then
       sudo sed -i '/^User=/a SupplementaryGroups=i2c video' "${SERVICE_PATH}" || true
     fi
-    if grep -q "ws_server.py" "${SERVICE_PATH}" && ! grep -q -- "--ssl-port" "${SERVICE_PATH}"; then
+    if [[ "${NGINX_PROXY_ACTIVE}" -eq 0 ]] && grep -q "ws_server.py" "${SERVICE_PATH}" && ! grep -q -- "--ssl-port" "${SERVICE_PATH}"; then
       sudo sed -i 's|--port 80|--port 80 --ssl-port 443|' "${SERVICE_PATH}" || true
     fi
     if grep -q '^CapabilityBoundingSet=' "${SERVICE_PATH}"; then
@@ -315,6 +320,11 @@ echo -e "  Database      : ${BOLD}${DB_STATUS_FOV30} · ${DB_STATUS_FOV60} · ${
 echo -e "  Servizio      : ${BOLD}${SERVICE_STATUS}${NC}"
 echo -e "  Porte         : ${BOLD}${PORTS_STATUS}${NC}"
 echo -e "  Interfacce    : ${BOLD}eth0=${ETH0_IP_SHOW} · wlan0=${WLAN0_IP_SHOW} · mDNS=${AVAHI_RES}${NC}"
-echo -e "  PWA (Hotspot) : ${BOLD}https://${AP_IP}/${NC}  oppure  ${BOLD}https://starfinder.local/${NC}"
-echo -e "  PWA (LAN)     : ${BOLD}https://${LOCAL_IP}/${NC}  (HTTP :80 attivo)"
+if [[ "${NGINX_PROXY_ACTIVE}" -eq 1 ]]; then
+  echo -e "  PWA (Hotspot) : ${BOLD}https://starfinder.accesscam.org/${NC}  (http://${AP_IP} -> 301 HTTPS)"
+  echo -e "  PWA (LAN)     : ${BOLD}http://starfinder.local/${NC}  oppure  ${BOLD}http://${LOCAL_IP}/${NC}"
+else
+  echo -e "  PWA (Hotspot) : ${BOLD}https://${AP_IP}/${NC}  oppure  ${BOLD}https://starfinder.local/${NC}"
+  echo -e "  PWA (LAN)     : ${BOLD}https://${LOCAL_IP}/${NC}  (HTTP :80 attivo)"
+fi
 echo ""

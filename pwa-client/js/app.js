@@ -33,7 +33,7 @@ import {
   getDefaultWsUrl,
 } from './storage.js';
 
-export const APP_VERSION = 'v0.5.15';
+export const APP_VERSION = 'v0.5.16';
 
 /**
  * Explicit Finite State Machine (FSM)
@@ -741,7 +741,24 @@ function bindFirstTapWakeLock() {
    ========================================================================== */
 
 function getEffectiveWsUrl() {
-  return state.config.wsUrl || getDefaultWsUrl();
+  const saved = (state.config.wsUrl || '').trim();
+  const fallback = getDefaultWsUrl();
+  if (!saved) return fallback;
+  try {
+    const parsed = new URL(saved);
+    const isHttpsPage = window.location && window.location.protocol === 'https:';
+    // Avoid Mixed Content / stale hardcoded hotspot IP or direct backend port when served over HTTPS
+    if (isHttpsPage && parsed.protocol === 'ws:') {
+      if (parsed.hostname === '192.168.4.1' || parsed.port === '8080') {
+        return fallback;
+      }
+      parsed.protocol = 'wss:';
+      return parsed.toString();
+    }
+    return saved;
+  } catch {
+    return fallback;
+  }
 }
 
 function disconnectWebSocket(silent = false) {
@@ -1924,13 +1941,28 @@ function applyManualLocation() {
    ========================================================================== */
 
 function getApiBaseUrl() {
+  const customWs = (state.config.wsUrl || '').trim();
+  const loc = window.location;
+  const isHttpOrHttps = loc && (loc.protocol === 'http:' || loc.protocol === 'https:');
+  const isGitHubPages = isHttpOrHttps && loc.hostname.endsWith('.github.io');
+
+  // Default same-origin mode (Hotspot HTTPS starfinder.accesscam.org or LAN HTTP starfinder.local):
+  // use pure relative paths ('/api/...') to prevent Mixed Content and port/host mismatches.
+  if (!customWs && isHttpOrHttps && !isGitHubPages) {
+    return '';
+  }
+
   const wsUrl = getEffectiveWsUrl();
   try {
     const parsed = new URL(wsUrl);
-    const proto = parsed.protocol === 'wss:' ? 'https:' : 'http:';
+    if (isHttpOrHttps && !isGitHubPages && parsed.host === loc.host) {
+      return '';
+    }
+    const isHttpsPage = loc && loc.protocol === 'https:';
+    const proto = parsed.protocol === 'wss:' || isHttpsPage ? 'https:' : 'http:';
     return `${proto}//${parsed.host}`;
   } catch {
-    return window.location.origin;
+    return '';
   }
 }
 
@@ -2136,11 +2168,11 @@ function renderNetworkStatus() {
         : `Hotspot ${net.apSsid}: ${apIsActive ? `ATTIVO (${net.wifiIp || net.apIp})` : 'IN STANDBY'}`;
     dom['net-status-title'].textContent = `Connesso via Ethernet (IP: ${net.ethIp})`;
     dom['net-status-meta'].textContent =
-      `${wifiDetail} · Indirizzo locale: https://starfinder.local/`;
+      `${wifiDetail} · Indirizzo locale: http://starfinder.local/`;
   } else if (net.mode === 'client') {
     dom['net-status-title'].textContent = `Connesso a ${net.ssid || 'Wi-Fi'}`;
     dom['net-status-meta'].textContent =
-      `IP: ${net.ip || 'assegnazione...'} · Indirizzo locale: https://starfinder.local/`;
+      `IP: ${net.ip || 'assegnazione...'} · Indirizzo locale: http://starfinder.local/`;
   } else if (net.mode === 'hotspot') {
     dom['net-status-title'].textContent = 'Nessun Wi-Fi esterno connesso';
     dom['net-status-meta'].textContent =
@@ -2377,7 +2409,7 @@ async function connectSelectedWifi() {
     }
 
     // Async nmcli connection on Raspberry Pi: poll /api/network/status on current origin until outcome or timeout
-    const nextUrl = data.next_url || 'https://starfinder.local/';
+    const nextUrl = data.next_url || 'http://starfinder.local/';
     const fallbackSec = data.fallback_timeout_s || 30;
     const deadline = Date.now() + (fallbackSec + 6) * 1000;
     let consecutiveNetErrors = 0;
@@ -2403,7 +2435,7 @@ async function connectSelectedWifi() {
         consecutiveNetErrors += 1;
         if (consecutiveNetErrors >= 4) {
           setNetFeedback(
-            `Il Raspberry Pi ha lasciato l'Hotspot per collegarsi a "${ssid}". Collega il telefono a "${ssid}" e apri ${nextUrl} (se fallisce entro ${fallbackSec}s tornerà attivo ${state.network.apSsid} su https://${state.network.apIp}/).`,
+            `Il Raspberry Pi ha lasciato l'Hotspot per collegarsi a "${ssid}". Collega il telefono a "${ssid}" e apri ${nextUrl} (se fallisce entro ${fallbackSec}s tornerà attivo ${state.network.apSsid} su https://starfinder.accesscam.org/).`,
             'info'
           );
           return;
@@ -2449,7 +2481,7 @@ async function switchToHotspotMode() {
     const data = await apiFetchJson('/api/network/hotspot', { method: 'POST', body: '{}' }, 12000);
     setNetFeedback(
       data.message ||
-        `Ritorno a Modalità Campo in corso. Collega il telefono al Wi-Fi ${state.network.apSsid} e apri https://${state.network.apIp}/`
+        `Ritorno a Modalità Campo in corso. Collega il telefono al Wi-Fi ${state.network.apSsid} e apri https://starfinder.accesscam.org/`
     );
     setTimeout(() => {
       refreshNetworkStatus({ silent: true });
@@ -4384,7 +4416,7 @@ const restoreLiveCameraSource = returnToLiveCapture;
    ========================================================================== */
 
 function registerServiceWorker() {
-  if ('serviceWorker' in navigator) {
+  if ('serviceWorker' in navigator && window.isSecureContext) {
     window.addEventListener('load', () => {
       navigator.serviceWorker
         .register('./sw.js')

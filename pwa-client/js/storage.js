@@ -165,11 +165,11 @@ export function getDefaultWsUrl() {
     const proto = isHttps ? 'wss:' : 'ws:';
     if (loc && (loc.protocol === 'http:' || loc.protocol === 'https:') && loc.host) {
       if (!loc.hostname.endsWith('.github.io')) {
-        // Uses implicit port 443 for https: and 80 for http:, or explicit dev port (e.g. :8080)
+        // Dynamically matches page protocol & host: wss://starfinder.accesscam.org/ws or ws://starfinder.local/ws
         return `${proto}//${loc.host}/ws`;
       }
-      // Hosted on GitHub Pages (https://): connect to local Pi via wss:// on default port 443
-      return `${proto}//starfinder.local/ws`;
+      // Hosted on GitHub Pages (https://): connect to local Pi via trusted ZeroSSL WSS
+      return `${proto}//starfinder.accesscam.org/ws`;
     }
   } catch (_) {
     // ignore

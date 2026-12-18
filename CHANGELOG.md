@@ -4,6 +4,19 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
 
 ## [Unreleased]
 
+## [v0.5.16] - 2026-12-18
+
+### Added
+- **Reverse Proxy Nginx "Redirect Intelligente" (Doppia Modalità), ZeroSSL & DNS Offline (`pi-server/setup_ssl_nginx.sh`):**
+  - Aggiunto script idempotente `pi-server/setup_ssl_nginx.sh` per installare i certificati ZeroSSL (`fullchain.pem` 644 + `privkey.pem` 600 in `/etc/ssl/starfinder/`), configurare `dnsmasq` offline solo su `starfinder.accesscam.org` e `starfinder.local` -> `192.168.4.1` (senza hijack globale `address=/#/`), verificare `avahi-daemon`/hostname `starfinder`, spostare `starfinder.service` sulla porta interna `127.0.0.1:8080` e configurare Nginx (`:80` Hotspot `192.168.4.1` -> 301 `https://starfinder.accesscam.org$request_uri`; `:80` LAN/Wi-Fi esterno -> HTTP + WebSocket diretto; `:443` -> ZeroSSL TLS 1.2/1.3 + WebSocket).
+
+### Changed
+- **Sicurezza certificati & compatibilità HTTP/HTTPS PWA (`.gitignore`, `pwa-client/`, `install.sh`, `update.sh`, `pi-server/network_manager.py`):**
+  - Esclusi da Git `*.crt`, `*.key`, `*.pem`, `*.csr`, `*.p12`, `*.pfx` e le cartelle `certs/`, `ssl/`, `pi-server/certs/`, `pi-server/ssl/`.
+  - Convertite le chiamate API PWA in percorsi relativi (`/api/...`) su same-origin e aggiunto adattamento dinamico/anti-Mixed Content per WebSocket (`wss://` in HTTPS, `ws://` in HTTP) e registrazione Service Worker relativa (`./sw.js`) protetta da `window.isSecureContext`.
+  - Rimosso il captive portal hijack globale `address=/#/192.168.4.1` da `install.sh` e `pi-server/setup_pi.sh` e reso `update.sh` pienamente compatibile con Nginx reverse proxy.
+  - Aggiornata la cache del Service Worker a `starfinder-v0.5.16`.
+
 ## [v0.5.15] - 2026-12-17
 
 ### Changed

@@ -30,5 +30,17 @@ desktop.ini
 .env
 .env.local
 
+# SSL / TLS Certificates & Private Keys (NEVER commit or push to Git/GitHub)
+*.crt
+*.key
+*.pem
+*.csr
+*.p12
+*.pfx
+certs/
+ssl/
+pi-server/certs/
+pi-server/ssl/
+
 # Test captures
 tests/output/

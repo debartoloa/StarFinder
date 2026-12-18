@@ -593,7 +593,7 @@ class NetworkManagerController:
         self.last_error = None
         self.last_message = (
             f"Il Raspberry Pi si sta collegando a {ssid}. "
-            "Ricollega il telefono alla stessa rete Wi-Fi e apri https://starfinder.local/"
+            "Ricollega il telefono alla stessa rete Wi-Fi e apri http://starfinder.local/"
         )
         self.transition_to(NetworkState.CONNECTING, f"target={ssid}")
 
@@ -608,9 +608,9 @@ class NetworkManagerController:
                 "status": "connected",
                 "ssid": ssid,
                 "ip": self._sim_ip,
-                "next_url": "https://starfinder.local/",
+                "next_url": "http://starfinder.local/",
                 "fallback_ap": self.ap_ssid,
-                "fallback_url": f"https://{self.ap_ip}/",
+                "fallback_url": "https://starfinder.accesscam.org/",
                 "message": self.last_message,
             }
 
@@ -626,9 +626,9 @@ class NetworkManagerController:
             "status": "connecting",
             "ssid": ssid,
             "fallback_timeout_s": 30,
-            "next_url": "https://starfinder.local/",
+            "next_url": "http://starfinder.local/",
             "fallback_ap": self.ap_ssid,
-            "fallback_url": f"https://{self.ap_ip}/",
+            "fallback_url": "https://starfinder.accesscam.org/",
             "message": self.last_message,
         }
 
@@ -1047,7 +1047,7 @@ class NetworkManagerController:
         self.last_error = None
         self.last_message = (
             f"Attivazione Modalità Campo ({self.ap_ssid}). "
-            f"Connetti il telefono al Wi-Fi {self.ap_ssid} e apri https://{self.ap_ip}/"
+            f"Connetti il telefono al Wi-Fi {self.ap_ssid} e apri https://starfinder.accesscam.org/"
         )
 
         if not self._has_nmcli or self.simulate:
@@ -1059,7 +1059,7 @@ class NetworkManagerController:
                 "simulated": True,
                 "status": "hotspot",
                 "ap_ssid": self.ap_ssid,
-                "url": f"https://{self.ap_ip}/",
+                "url": "https://starfinder.accesscam.org/",
                 "message": self.last_message,
             }
 
@@ -1076,7 +1076,7 @@ class NetworkManagerController:
             "simulated": False,
             "status": "switching_to_hotspot",
             "ap_ssid": self.ap_ssid,
-            "url": f"https://{self.ap_ip}/",
+            "url": "https://starfinder.accesscam.org/",
             "message": self.last_message,
         }
 
