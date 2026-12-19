@@ -207,6 +207,61 @@ else
 fi
 rm -f "${SUDOERS_TMP}"
 
+# Migrazione idempotente Hotspot StarFinder-AP a rete APERTA (nessuna password) + avvio sempre in Hotspot
+if command -v nmcli >/dev/null 2>&1; then
+  if [[ -d /etc/NetworkManager/dnsmasq-shared.d ]]; then
+    sudo tee /etc/NetworkManager/dnsmasq-shared.d/starfinder.conf >/dev/null <<EOF
+# Risoluzione DNS locale offline su StarFinder-AP (nessun captive portal hijack globale)
+address=/starfinder.local/${AP_IP}
+EOF
+  fi
+
+  AP_SSID="StarFinder-AP"
+  if nmcli -t -f NAME connection show 2>/dev/null | grep -qx "${AP_SSID}"; then
+    sudo nmcli connection modify "${AP_SSID}" \
+      802-11-wireless.mode ap \
+      802-11-wireless.band bg \
+      ipv4.method shared \
+      ipv4.addresses "${AP_IP}/24" \
+      ipv6.method disabled \
+      connection.autoconnect yes \
+      connection.autoconnect-priority 100 >/dev/null 2>&1 || true
+    sudo nmcli connection modify "${AP_SSID}" remove 802-11-wireless-security >/dev/null 2>&1 || true
+  else
+    sudo nmcli connection add \
+      type wifi \
+      ifname '*' \
+      con-name "${AP_SSID}" \
+      autoconnect yes \
+      ssid "${AP_SSID}" >/dev/null 2>&1 || true
+    sudo nmcli connection modify "${AP_SSID}" \
+      802-11-wireless.mode ap \
+      802-11-wireless.band bg \
+      ipv4.method shared \
+      ipv4.addresses "${AP_IP}/24" \
+      ipv6.method disabled \
+      connection.autoconnect yes \
+      connection.autoconnect-priority 100 >/dev/null 2>&1 || true
+  fi
+
+  while IFS=: read -r CON_NAME CON_UUID CON_TYPE; do
+    if [[ "${CON_TYPE}" == "802-11-wireless" && -n "${CON_UUID}" ]]; then
+      if [[ "${CON_NAME}" == "${AP_SSID}" || "${CON_NAME}" == "StarFinder-Hotspot" || "${CON_NAME}" == "StarFinder" ]]; then
+        sudo nmcli connection modify "${CON_UUID}" \
+          802-11-wireless.powersave 2 \
+          connection.autoconnect yes \
+          connection.autoconnect-priority 100 >/dev/null 2>&1 || true
+      else
+        sudo nmcli connection modify "${CON_UUID}" \
+          802-11-wireless.powersave 2 \
+          connection.autoconnect no \
+          connection.autoconnect-priority 0 >/dev/null 2>&1 || true
+      fi
+    fi
+  done < <(nmcli -t -f NAME,UUID,TYPE connection show 2>/dev/null || true)
+  ok "Profilo Hotspot '${AP_SSID}' aggiornato: rete aperta (nessuna password) e predefinita al boot."
+fi
+
 # Stabilizzazione mDNS / Avahi: evita conflitti tra eth0 (LAN) e wlan0 (Hotspot 192.168.4.1)
 AVAHI_CONF="/etc/avahi/avahi-daemon.conf"
 if [[ -f "${AVAHI_CONF}" ]]; then

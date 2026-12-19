@@ -49,6 +49,12 @@
 - **Screenshot / asset da aggiornare:**
   - Aggiornare il mockup SVG `docs/manual/assets/ui_header_modes.svg` e, quando si rigenerano le catture, gli screenshot `pwa_*.png` con il nuovo toggle a icone.
 
+### 6. Hotspot `StarFinder-AP` APERTO e avvio sempre in modalità Hotspot (`v0.5.20`)
+- **Cosa aggiornare (`manual_a6.html` Pag. 5 & Pag. 10 — Accensione, Rete & Setup):**
+  - Rimuovere ogni riferimento alla password WPA (`starfinder123`): `StarFinder-AP` è ora una **rete aperta (nessuna password)** con connessione in un tocco.
+  - Chiarire che all'accensione StarFinder avvia **sempre** in modalità **Hotspot (`StarFinder-AP`)** senza tentare l'aggancio automatico a reti Wi-Fi esterne.
+  - Documentare il pulsante rapido **`Torna ad Hotspot (StarFinder-AP)`** presente sia nel tab **CAMPO** sia nel tab **CASA / AGGIORNA (Wi-Fi)** e il fallback automatico ad AP in caso di errore o timeout durante il cambio rete.
+
 ---
 
 ## Roadmap / Da fare (Sviluppi futuri)

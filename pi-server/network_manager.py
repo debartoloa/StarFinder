@@ -610,7 +610,7 @@ class NetworkManagerController:
                 "ip": self._sim_ip,
                 "next_url": "http://starfinder.local/",
                 "fallback_ap": self.ap_ssid,
-                "fallback_url": "https://starfinder.accesscam.org/",
+                "fallback_url": "http://starfinder.local/",
                 "message": self.last_message,
             }
 
@@ -628,7 +628,7 @@ class NetworkManagerController:
             "fallback_timeout_s": 30,
             "next_url": "http://starfinder.local/",
             "fallback_ap": self.ap_ssid,
-            "fallback_url": "https://starfinder.accesscam.org/",
+            "fallback_url": "http://starfinder.local/",
             "message": self.last_message,
         }
 
@@ -662,12 +662,11 @@ class NetworkManagerController:
         poll_interval_s: float = 5.0,
     ) -> None:
         """
-        Resilient 3-phase background network supervisor:
-          - Phase 1 (Boot, 15s): Wait for auto-connect to one of the 10 known Wi-Fi networks, else start Hotspot.
-          - Phase 2 (Hotspot active): Never drop Hotspot if stations > 0; after 3 min idle (0 clients),
-            scan Wi-Fi and switch to Client ONLY if one of the 10 known SSIDs is actually visible.
-          - Phase 3 (Client signal loss): If Client Wi-Fi drops and does not recover within 20s,
-            automatically re-activate StarFinder Hotspot.
+        Resilient background network supervisor:
+          - Phase 1 (Boot): ALWAYS start in open Hotspot mode (`StarFinder-AP`), no auto-connect to external Wi-Fi.
+          - Phase 2 (Hotspot active): Remain permanently in Hotspot until the user explicitly selects a Wi-Fi client in Setup.
+          - Phase 3 (Client signal loss): If a manually selected Client Wi-Fi drops for >20s,
+            automatically re-activate `StarFinder-AP`.
         """
         self.supervisor_active = True
         try:
@@ -680,7 +679,6 @@ class NetworkManagerController:
                 while True:
                     await asyncio.sleep(30.0)
 
-            hotspot_idle_since: Optional[float] = None
             client_lost_since: Optional[float] = None
             was_wifi_client = boot_outcome == "client"
 
@@ -689,7 +687,6 @@ class NetworkManagerController:
 
                 # Never interfere with manual user Wi-Fi switch or OTA update
                 if self.state in (NetworkState.CONNECTING, NetworkState.UPDATING):
-                    hotspot_idle_since = None
                     client_lost_since = None
                     continue
 
@@ -704,7 +701,6 @@ class NetworkManagerController:
 
                 if is_client:
                     was_wifi_client = True
-                    hotspot_idle_since = None
                     client_lost_since = None
                     if self.state != NetworkState.CLIENT:
                         self.transition_to(NetworkState.CLIENT, f"supervisor detected client={con_name}")
@@ -715,71 +711,11 @@ class NetworkManagerController:
                     client_lost_since = None
                     if self.state != NetworkState.HOTSPOT:
                         self.transition_to(NetworkState.HOTSPOT, f"supervisor detected hotspot={con_name}")
-
-                    # Phase 2: Never interrupt Hotspot if any client is connected
-                    clients = await self.count_hotspot_clients()
-                    if clients > 0:
-                        hotspot_idle_since = None
-                        continue
-
-                    if hotspot_idle_since is None:
-                        hotspot_idle_since = now
-                        continue
-
-                    if now - hotspot_idle_since >= hotspot_idle_scan_s:
-                        hotspot_idle_since = now
-                        known = await self.get_known_wifi_profiles()
-                        if not known:
-                            continue
-                        rc_scan, scan_out, _ = await self._run_cmd(
-                            ["nmcli", "-t", "-f", "SSID,SIGNAL,SECURITY", "device", "wifi", "list", "--rescan", "yes"],
-                            timeout=20.0,
-                            use_sudo=True,
-                        )
-                        if rc_scan != 0:
-                            continue
-                        visible = parse_nmcli_wifi_list(scan_out)
-                        match = select_best_visible_known_network(visible, known)
-                        if match is None:
-                            logger.info(
-                                "Supervisor Phase 2: 0 client da %.0fs, nessuna delle %d reti note visibile -> mantengo Hotspot.",
-                                hotspot_idle_scan_s,
-                                len(known),
-                            )
-                            continue
-
-                        target_ssid = match["ssid"]
-                        target_profile = match["profile"]["name"]
-                        logger.info(
-                            "Supervisor Phase 2: rilevata rete nota '%s' (segnale %d%%) dopo %.0fs senza client -> passo a Client.",
-                            target_ssid,
-                            match["signal"],
-                            hotspot_idle_scan_s,
-                        )
-                        self.transition_to(NetworkState.CONNECTING, f"supervisor auto-client={target_ssid}")
-                        rc_up, _, err_up = await self._run_cmd(
-                            ["nmcli", "connection", "up", target_profile],
-                            timeout=30.0,
-                            use_sudo=True,
-                        )
-                        if rc_up == 0:
-                            was_wifi_client = True
-                            self.last_error = None
-                            self.last_message = f"Connesso automaticamente alla rete nota {target_ssid}."
-                            self.transition_to(NetworkState.CLIENT, f"auto-connected to {target_ssid}")
-                            await self.enforce_known_wifi_limit()
-                        else:
-                            logger.warning(
-                                "Supervisor Phase 2: aggancio a '%s' fallito (%s) -> ripristino Hotspot.",
-                                target_ssid,
-                                err_up or "errore nmcli",
-                            )
-                            self.transition_to(NetworkState.RECOVERY, "auto-client failed")
-                            await self._activate_hotspot_now()
+                    # Keep Hotspot active until explicit user switch from Setup
+                    await self.count_hotspot_clients()
                     continue
 
                 # Phase 3: Client signal loss -> wait up to 20s for recovery, then re-activate Hotspot
-                hotspot_idle_since = None
                 if was_wifi_client:
                     if client_lost_since is None:
                         client_lost_since = now
@@ -808,71 +744,49 @@ class NetworkManagerController:
         wait_seconds: float = 15.0,
         poll_interval: float = 1.5,
     ) -> str:
-        """Boot auto-switch: wait up to 15s for a known client Wi-Fi, else start Hotspot."""
+        """Boot policy: ALWAYS start in open Hotspot mode (`StarFinder-AP`)."""
         if not self._has_nmcli or self.simulate:
             return "simulated"
 
-        deadline = time.monotonic() + max(0.0, wait_seconds)
-        logger.info(
-            "Boot auto-switch: attendo fino a %.0fs eventuale connessione a una rete Wi-Fi salvata...",
-            wait_seconds,
-        )
+        # Do not interfere if user manually triggered a switch or update
+        if self.state in (NetworkState.CONNECTING, NetworkState.UPDATING):
+            return "aborted"
 
-        has_wifi_device = False
-        while True:
-            # Do not interfere if user manually triggered a switch or update
-            if self.state in (NetworkState.CONNECTING, NetworkState.UPDATING):
-                return "aborted"
-
-            rc, out, _ = await self._run_cmd(
-                ["nmcli", "-t", "-f", "TYPE,STATE,CONNECTION", "dev", "status"],
-                timeout=5.0,
-            )
-            if rc == 0:
-                for line in out.splitlines():
-                    parts = re.split(r"(?<!\\):", line)
-                    if len(parts) >= 3 and parts[0] == "wifi":
-                        has_wifi_device = True
-                        dev_state = parts[1].strip()
-                        con_name = _unescape_nmcli_field(parts[2])
-                        if dev_state == "connected" and con_name:
-                            is_ap = con_name in self._protected_ap_names()
-                            if not is_ap:
-                                self.transition_to(NetworkState.CLIENT, f"boot wifi client={con_name}")
-                                self.last_message = f"Connesso automaticamente alla rete Wi-Fi {con_name}."
-                                logger.info("Boot auto-switch: rete Wi-Fi nota '%s' connessa.", con_name)
-                                return "client"
-                            self.transition_to(NetworkState.HOTSPOT, f"boot hotspot={con_name}")
-                            logger.info("Boot auto-switch: hotspot '%s' già attivo.", con_name)
-                            return "hotspot"
-
-            if time.monotonic() >= deadline:
-                break
-            await asyncio.sleep(min(poll_interval, max(0.2, deadline - time.monotonic())))
-
+        has_wifi_device, dev_state, con_name = await self._get_wifi_dev_state()
         if not has_wifi_device:
-            logger.info("Boot auto-switch: nessuna interfaccia Wi-Fi rilevata, salto attivazione hotspot.")
+            logger.info("Boot Hotspot: nessuna interfaccia Wi-Fi rilevata, salto attivazione hotspot.")
             return "no_wifi"
 
+        if dev_state == "connected" and con_name in self._protected_ap_names():
+            self.transition_to(NetworkState.HOTSPOT, f"boot hotspot={con_name}")
+            self.last_message = f"Hotspot {self.ap_ssid} attivo — rete aperta (nessuna password)."
+            logger.info("Boot Hotspot: hotspot '%s' già attivo.", con_name)
+            return "hotspot"
+
         logger.info(
-            "Boot auto-switch: nessuna rete Wi-Fi nota connessa entro %.0fs -> attivo Hotspot %s (%s).",
-            wait_seconds,
+            "Boot Hotspot: attivo immediatamente %s (%s) — rete aperta.",
             self.ap_ssid,
             self.ap_ip,
         )
         ok = await self._activate_hotspot_now()
         if ok:
-            self.last_message = f"Modalità Campo attiva automaticamente ({self.ap_ssid} · {self.ap_ip})."
+            self.last_message = f"Hotspot {self.ap_ssid} attivo — rete aperta (nessuna password)."
             return "hotspot"
 
         self.last_error = f"Impossibile attivare automaticamente l'hotspot {self.ap_ssid} al boot."
         self.transition_to(NetworkState.ERROR, "boot hotspot activation failed")
         return "error"
 
-    async def _configure_client_profile_priority(self, profile_name: str, priority: int = 50) -> bool:
-        """Ensure newly connected client Wi-Fi profile auto-connects at boot with high priority."""
+    async def _configure_client_profile_priority(
+        self,
+        profile_name: str,
+        priority: int = 0,
+        autoconnect: bool = False,
+    ) -> bool:
+        """Keep client Wi-Fi profiles manual-only (no autoconnect at boot) so StarFinder always boots in AP mode."""
         if not profile_name or profile_name in self._protected_ap_names():
             return False
+        ac_val = "yes" if autoconnect else "no"
         rc, _, err = await self._run_cmd(
             [
                 "nmcli",
@@ -880,7 +794,7 @@ class NetworkManagerController:
                 "modify",
                 profile_name,
                 "connection.autoconnect",
-                "yes",
+                ac_val,
                 "connection.autoconnect-priority",
                 str(int(priority)),
             ],
@@ -889,15 +803,17 @@ class NetworkManagerController:
         )
         if rc != 0:
             logger.warning(
-                "Impossibile impostare autoconnect/priority=%d su profilo '%s': %s",
+                "Impossibile impostare autoconnect=%s/priority=%d su profilo '%s': %s",
+                ac_val,
                 priority,
                 profile_name,
                 err,
             )
             return False
         logger.info(
-            "Profilo Wi-Fi '%s' configurato con autoconnect=yes e autoconnect-priority=%d.",
+            "Profilo Wi-Fi '%s' configurato con autoconnect=%s e autoconnect-priority=%d.",
             profile_name,
+            ac_val,
             priority,
         )
         return True
@@ -1014,7 +930,7 @@ class NetworkManagerController:
                         break
 
             if is_connected:
-                await self._configure_client_profile_priority(active_con or ssid, priority=50)
+                await self._configure_client_profile_priority(active_con or ssid, priority=0, autoconnect=False)
                 ip_addr = (await self._get_iface_ipv4("wlan0")) or self._detect_local_ip_sync()
                 self.last_error = None
                 self.last_message = f"Connesso a {ssid} (IP: {ip_addr})."
@@ -1028,7 +944,7 @@ class NetworkManagerController:
             # Final safety check: never restore Hotspot if wlan0 actually reached `connected` to target SSID
             is_connected, active_con = await self._check_wlan0_connected_to_ssid(ssid)
             if is_connected:
-                await self._configure_client_profile_priority(active_con or ssid, priority=50)
+                await self._configure_client_profile_priority(active_con or ssid, priority=0, autoconnect=False)
                 ip_addr = (await self._get_iface_ipv4("wlan0")) or self._detect_local_ip_sync()
                 self.last_error = None
                 self.last_message = f"Connesso a {ssid} (IP: {ip_addr})."
@@ -1046,8 +962,8 @@ class NetworkManagerController:
     async def request_hotspot_mode(self) -> Dict[str, Any]:
         self.last_error = None
         self.last_message = (
-            f"Attivazione Modalità Campo ({self.ap_ssid}). "
-            f"Connetti il telefono al Wi-Fi {self.ap_ssid} e apri https://starfinder.accesscam.org/"
+            f"Attivazione Hotspot {self.ap_ssid} (rete aperta, nessuna password). "
+            f"Connetti il telefono a {self.ap_ssid} e apri http://starfinder.local/"
         )
 
         if not self._has_nmcli or self.simulate:
@@ -1059,7 +975,7 @@ class NetworkManagerController:
                 "simulated": True,
                 "status": "hotspot",
                 "ap_ssid": self.ap_ssid,
-                "url": "https://starfinder.accesscam.org/",
+                "url": "http://starfinder.local/",
                 "message": self.last_message,
             }
 
@@ -1076,7 +992,7 @@ class NetworkManagerController:
             "simulated": False,
             "status": "switching_to_hotspot",
             "ap_ssid": self.ap_ssid,
-            "url": "https://starfinder.accesscam.org/",
+            "url": "http://starfinder.local/",
             "message": self.last_message,
         }
 

@@ -4,6 +4,16 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
 
 ## [Unreleased]
 
+## [v0.5.20] - 2026-12-19
+
+### Changed
+- **Hotspot `StarFinder-AP` aperto & avvio sempre in modalità AP:**
+  - Rimossa la password WPA/WPA2 (`starfinder123`) dall'hotspot `StarFinder-AP` in `install.sh`, `pi-server/setup_pi.sh` e `update.sh` (nuova rete aperta senza password, `remove 802-11-wireless-security`, `connection.autoconnect yes`, `connection.autoconnect-priority 100`).
+  - Disabilitato l'autoconnect su tutti i profili Wi-Fi client esterni (`connection.autoconnect no`, `priority 0`): al boot il Raspberry Pi avvia **sempre** immediatamente in modalità **Hotspot (`StarFinder-AP`)**. Lo switch verso un Wi-Fi esterno avviene solo su azione esplicita dalla scheda **Setup**.
+  - `pi-server/network_manager.py`: rimossa l'attesa di 15s al boot per reti note e rimosso il passaggio automatico da Hotspot a Wi-Fi client quando idle con 0 client; mantenuto il fallback automatico a `StarFinder-AP` (20s su perdita segnale client o errore/timeout durante switch manuale); rimossi gli URL legacy `starfinder.accesscam.org`.
+  - **PWA Setup (`pwa-client/`):** indicato chiaramente `"Rete aperta (nessuna password)"` nel pannello Hotspot, aggiunto il pulsante rapido **`Torna ad Hotspot (StarFinder-AP)`** anche nel pannello Wi-Fi client (`#btn-net-hotspot-quick`), aggiornati i testi di attesa/errore/fallback e la cache del Service Worker (`starfinder-v0.5.20`).
+  - Aggiornati `tests/test_network_manager.py` e `docs/MANUAL_NOTES.md`.
+
 ## [v0.5.19] - 2026-12-19
 
 ### Changed

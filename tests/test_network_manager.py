@@ -121,7 +121,7 @@ async def test_supervisor_phases_mocked() -> None:
         pass
     assert switched == [], f"L'Hotspot non doveva spegnersi con client connessi: {switched}"
 
-    # Phase 2B: Hotspot idle with 0 clients AND known SSID visible -> switches to known Client
+    # Phase 2B: Hotspot idle with 0 clients AND known SSID visible must STAY in Hotspot (manual-only Wi-Fi switch)
     nm2 = NetworkManagerController(REPO_ROOT, simulate=False)
     nm2._has_nmcli = True
     nm2._has_iw = True
@@ -158,7 +158,25 @@ async def test_supervisor_phases_mocked() -> None:
         await task2
     except asyncio.CancelledError:
         pass
-    assert connected_to == ["Casa-WiFi"], f"Atteso passaggio a Casa-WiFi, ottenuto: {connected_to}"
+    assert connected_to == [], f"L'Hotspot deve restare attivo (niente auto-switch client): {connected_to}"
+
+    # Boot policy: even if a client Wi-Fi is connected/disconnected at boot, ALWAYS activate StarFinder-AP
+    nm_boot = NetworkManagerController(REPO_ROOT, simulate=False)
+    nm_boot._has_nmcli = True
+    boot_activated = []
+
+    async def fake_cmd_boot_client(args, timeout=10.0, use_sudo=False):
+        if args[:3] == ["nmcli", "-t", "-f"] and "dev" in args:
+            return (0, "wifi:connected:Casa-WiFi", "")
+        if args[:3] == ["nmcli", "connection", "up"]:
+            boot_activated.append(args[3])
+            return (0, "ok", "")
+        return (0, "", "")
+
+    nm_boot._run_cmd = fake_cmd_boot_client
+    boot_res = await nm_boot.ensure_boot_connectivity()
+    assert boot_res == "hotspot", f"Atteso avvio sempre in hotspot, ottenuto: {boot_res}"
+    assert boot_activated and boot_activated[0] == "StarFinder-AP", boot_activated
 
     # Phase 3: Client signal loss -> fallback to Hotspot after timeout
     nm3 = NetworkManagerController(REPO_ROOT, simulate=False)
@@ -277,10 +295,10 @@ async def test_wifi_connect_sets_autoconnect_priority_50() -> None:
     mod_calls = [c for c in calls if c[:3] == ["nmcli", "connection", "modify"]]
     expected_priority_call = [
         "nmcli", "connection", "modify", "Osservatorio-5G",
-        "connection.autoconnect", "yes",
-        "connection.autoconnect-priority", "50",
+        "connection.autoconnect", "no",
+        "connection.autoconnect-priority", "0",
     ]
-    assert expected_priority_call in mod_calls, f"Attesa configurazione autoconnect/priority=50, ottenuto: {mod_calls}"
+    assert expected_priority_call in mod_calls, f"Attesa configurazione autoconnect=no/priority=0, ottenuto: {mod_calls}"
 
     # Failure case: wrong password error must be human-readable and trigger hotspot recovery
     nm_fail = NetworkManagerController(REPO_ROOT, simulate=False)
@@ -326,9 +344,9 @@ async def test_wifi_connect_sets_autoconnect_priority_50() -> None:
     assert nm_eth_wifi.state == NetworkState.CLIENT, nm_eth_wifi.state
     assert nm_eth_wifi.last_error is None, nm_eth_wifi.last_error
     assert hotspot_restored == [], f"StarFinder-AP non deve essere ripristinato se wlan0 è connesso: {hotspot_restored}"
-    assert ["nmcli", "connection", "modify", "Casa-Same-Subnet", "connection.autoconnect", "yes", "connection.autoconnect-priority", "50"] in eth_wifi_calls
+    assert ["nmcli", "connection", "modify", "Casa-Same-Subnet", "connection.autoconnect", "no", "connection.autoconnect-priority", "0"] in eth_wifi_calls
 
-    print("[OK] Connessione Wi-Fi: pulizia duplicati, autoconnect=yes, priority=50, fallback 30s e check wlan0+eth0 verificati.")
+    print("[OK] Connessione Wi-Fi: pulizia duplicati, autoconnect=no, priority=0, fallback 30s e check wlan0+eth0 verificati.")
 
 
 async def test_ethernet_and_hotspot_simultaneous_status() -> None:

@@ -14,7 +14,6 @@ set -euo pipefail
 # ==============================================================================
 
 AP_SSID="${STARFINDER_AP_SSID:-StarFinder-AP}"
-AP_PSK="${STARFINDER_AP_PSK:-starfinder123}"
 AP_IP="192.168.4.1"
 AP_IP_CIDR="${AP_IP}/24"
 SSL_DIR="/etc/starfinder/ssl"
@@ -92,7 +91,6 @@ EOF
 sudo mkdir -p /etc/NetworkManager/dnsmasq-shared.d
 sudo tee /etc/NetworkManager/dnsmasq-shared.d/starfinder.conf >/dev/null <<EOF
 # Risoluzione DNS locale offline su StarFinder-AP (nessun captive portal hijack globale)
-address=/starfinder.accesscam.org/${AP_IP}
 address=/starfinder.local/${AP_IP}
 EOF
 
@@ -115,20 +113,26 @@ sudo nmcli con modify "${AP_SSID}" \
   ipv4.method shared \
   ipv4.addresses "${AP_IP_CIDR}" \
   ipv6.method disabled \
-  wifi-sec.key-mgmt wpa-psk \
-  wifi-sec.psk "${AP_PSK}" \
   connection.autoconnect yes \
-  connection.autoconnect-priority 10
+  connection.autoconnect-priority 100
+sudo nmcli con modify "${AP_SSID}" remove 802-11-wireless-security >/dev/null 2>&1 || true
 
-while IFS=: read -r CON_UUID CON_TYPE; do
+while IFS=: read -r CON_NAME CON_UUID CON_TYPE; do
   if [[ "${CON_TYPE}" == "802-11-wireless" && -n "${CON_UUID}" ]]; then
-    sudo nmcli connection modify "${CON_UUID}" \
-      802-11-wireless.powersave 2 \
-      connection.autoconnect yes \
-      connection.autoconnect-retries 0 \
-      802-11-wireless.mac-address-randomization 1 >/dev/null 2>&1 || true
+    if [[ "${CON_NAME}" == "${AP_SSID}" || "${CON_NAME}" == "StarFinder-Hotspot" || "${CON_NAME}" == "StarFinder" ]]; then
+      sudo nmcli connection modify "${CON_UUID}" \
+        802-11-wireless.powersave 2 \
+        connection.autoconnect yes \
+        connection.autoconnect-priority 100 >/dev/null 2>&1 || true
+    else
+      sudo nmcli connection modify "${CON_UUID}" \
+        802-11-wireless.powersave 2 \
+        connection.autoconnect no \
+        connection.autoconnect-priority 0 \
+        802-11-wireless.mac-address-randomization 1 >/dev/null 2>&1 || true
+    fi
   fi
-done < <(nmcli -t -f UUID,TYPE connection show 2>/dev/null || true)
+done < <(nmcli -t -f NAME,UUID,TYPE connection show 2>/dev/null || true)
 
 if [[ -e /sys/class/net/wlan0/device ]]; then
   WLAN_DEV_PATH="$(readlink -f /sys/class/net/wlan0/device 2>/dev/null || true)"
@@ -197,5 +201,5 @@ if command -v systemctl >/dev/null 2>&1 && [[ -d /run/systemd/system ]]; then
   echo "[OK]   Servizio ${SERVICE_NAME} ricaricato e attivo su HTTP (:80) e HTTPS (:443)."
 fi
 
-echo "[OK]   Hotspot '${AP_SSID}' configurato (Password: ${AP_PSK})."
-echo "[OK]   Apri https://${AP_IP}/ oppure https://starfinder.local/ dal telefono (accetta il certificato autofirmato per abilitare il GPS)."
+echo "[OK]   Hotspot '${AP_SSID}' configurato (Rete aperta — nessuna password)."
+echo "[OK]   Apri http://${AP_IP}/ oppure http://starfinder.local/ dal telefono."

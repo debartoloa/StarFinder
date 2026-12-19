@@ -24,7 +24,6 @@ SERVICE_PATH="/etc/systemd/system/${SERVICE_NAME}"
 CURRENT_USER="${USER:-$(id -un)}"
 
 AP_SSID="StarFinder-AP"
-AP_PSK="starfinder123"
 AP_IP_CIDR="192.168.4.1/24"
 AP_IP="192.168.4.1"
 
@@ -300,11 +299,10 @@ EOF
   ok "Configurazione NetworkManager /etc/NetworkManager/conf.d/10-wifi-rtl8xxxu.conf applicata."
 
   # Configura dnsmasq integrato di NetworkManager (solo per l'Hotspot shared)
-  # per risolvere starfinder.accesscam.org e starfinder.local localmente senza hijack globale
+  # per risolvere starfinder.local localmente senza hijack globale
   sudo mkdir -p /etc/NetworkManager/dnsmasq-shared.d
   sudo tee /etc/NetworkManager/dnsmasq-shared.d/starfinder.conf >/dev/null <<EOF
 # Risoluzione DNS locale offline su StarFinder-AP (nessun captive portal hijack globale)
-address=/starfinder.accesscam.org/${AP_IP}
 address=/starfinder.local/${AP_IP}
 EOF
 fi
@@ -318,7 +316,7 @@ if command -v nmcli >/dev/null 2>&1; then
   # Rimuove eventuale profilo precedente per configurazione pulita e idempotente
   sudo nmcli con delete "${AP_SSID}" >/dev/null 2>&1 || true
 
-  # Crea profilo Hotspot compatibile anche con dongle USB inserito successivamente (ifname '*')
+  # Crea profilo Hotspot APERTO (nessuna password) compatibile anche con dongle USB inserito successivamente
   sudo nmcli con add \
     type wifi \
     ifname '*' \
@@ -332,21 +330,28 @@ if command -v nmcli >/dev/null 2>&1; then
     ipv4.method shared \
     ipv4.addresses "${AP_IP_CIDR}" \
     ipv6.method disabled \
-    wifi-sec.key-mgmt wpa-psk \
-    wifi-sec.psk "${AP_PSK}" \
     connection.autoconnect yes \
-    connection.autoconnect-priority 10
+    connection.autoconnect-priority 100
+  sudo nmcli con modify "${AP_SSID}" remove 802-11-wireless-security >/dev/null 2>&1 || true
 
-  # Applica impostazioni anti-power-saving e autoconnect a tutti i profili Wi-Fi gestiti
-  while IFS=: read -r CON_UUID CON_TYPE; do
+  # Disabilita autoconnect sui profili Wi-Fi client esterni (lo switch avviene solo manualmente dalla PWA)
+  # e applica impostazioni anti-power-saving
+  while IFS=: read -r CON_NAME CON_UUID CON_TYPE; do
     if [[ "${CON_TYPE}" == "802-11-wireless" && -n "${CON_UUID}" ]]; then
-      sudo nmcli connection modify "${CON_UUID}" \
-        802-11-wireless.powersave 2 \
-        connection.autoconnect yes \
-        connection.autoconnect-retries 0 \
-        802-11-wireless.mac-address-randomization 1 >/dev/null 2>&1 || true
+      if [[ "${CON_NAME}" == "${AP_SSID}" || "${CON_NAME}" == "StarFinder-Hotspot" || "${CON_NAME}" == "StarFinder" ]]; then
+        sudo nmcli connection modify "${CON_UUID}" \
+          802-11-wireless.powersave 2 \
+          connection.autoconnect yes \
+          connection.autoconnect-priority 100 >/dev/null 2>&1 || true
+      else
+        sudo nmcli connection modify "${CON_UUID}" \
+          802-11-wireless.powersave 2 \
+          connection.autoconnect no \
+          connection.autoconnect-priority 0 \
+          802-11-wireless.mac-address-randomization 1 >/dev/null 2>&1 || true
+      fi
     fi
-  done < <(nmcli -t -f UUID,TYPE connection show 2>/dev/null || true)
+  done < <(nmcli -t -f NAME,UUID,TYPE connection show 2>/dev/null || true)
 
   # Rileva se esiste già una connessione Wi-Fi domestica attiva (per non tagliare SSH)
   ACTIVE_WIFI="$(nmcli -t -f TYPE,STATE,CONNECTION dev status 2>/dev/null | grep '^wifi:connected:' || true)"
@@ -466,7 +471,7 @@ echo ""
 echo -e "${GREEN}${BOLD}==============================================================${NC}"
 echo -e "${GREEN}${BOLD}  Installazione StarFinder v0.1.4 completata con successo!${NC}"
 echo -e "${GREEN}${BOLD}==============================================================${NC}"
-echo -e "  Hotspot Wi-Fi : ${BOLD}${AP_SSID}${NC}  (Password: ${BOLD}${AP_PSK}${NC}) — ${HOTSPOT_STATUS}"
+echo -e "  Hotspot Wi-Fi : ${BOLD}${AP_SSID}${NC}  (Rete aperta — nessuna password) — ${HOTSPOT_STATUS}"
 echo -e "  PWA (Hotspot) : ${BOLD}http://${AP_IP}${NC}  oppure  ${BOLD}http://starfinder.local${NC}"
 echo -e "  PWA (LAN)     : ${BOLD}http://${LOCAL_IP}${NC}"
 echo -e "  Database      : ${BOLD}${DB_STATUS_FOV30} · ${DB_STATUS_FOV60} · ${DB_STATUS_FOV77}${NC}"

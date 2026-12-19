@@ -33,7 +33,7 @@ import {
   getDefaultWsUrl,
 } from './storage.js';
 
-export const APP_VERSION = 'v0.5.19';
+export const APP_VERSION = 'v0.5.20';
 
 /**
  * Explicit Finite State Machine (FSM)
@@ -414,6 +414,7 @@ function cacheDom() {
     'btn-wifi-connect',
     'net-feedback',
     'btn-net-hotspot',
+    'btn-net-hotspot-quick',
     'btn-sys-update',
     'sys-update-offline-msg',
     'motor-goto-card',
@@ -2083,6 +2084,7 @@ function setNetworkControlsBusy(busy) {
   if (dom['btn-net-refresh']) dom['btn-net-refresh'].disabled = busy;
   if (dom['btn-wifi-connect']) dom['btn-wifi-connect'].disabled = busy;
   if (dom['btn-net-hotspot']) dom['btn-net-hotspot'].disabled = busy;
+  if (dom['btn-net-hotspot-quick']) dom['btn-net-hotspot-quick'].disabled = busy;
   if (dom['btn-sys-update']) {
     dom['btn-sys-update'].disabled = busy || !state.network.online;
   }
@@ -2163,17 +2165,20 @@ function renderNetworkStatus() {
       dom['net-campo-title'].textContent = `Access Point ${net.wifiSsid || net.apSsid}`;
       dom['net-campo-badge'].textContent = 'ATTIVO';
       dom['net-campo-meta'].textContent = net.ethConnected && net.ethIp
-        ? `Hotspot ${net.apSsid} attivo su ${net.wifiIp || net.apIp} · Ethernet attivo su ${net.ethIp}.`
-        : `Modalità Campo attiva su ${net.wifiIp || net.ip || net.apIp}. Nessuna connessione Internet richiesta sotto le stelle.`;
+        ? `Rete aperta (nessuna password) · Hotspot attivo su ${net.wifiIp || net.apIp} · Ethernet su ${net.ethIp}.`
+        : `Rete aperta (nessuna password) · http://starfinder.local/ (${net.wifiIp || net.ip || net.apIp}).`;
     } else {
       dom['net-campo-title'].textContent = `Access Point ${net.apSsid}`;
       dom['net-campo-badge'].textContent = 'IN STANDBY';
       dom['net-campo-meta'].textContent =
-        `Il Raspberry Pi è attualmente su "${net.ssid || 'rete esterna'}". Premi il pulsante qui sotto per tornare offline sul campo.`;
+        `Rete aperta (nessuna password). Il Raspberry Pi è attualmente su "${net.ssid || 'rete esterna'}". Premi il pulsante per tornare ad Hotspot.`;
     }
   }
   if (dom['btn-net-hotspot']) {
     dom['btn-net-hotspot'].classList.toggle('hidden', apIsActive);
+  }
+  if (dom['btn-net-hotspot-quick']) {
+    dom['btn-net-hotspot-quick'].classList.toggle('hidden', apIsActive);
   }
 
   // 4. CASA / AGGIORNA (Wi-Fi & Ethernet) Panel
@@ -2451,7 +2456,7 @@ async function connectSelectedWifi() {
         consecutiveNetErrors += 1;
         if (consecutiveNetErrors >= 4) {
           setNetFeedback(
-            `Il Raspberry Pi ha lasciato l'Hotspot per collegarsi a "${ssid}". Collega il telefono a "${ssid}" e apri ${nextUrl} (se fallisce entro ${fallbackSec}s tornerà attivo ${state.network.apSsid} su https://starfinder.local/ o https://${state.network.apIp}/).`,
+            `Il Raspberry Pi ha lasciato l'Hotspot per collegarsi a "${ssid}". Collega il telefono a "${ssid}" e apri ${nextUrl} (se fallisce entro ${fallbackSec}s tornerà attivo ${state.network.apSsid} — rete aperta — su http://starfinder.local/ o http://${state.network.apIp}/).`,
             'info'
           );
           return;
@@ -3300,6 +3305,7 @@ function bindEvents() {
   if (dom['btn-net-refresh']) dom['btn-net-refresh'].addEventListener('click', () => refreshNetworkStatus({ silent: false }));
   if (dom['btn-wifi-connect']) dom['btn-wifi-connect'].addEventListener('click', connectSelectedWifi);
   if (dom['btn-net-hotspot']) dom['btn-net-hotspot'].addEventListener('click', switchToHotspotMode);
+  if (dom['btn-net-hotspot-quick']) dom['btn-net-hotspot-quick'].addEventListener('click', switchToHotspotMode);
   if (dom['btn-sys-update']) dom['btn-sys-update'].addEventListener('click', triggerSystemUpdate);
 
   // Live Tab: Redraw overlay when image aspect ratio updates (e.g. 21:9 / 16:9 / 1:1 test images)
