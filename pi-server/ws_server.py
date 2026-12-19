@@ -862,14 +862,14 @@ class StarFinderServer:
             payload["auto_aligned"] = has_live_align
             payload["last_auto_align_ts"] = self.last_auto_align_ts if has_live_align else None
             payload["solve_source"] = payload.get("solve_source") or (self.solve_source if has_live_align else None)
-            if not from_plate_solve and has_live_align:
+            if not from_plate_solve and has_live_align and payload.get("solved") and not payload.get("error"):
                 if payload.get("constellation") is None:
                     payload["constellation"] = self.constellation
                 if payload.get("constellation_abbr") is None:
                     payload["constellation_abbr"] = self.constellation_abbr
                 if payload.get("center_object") is None:
                     payload["center_object"] = self.center_object
-            elif not from_plate_solve and not has_live_align and not payload.get("solved"):
+            elif not from_plate_solve and (not has_live_align or not payload.get("solved") or payload.get("error")):
                 payload["constellation"] = None
                 payload["constellation_abbr"] = None
                 payload["center_object"] = None
@@ -1046,6 +1046,23 @@ class StarFinderServer:
                             else "SANITY_CHECK_ALT"
                         )
                         dbg["reasoning_steps"]["reason"] = str(reject_reason)
+        elif not telemetry.get("slewing"):
+            if not is_test_img:
+                self.aligned = False
+                self.auto_aligned = False
+                self.last_auto_align_ts = None
+                self.solve_source = None
+                self.constellation = None
+                self.constellation_abbr = None
+                self.center_object = None
+                self._last_valid_solve = None
+            telemetry["aligned"] = False
+            telemetry["auto_aligned"] = False
+            telemetry["last_auto_align_ts"] = None
+            telemetry["solve_source"] = (frame_source or "test") if is_test_img else None
+            telemetry["constellation"] = None
+            telemetry["constellation_abbr"] = None
+            telemetry["center_object"] = None
         else:
             has_live = self._has_live_session_alignment()
             telemetry["auto_aligned"] = False if is_test_img else has_live
@@ -1128,15 +1145,22 @@ class StarFinderServer:
             except Exception as exc:
                 consecutive_errors += 1
                 self.last_error = f"Capture/solve failure: {exc}"
+                self.aligned = False
+                self.auto_aligned = False
+                self.last_auto_align_ts = None
+                self.solve_source = None
+                self.constellation = None
+                self.constellation_abbr = None
+                self.center_object = None
+                self._last_valid_solve = None
                 logger.error("Solve loop error (%d): %s", consecutive_errors, exc)
-                has_live = self._has_live_session_alignment()
                 err_payload = {
                     "type": "TELEMETRY",
                     "solved": False,
-                    "aligned": self.is_aligned(),
+                    "aligned": False,
                     "auto_aligned": False,
-                    "last_auto_align_ts": self.last_auto_align_ts if has_live else None,
-                    "solve_source": self.solve_source if has_live else None,
+                    "last_auto_align_ts": None,
+                    "solve_source": None,
                     "constellation": None,
                     "constellation_abbr": None,
                     "center_object": None,

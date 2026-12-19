@@ -4,6 +4,15 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
 
 ## [Unreleased]
 
+## [v0.5.22] - 2026-12-19
+
+### Fixed
+- **Reset costellazione residua (`Telescopio`) e allineamento su mancata soluzione (`pi-server/ws_server.py`, `pwa-client/js/app.js`):**
+  - Corretto il bug in `ws_server.py` (`_finalize_solve_telemetry()` e `_apply_imu_fusion()`): quando il Plate Solver fallisce (`Too few stars detected`, `ERRORE`, `stars < 5`, `solved=false`) veniva mantenuta e re-iniettata la costellazione di un precedente solve (es. `Telescopio`). Ora lo stato di allineamento (`aligned`, `auto_aligned`, `constellation`, `constellation_abbr`, `center_object`) viene resettato in modo pulito.
+  - Rafforzato `pwa-client/js/app.js` (`handleTelemetryMessage()` e `renderSolvedFieldPanel()`): con errore o `stars < 5`, forza `isLiveAutoAligned=false`, pulisce `state.live.lastFieldContext`, nasconde il pannello Campo Risolto (`Costellazione: --`) e lascia Push-To su `"In attesa di allineamento..."`.
+  - Mantenuto visibile il flusso video Live anche quando il solver segnala errori di cielo non astronomico (come `Too few stars detected`), mostrando la causa nel badge/riquadro stato del solver invece di coprire la camera con l'overlay `ERRORE`.
+  - Aggiornata la cache del Service Worker (`starfinder-v0.5.22`) e `docs/MANUAL_NOTES.md`.
+
 ## [v0.5.21] - 2026-12-19
 
 ### Fixed

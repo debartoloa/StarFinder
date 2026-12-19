@@ -33,7 +33,7 @@ import {
   getDefaultWsUrl,
 } from './storage.js';
 
-export const APP_VERSION = 'v0.5.21';
+export const APP_VERSION = 'v0.5.22';
 
 /**
  * Explicit Finite State Machine (FSM)
@@ -1229,8 +1229,11 @@ function handleTelemetryMessage(msg) {
     return;
   }
 
+  const hasValidStarCount = !Number.isFinite(msg.stars) || msg.stars >= 5;
   const isLiveAutoAligned = Boolean(
     msg.solved === true &&
+      !msg.error &&
+      hasValidStarCount &&
       msg.auto_aligned === true &&
       msg.last_auto_align_ts !== null &&
       msg.last_auto_align_ts !== undefined &&
@@ -1238,12 +1241,13 @@ function handleTelemetryMessage(msg) {
   );
   const prevAlignTs = state.autoAlign.lastAlignTs;
 
+  const isSolvedValid = Boolean(msg.solved === true && !msg.error && hasValidStarCount);
   state.telemetry = {
-    solved: Boolean(msg.solved),
+    solved: isSolvedValid,
     aligned: Boolean(isLiveAutoAligned || state.config.offset),
-    ra: msg.ra !== null && msg.ra !== undefined ? Number(msg.ra) : NaN,
-    dec: msg.dec !== null && msg.dec !== undefined ? Number(msg.dec) : NaN,
-    roll: Number.isFinite(msg.roll) ? msg.roll : 0,
+    ra: isSolvedValid && msg.ra !== null && msg.ra !== undefined ? Number(msg.ra) : NaN,
+    dec: isSolvedValid && msg.dec !== null && msg.dec !== undefined ? Number(msg.dec) : NaN,
+    roll: isSolvedValid && Number.isFinite(msg.roll) ? msg.roll : 0,
     stars: Number.isFinite(msg.stars) ? msg.stars : 0,
     solve_ms: Number.isFinite(msg.solve_ms) ? msg.solve_ms : 0,
     exposure_ms: Number.isFinite(msg.exposure_ms) ? msg.exposure_ms : state.config.camera.exposure_ms,
@@ -1251,13 +1255,14 @@ function handleTelemetryMessage(msg) {
     fov_deg: Number.isFinite(msg.fov_deg) ? msg.fov_deg : null,
     camera_profile: msg.camera_profile || null,
     mode: msg.mode || (state.fsm === AppState.SIMULATING ? 'sim' : 'live'),
-    solve_source: solveSource,
-    constellation: isLiveAutoAligned || (state.fsm === AppState.SIMULATING && msg.solved) ? msg.constellation || null : null,
+    solve_source: isSolvedValid ? solveSource : null,
+    constellation: isLiveAutoAligned || (state.fsm === AppState.SIMULATING && isSolvedValid) ? msg.constellation || null : null,
     constellation_abbr:
-      isLiveAutoAligned || (state.fsm === AppState.SIMULATING && msg.solved) ? msg.constellation_abbr || null : null,
-    center_object: isLiveAutoAligned || (state.fsm === AppState.SIMULATING && msg.solved) ? msg.center_object || null : null,
+      isLiveAutoAligned || (state.fsm === AppState.SIMULATING && isSolvedValid) ? msg.constellation_abbr || null : null,
+    center_object: isLiveAutoAligned || (state.fsm === AppState.SIMULATING && isSolvedValid) ? msg.center_object || null : null,
     auto_aligned: isLiveAutoAligned,
     last_auto_align_ts: isLiveAutoAligned ? msg.last_auto_align_ts : null,
+    error: msg.error || null,
     receivedAt: Date.now(),
   };
 
@@ -1274,10 +1279,13 @@ function handleTelemetryMessage(msg) {
   } else {
     state.auto_aligned = false;
     state.last_auto_align_ts = null;
-    state.solve_source = solveSource === 'sim' ? 'sim' : null;
+    state.solve_source = isSolvedValid && solveSource === 'sim' ? 'sim' : null;
     state.constellation = null;
     state.center_object = null;
     state.aligned = Boolean(state.config.offset);
+    if (!isSolvedValid) {
+      state.live.lastFieldContext = null;
+    }
   }
   if (!state.cameraProfile.busy && (msg.camera_profile === 'fov30' || msg.camera_profile === 'fov60' || msg.camera_profile === 'fov77')) {
     state.cameraProfile.active = msg.camera_profile;
@@ -1290,11 +1298,12 @@ function handleTelemetryMessage(msg) {
       msg.camera_profile === 'fov77' ? '66°–88°' : msg.camera_profile === 'fov30' ? '15°–40°' : '50°–65°';
     renderCameraProfile();
   }
-  if (msg.error && state.live.previewRequested && !state.live.frozen) {
+  // Only cover the Live preview with an error overlay when no video frame is being received
+  if (msg.error && state.live.previewRequested && !state.live.frozen && !msg.preview_frame && !state.live.lastFrame) {
     clearLivePreviewTimer();
     setLivePlaceholderState('error', `Errore camera/backend: ${msg.error}`, 'ERRORE');
   }
-  if (msg.preview_frame || msg.solver_debug || msg.constellation !== undefined) {
+  if (msg.preview_frame || msg.solver_debug || msg.constellation !== undefined || msg.error || !isSolvedValid) {
     handleLivePreviewTelemetry(msg);
   }
   renderPushToHud();
@@ -2946,23 +2955,30 @@ function renderSolvedFieldPanel(msg) {
   const panel = dom['live-solved-panel'];
   if (!panel) return;
 
-  const isSolved = Boolean(msg && msg.solved);
-  const constName = msg?.constellation || msg?.solver_debug?.constellation || null;
-  const constAbbr = msg?.constellation_abbr || msg?.solver_debug?.constellation_abbr || null;
-  const centerObj = msg?.center_object || msg?.solver_debug?.center_object || null;
-  const fieldObjs = Array.isArray(msg?.field_objects)
-    ? msg.field_objects
-    : Array.isArray(msg?.solver_debug?.field_objects)
-      ? msg.solver_debug.field_objects
-      : [];
-  const constLines = Array.isArray(msg?.constellation_lines)
-    ? msg.constellation_lines
-    : Array.isArray(msg?.solver_debug?.constellation_lines)
-      ? msg.solver_debug.constellation_lines
-      : [];
+  const isSolved = Boolean(msg && msg.solved && !msg.error && (!Number.isFinite(msg.stars) || msg.stars >= 5));
+  const constName = isSolved ? (msg?.constellation || msg?.solver_debug?.constellation || null) : null;
+  const constAbbr = isSolved ? (msg?.constellation_abbr || msg?.solver_debug?.constellation_abbr || null) : null;
+  const centerObj = isSolved ? (msg?.center_object || msg?.solver_debug?.center_object || null) : null;
+  const fieldObjs = isSolved
+    ? (Array.isArray(msg?.field_objects)
+      ? msg.field_objects
+      : Array.isArray(msg?.solver_debug?.field_objects)
+        ? msg.solver_debug.field_objects
+        : [])
+    : [];
+  const constLines = isSolved
+    ? (Array.isArray(msg?.constellation_lines)
+      ? msg.constellation_lines
+      : Array.isArray(msg?.solver_debug?.constellation_lines)
+        ? msg.solver_debug.constellation_lines
+        : [])
+    : [];
 
   if (!isSolved || (!constName && !centerObj && fieldObjs.length === 0)) {
     state.live.lastFieldContext = null;
+    if (dom['live-solved-constellation']) {
+      dom['live-solved-constellation'].textContent = 'Costellazione: --';
+    }
     panel.classList.add('hidden');
     return;
   }
@@ -3066,8 +3082,11 @@ function handleLivePreviewTelemetry(msg) {
     }
     if (dom['live-reason-text']) {
       const expTxt = Number.isFinite(msg.exposure_ms) ? `Exp ${msg.exposure_ms}ms · Gain ${msg.gain}×` : '';
-      dom['live-reason-text'].textContent = `${rs.reason || 'In attesa...'}${expTxt ? ` (${expTxt})` : ''}`;
+      dom['live-reason-text'].textContent = `${rs.reason || msg.error || 'In attesa...'}${expTxt ? ` (${expTxt})` : ''}`;
     }
+  } else if (msg.error) {
+    if (dom['live-outcome-badge']) dom['live-outcome-badge'].textContent = 'ERRORE';
+    if (dom['live-reason-text']) dom['live-reason-text'].textContent = String(msg.error);
   }
 }
 
