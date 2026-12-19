@@ -688,7 +688,7 @@ class NetworkManagerController:
         if self._bg_task and not self._bg_task.done():
             self._bg_task.cancel()
         self._bg_task = asyncio.create_task(
-            self._connect_with_fallback(ssid, password, timeout_s=30.0),
+            self._connect_with_fallback(ssid, password, timeout_s=55.0),
             name="starfinder-wifi-connect",
         )
         return {
@@ -696,7 +696,7 @@ class NetworkManagerController:
             "simulated": False,
             "status": "connecting",
             "ssid": ssid,
-            "fallback_timeout_s": 30,
+            "fallback_timeout_s": 55,
             "next_url": "http://starfinder.local/",
             "fallback_ap": self.ap_ssid,
             "fallback_url": "http://starfinder.local/",
@@ -1044,8 +1044,13 @@ class NetworkManagerController:
             return f"Password errata o rifiutata dalla rete '{ssid}'."
         if "no network with ssid" in low or "not found" in low:
             return f"Rete Wi-Fi '{ssid}' non trovata o fuori portata."
+        if "ip-config-unavailable" in low or "ip configuration could not be reserved" in low or "dhcp" in low:
+            return (
+                f"Associato a '{ssid}', ma nessun indirizzo IP ricevuto dal DHCP (timeout). "
+                "Verifica che il router/hotspot abbia il DHCP attivo e non applichi isolamento client o filtro MAC."
+            )
         if "timeout" in low:
-            return f"Timeout connessione a '{ssid}' (verifica password o segnale)."
+            return f"Timeout connessione a '{ssid}' (verifica password, segnale o risposta DHCP)."
         return raw_reason or f"Connessione a '{ssid}' non riuscita."
 
     async def _check_wlan0_connected_to_ssid(self, ssid: str) -> Tuple[bool, str]:
@@ -1095,7 +1100,15 @@ class NetworkManagerController:
                 return True, con_name
         return False, ""
 
-    async def _connect_with_fallback(self, ssid: str, password: str, timeout_s: float = 30.0) -> None:
+    async def _reset_wifi_interface_for_sta(self, wifi_iface: str) -> None:
+        """Flush stale AP/static IP addresses and reset MTU to 1500 after bringing down Hotspot (e.g. 8188eu leaves 192.168.4.1 / mtu 2312)."""
+        if not wifi_iface:
+            return
+        if shutil.which("ip"):
+            await self._run_cmd(["ip", "addr", "flush", "dev", wifi_iface], timeout=4.0, use_sudo=True)
+            await self._run_cmd(["ip", "link", "set", "dev", wifi_iface, "mtu", "1500"], timeout=4.0, use_sudo=True)
+
+    async def _connect_with_fallback(self, ssid: str, password: str, timeout_s: float = 55.0) -> None:
         # Grace delay so HTTP 200 JSON response flushes to the smartphone before wlan0 drops AP
         await asyncio.sleep(0.8)
         t_start = time.monotonic()
@@ -1113,16 +1126,19 @@ class NetworkManagerController:
             for ap_name in ap_to_down:
                 await self._run_cmd(["nmcli", "connection", "down", ap_name], timeout=6.0, use_sudo=True)
 
+            # Clean stale AP IP (192.168.4.1/24) and Realtek 8188eu AP MTU (2312 -> 1500) before STA association
+            await self._reset_wifi_interface_for_sta(wifi_iface)
+
             # Allow single-radio USB Wi-Fi dongles to switch AP -> STA and populate scan cache
             await asyncio.sleep(0.8)
             await self._run_cmd(["nmcli", "device", "wifi", "rescan"], timeout=5.0, use_sudo=True)
             await asyncio.sleep(0.5)
 
-            cmd = ["nmcli", "device", "wifi", "connect", ssid]
+            cmd = ["nmcli", "--wait", str(int(max(45, timeout_s - 5))), "device", "wifi", "connect", ssid]
             if password:
                 cmd += ["password", password]
 
-            remaining = max(10.0, timeout_s - (time.monotonic() - t_start))
+            remaining = max(45.0, timeout_s - (time.monotonic() - t_start))
             rc, out, err = await self._run_cmd(cmd, timeout=remaining, use_sudo=True)
 
             # Verify Wi-Fi state even if eth0 is active on the same subnet or nmcli timed out during DHCP

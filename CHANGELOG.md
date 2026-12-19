@@ -4,6 +4,15 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
 
 ## [Unreleased]
 
+## [v0.5.24] - 2026-12-19
+
+### Fixed
+- **Transizione AP → STA sicura per `8188eu` e timeout DHCP completo (`pi-server/network_manager.py`, `update.sh`, `pwa-client/`):**
+  - Portato il timeout di connessione Wi-Fi client da `30s` a **`55s`** (con `nmcli --wait 50`), evitando il taglio prematuro della transazione DHCP di NetworkManager (`45s`).
+  - Aggiunto `_reset_wifi_interface_for_sta()`: dopo lo spegnimento dell'Hotspot esegue `ip addr flush dev <iface>` e `ip link set dev <iface> mtu 1500` per eliminare IP residui (`192.168.4.1/24`) e l'MTU `2312` lasciato dal driver `8188eu`.
+  - Aggiunti in `/etc/sudoers.d/starfinder-wifi` (`update.sh`) i permessi minimi `ip addr flush dev *` e `ip link set dev * mtu 1500`.
+  - Migliorata la diagnosi esplicita per errori DHCP (`ip-config-unavailable`) in `_format_nmcli_connect_error()` e aggiornato il fallback timeout default nella PWA (`55s`) e cache Service Worker (`starfinder-v0.5.24`).
+
 ## [v0.5.23] - 2026-12-19
 
 ### Fixed

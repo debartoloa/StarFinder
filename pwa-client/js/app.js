@@ -33,7 +33,7 @@ import {
   getDefaultWsUrl,
 } from './storage.js';
 
-export const APP_VERSION = 'v0.5.23';
+export const APP_VERSION = 'v0.5.24';
 
 /**
  * Explicit Finite State Machine (FSM)
@@ -2464,7 +2464,7 @@ async function connectSelectedWifi() {
 
     // Async nmcli connection on Raspberry Pi: poll /api/network/status on current origin until outcome or timeout
     const nextUrl = data.next_url || 'http://starfinder.local/';
-    const fallbackSec = data.fallback_timeout_s || 30;
+    const fallbackSec = data.fallback_timeout_s || 55;
     const deadline = Date.now() + (fallbackSec + 6) * 1000;
     let consecutiveNetErrors = 0;
 

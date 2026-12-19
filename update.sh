@@ -193,10 +193,11 @@ fi
 
 # Permessi sudo mirati (senza password) per gestione Wi-Fi / OTA / Avahi dalla PWA
 NMCLI_BIN="$(command -v nmcli 2>/dev/null || echo /usr/bin/nmcli)"
+IP_BIN="$(command -v ip 2>/dev/null || echo /usr/sbin/ip)"
 SYSTEMCTL_BIN="$(command -v systemctl 2>/dev/null || echo /usr/bin/systemctl)"
 SUDOERS_TMP="$(mktemp)"
 cat <<EOF > "${SUDOERS_TMP}"
-${CURRENT_USER} ALL=(root) NOPASSWD: ${NMCLI_BIN} *, ${SYSTEMCTL_BIN} restart starfinder.service, ${SYSTEMCTL_BIN} restart avahi-daemon
+${CURRENT_USER} ALL=(root) NOPASSWD: ${NMCLI_BIN} *, ${IP_BIN} addr flush dev *, ${IP_BIN} link set dev * mtu 1500, ${SYSTEMCTL_BIN} restart starfinder.service, ${SYSTEMCTL_BIN} restart avahi-daemon
 EOF
 if ! command -v visudo >/dev/null 2>&1 || sudo visudo -cf "${SUDOERS_TMP}" >/dev/null 2>&1; then
   sudo install -m 0440 "${SUDOERS_TMP}" /etc/sudoers.d/starfinder-wifi

@@ -272,7 +272,7 @@ async def test_wifi_connect_sets_autoconnect_priority_50() -> None:
 
     async def fake_cmd_ok(args, timeout=10.0, use_sudo=False):
         calls.append(list(args))
-        if args[:4] == ["nmcli", "device", "wifi", "connect"]:
+        if "device" in args and "wifi" in args and "connect" in args:
             return (0, "Device 'wlan0' successfully activated.", "")
         if args[:3] == ["nmcli", "-t", "-f"] and "dev" in args:
             return (0, "wifi:connected:Osservatorio-5G", "")
@@ -290,7 +290,7 @@ async def test_wifi_connect_sets_autoconnect_priority_50() -> None:
     assert nm.last_error is None, nm.last_error
     assert nm.last_message and "Osservatorio-5G" in nm.last_message, nm.last_message
     del_idx = next((i for i, c in enumerate(calls) if c[:3] == ["nmcli", "connection", "delete"]), -1)
-    conn_idx = next((i for i, c in enumerate(calls) if c[:4] == ["nmcli", "device", "wifi", "connect"]), -1)
+    conn_idx = next((i for i, c in enumerate(calls) if "device" in c and "wifi" in c and "connect" in c), -1)
     assert 0 <= del_idx < conn_idx, f"Rimozione profilo duplicato deve precedere connect: {calls}"
     mod_calls = [c for c in calls if c[:3] == ["nmcli", "connection", "modify"]]
     expected_priority_call = [
@@ -306,7 +306,7 @@ async def test_wifi_connect_sets_autoconnect_priority_50() -> None:
     recovered = []
 
     async def fake_cmd_fail(args, timeout=10.0, use_sudo=False):
-        if args[:4] == ["nmcli", "device", "wifi", "connect"]:
+        if "device" in args and "wifi" in args and "connect" in args:
             return (4, "", "Error: Secrets were required, but not provided.")
         if args[:3] == ["nmcli", "connection", "up"]:
             recovered.append(args[3])
@@ -326,7 +326,7 @@ async def test_wifi_connect_sets_autoconnect_priority_50() -> None:
 
     async def fake_cmd_eth_same_subnet(args, timeout=10.0, use_sudo=False):
         eth_wifi_calls.append(list(args))
-        if args[:4] == ["nmcli", "device", "wifi", "connect"]:
+        if "device" in args and "wifi" in args and "connect" in args:
             return (124, "", "Timeout (30s) eseguendo nmcli device wifi")
         if args[:4] == ["nmcli", "-t", "-f", "DEVICE,STATE,CONNECTION"]:
             return (0, "eth0:connected:Wired connection 1\nwlan0:connected:Casa-Same-Subnet\n", "")
