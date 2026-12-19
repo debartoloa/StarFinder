@@ -178,7 +178,8 @@ Tutto il sistema (dipendenze OS, `python3-picamera2`, ESA Tetra3, **entrambi i d
 3. **Apri [`http://starfinder.local/`](http://starfinder.local/)** (mai `https://` al primo accesso: la PWA verifica automaticamente la Root CA e ti guida su **`http://starfinder.local/cert`** se non è ancora installata).
    - **Sblocco GPS (Root CA 10 anni):** installa `StarFinderCA.crt` seguendo la pagina guidata **`http://starfinder.local/cert`** (su iPhone: *Impostazioni → Generali → VPN e gestione dispositivi → Installa*, poi *Generali → Info → Attendibilità certificati → Attiva*; su Windows: *Colloca tutti i certificati nel seguente archivio → Autorità di certificazione radice attendibili*). Una volta installata la CA, `http://starfinder.local/` passerà automaticamente a **`https://starfinder.local/`** abilitando GPS e PWA offline senza avvisi.
 
-> Consulta [docs/INSTALL_RASPBERRY_PI.md](docs/INSTALL_RASPBERRY_PI.md) per i dettagli su `systemd`, HTTPS/certificati, driver Wi-Fi `rtl8xxxu`, diagnostica alimentazione (`vcgencmd get_throttled`) e Captive Portal.
+> Consulta [docs/INSTALL_RASPBERRY_PI.md](docs/INSTALL_RASPBERRY_PI.md) per i dettagli su `systemd`, HTTPS/certificati, diagnostica alimentazione (`vcgencmd get_throttled`) e Captive Portal.  
+> Per la chiavetta **TP-Link TL-WN725N (`0bda:8179`, RTL8188EUS)** in modalità AP su kernel Linux `6.18`, vedi [docs/RTL8188EUS_KERNEL_6_18_DKMS.md](docs/RTL8188EUS_KERNEL_6_18_DKMS.md).
 
 ---
 
