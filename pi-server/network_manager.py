@@ -338,9 +338,9 @@ class NetworkManagerController:
 
     async def enforce_known_wifi_limit(self, max_known: int = MAX_KNOWN_WIFI) -> Dict[str, Any]:
         """
-        Ensure saved client Wi-Fi profiles have `connection.autoconnect yes`
-        and prune any client profiles older than the `max_known` (10) most recent.
-        Never touches protected StarFinder Hotspot profiles.
+        Ensure saved client Wi-Fi profiles remain manual-only (`connection.autoconnect no`,
+        `connection.autoconnect-priority 0`) and prune any client profiles older than the
+        `max_known` (10) most recent. Never touches protected StarFinder Hotspot profiles.
         """
         if not self._has_nmcli or self.simulate:
             kept, pruned = select_known_networks_and_prune(self._sim_known_profiles, max_known)
@@ -360,7 +360,16 @@ class NetworkManagerController:
         for prof in kept:
             if prof.get("uuid"):
                 await self._run_cmd(
-                    ["nmcli", "connection", "modify", prof["uuid"], "connection.autoconnect", "yes"],
+                    [
+                        "nmcli",
+                        "connection",
+                        "modify",
+                        prof["uuid"],
+                        "connection.autoconnect",
+                        "no",
+                        "connection.autoconnect-priority",
+                        "0",
+                    ],
                     timeout=5.0,
                     use_sudo=True,
                 )
@@ -381,11 +390,48 @@ class NetworkManagerController:
 
         return {"kept": len(kept), "pruned": pruned_names}
 
-    async def count_hotspot_clients(self, iface: str = "wlan0") -> int:
-        """Count stations connected to the local Hotspot using `iw dev wlan0 station dump`."""
+    async def _detect_interfaces(self) -> Tuple[str, str, str, str, str]:
+        """
+        Dynamically detect active Wi-Fi and Ethernet interfaces via NetworkManager.
+        Returns `(wifi_dev, wifi_state, wifi_con, eth_dev, eth_con)`.
+        """
+        wifi_dev = ""
+        wifi_state = "none"
+        wifi_con = ""
+        eth_dev = ""
+        eth_con = ""
+        if not self._has_nmcli or self.simulate:
+            return wifi_dev, wifi_state, wifi_con, eth_dev, eth_con
+
+        rc, out, _ = await self._run_cmd(
+            ["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "dev", "status"],
+            timeout=5.0,
+        )
+        if rc == 0 and out:
+            for line in out.splitlines():
+                parts = re.split(r"(?<!\\):", line)
+                if len(parts) >= 4:
+                    dev = _unescape_nmcli_field(parts[0])
+                    dtype = _unescape_nmcli_field(parts[1])
+                    dstate = _unescape_nmcli_field(parts[2])
+                    con = _unescape_nmcli_field(":".join(parts[3:]))
+                    if dtype == "wifi" and not wifi_dev:
+                        wifi_dev, wifi_state, wifi_con = dev, dstate, con
+                    elif dtype == "ethernet" and dstate == "connected" and not eth_dev:
+                        eth_dev, eth_con = dev, con
+                    elif dtype == "ethernet" and not eth_dev:
+                        eth_dev = dev
+        return wifi_dev, wifi_state, wifi_con, eth_dev, eth_con
+
+    async def count_hotspot_clients(self, iface: Optional[str] = None) -> int:
+        """Count stations connected to the local Hotspot using `iw dev <iface> station dump`."""
         if not self._has_iw or self.simulate:
             return 0
-        rc, out, _ = await self._run_cmd(["iw", "dev", iface, "station", "dump"], timeout=4.0, use_sudo=False)
+        target_iface = iface
+        if not target_iface:
+            wifi_dev, _, _, _, _ = await self._detect_interfaces()
+            target_iface = wifi_dev or "wlan0"
+        rc, out, _ = await self._run_cmd(["iw", "dev", target_iface, "station", "dump"], timeout=4.0, use_sudo=False)
         if rc != 0:
             return 0
         count = count_iw_stations(out)
@@ -451,21 +497,26 @@ class NetworkManagerController:
                 "error": self.last_error,
             }
 
-        rc, out, _ = await self._run_cmd(["nmcli", "-t", "-f", "TYPE,STATE,CONNECTION", "dev", "status"], timeout=5.0)
-        active_wifi_con = ""
-        active_eth_con = ""
-        if rc == 0:
-            for line in out.splitlines():
-                parts = re.split(r"(?<!\\):", line)
-                if len(parts) >= 3 and parts[1].strip() == "connected":
-                    if parts[0] == "wifi":
-                        active_wifi_con = _unescape_nmcli_field(parts[2])
-                    elif parts[0] == "ethernet":
-                        active_eth_con = _unescape_nmcli_field(parts[2])
+        det_wifi_dev, det_wifi_state, det_wifi_con, det_eth_dev, det_eth_con = await self._detect_interfaces()
+        active_wifi_con = det_wifi_con if det_wifi_state == "connected" else ""
+        active_eth_con = det_eth_con
+        wifi_iface = det_wifi_dev or "wlan0"
+        eth_iface = det_eth_dev or "eth0"
 
-        eth_ip = await self._get_iface_ipv4("eth0")
+        if not det_wifi_dev and not det_eth_dev:
+            rc, out, _ = await self._run_cmd(["nmcli", "-t", "-f", "TYPE,STATE,CONNECTION", "dev", "status"], timeout=5.0)
+            if rc == 0:
+                for line in out.splitlines():
+                    parts = re.split(r"(?<!\\):", line)
+                    if len(parts) >= 3 and parts[1].strip() == "connected":
+                        if parts[0] == "wifi":
+                            active_wifi_con = _unescape_nmcli_field(parts[2])
+                        elif parts[0] == "ethernet":
+                            active_eth_con = _unescape_nmcli_field(parts[2])
+
+        eth_ip = await self._get_iface_ipv4(eth_iface)
         eth_connected = bool(active_eth_con or eth_ip)
-        wlan_ip = await self._get_iface_ipv4("wlan0")
+        wlan_ip = await self._get_iface_ipv4(wifi_iface)
 
         wifi_mode = "offline"
         wifi_ssid = ""
@@ -519,7 +570,7 @@ class NetworkManagerController:
             elif mode == "client":
                 self.transition_to(NetworkState.CLIENT)
 
-        hotspot_clients = await self.count_hotspot_clients() if hotspot_active else 0
+        hotspot_clients = await self.count_hotspot_clients(wifi_iface) if hotspot_active else 0
 
         return {
             "ok": True,
@@ -560,6 +611,13 @@ class NetworkManagerController:
                 ],
             }
 
+        if self.state in (NetworkState.CONNECTING, NetworkState.UPDATING):
+            return {
+                "ok": False,
+                "error": "Operazione di rete già in corso. Attendi il completamento e riprova.",
+                "networks": [],
+            }
+
         prev = self.state
         self.transition_to(NetworkState.SCANNING, "nmcli wifi rescan")
         try:
@@ -576,7 +634,20 @@ class NetworkManagerController:
                     use_sudo=False,
                 )
             if rc != 0:
-                self.last_error = f"Scansione Wi-Fi fallita: {err or 'errore nmcli'}"
+                # Fallback to cached scan results (some USB dongles reject active rescan while in AP mode)
+                rc_cached, out_cached, _ = await self._run_cmd(
+                    ["nmcli", "-t", "-f", "SSID,SIGNAL,SECURITY", "device", "wifi", "list", "--rescan", "no"],
+                    timeout=10.0,
+                    use_sudo=True,
+                )
+                if rc_cached == 0 and out_cached:
+                    rc, out = rc_cached, out_cached
+            if rc != 0:
+                self.last_error = (
+                    f"Scansione Wi-Fi fallita ({err or 'errore nmcli'}). "
+                    "Alcune chiavette USB non supportano la scansione attiva in modalità Hotspot: "
+                    "inserisci eventualmente l'SSID manualmente."
+                )
                 return {"ok": False, "error": self.last_error, "networks": []}
 
             networks = parse_nmcli_wifi_list(out)
@@ -632,12 +703,90 @@ class NetworkManagerController:
             "message": self.last_message,
         }
 
-    async def _activate_hotspot_now(self) -> bool:
-        for con_name in (self.ap_ssid, "StarFinder-Hotspot", "StarFinder-AP", "StarFinder"):
-            rc, _, _ = await self._run_cmd(["nmcli", "connection", "up", con_name], timeout=15.0, use_sudo=True)
+    async def _ensure_open_ap_profile(self, con_name: str) -> None:
+        """Ensure the Hotspot profile exists, is completely OPEN (no wifi-sec), and is not locked to a specific dongle/MAC."""
+        rc_list, out_list, _ = await self._run_cmd(
+            ["nmcli", "-t", "-f", "NAME", "connection", "show"],
+            timeout=5.0,
+        )
+        exists = False
+        if rc_list == 0 and out_list:
+            exists = any(_unescape_nmcli_field(ln) == con_name for ln in out_list.splitlines())
+        if not exists:
+            await self._run_cmd(
+                [
+                    "nmcli",
+                    "connection",
+                    "add",
+                    "type",
+                    "wifi",
+                    "ifname",
+                    "*",
+                    "con-name",
+                    con_name,
+                    "autoconnect",
+                    "yes",
+                    "ssid",
+                    con_name,
+                ],
+                timeout=10.0,
+                use_sudo=True,
+            )
+        await self._run_cmd(
+            [
+                "nmcli",
+                "connection",
+                "modify",
+                con_name,
+                "802-11-wireless.mode",
+                "ap",
+                "802-11-wireless.band",
+                "bg",
+                "802-11-wireless.powersave",
+                "2",
+                "802-11-wireless.mac-address",
+                "",
+                "connection.interface-name",
+                "",
+                "ipv4.method",
+                "shared",
+                "ipv4.addresses",
+                f"{self.ap_ip}/24",
+                "ipv6.method",
+                "disabled",
+                "connection.autoconnect",
+                "yes",
+                "connection.autoconnect-priority",
+                "100",
+            ],
+            timeout=10.0,
+            use_sudo=True,
+        )
+        # Always strip any residual WPA/WPA2 security section
+        await self._run_cmd(
+            ["nmcli", "connection", "modify", con_name, "remove", "802-11-wireless-security"],
+            timeout=8.0,
+            use_sudo=True,
+        )
+
+    async def _activate_hotspot_now(self, clear_error: bool = True) -> bool:
+        await self._ensure_open_ap_profile(self.ap_ssid)
+        last_err = ""
+        candidates = list(dict.fromkeys((self.ap_ssid, "StarFinder-AP", "StarFinder-Hotspot", "StarFinder")))
+        for con_name in candidates:
+            rc, out, err = await self._run_cmd(["nmcli", "connection", "up", con_name], timeout=15.0, use_sudo=True)
             if rc == 0:
+                if clear_error:
+                    self.last_error = None
                 self.transition_to(NetworkState.HOTSPOT, f"hotspot {con_name} active")
                 return True
+            if err or out:
+                last_err = (err or out).strip()
+        self.last_error = (
+            f"Impossibile attivare Hotspot {self.ap_ssid}: "
+            f"{last_err or 'verifica supporto modalità AP della chiavetta Wi-Fi'}"
+        )
+        self.transition_to(NetworkState.ERROR, "hotspot activation failed")
         return False
 
     async def _get_wifi_dev_state(self) -> Tuple[bool, str, str]:
@@ -680,6 +829,7 @@ class NetworkManagerController:
                     await asyncio.sleep(30.0)
 
             client_lost_since: Optional[float] = None
+            disconnected_since: Optional[float] = None
             was_wifi_client = boot_outcome == "client"
 
             while True:
@@ -688,10 +838,12 @@ class NetworkManagerController:
                 # Never interfere with manual user Wi-Fi switch or OTA update
                 if self.state in (NetworkState.CONNECTING, NetworkState.UPDATING):
                     client_lost_since = None
+                    disconnected_since = None
                     continue
 
                 has_wifi, dev_state, con_name = await self._get_wifi_dev_state()
                 if not has_wifi:
+                    disconnected_since = None
                     continue
 
                 is_connected = dev_state == "connected" and bool(con_name)
@@ -702,6 +854,7 @@ class NetworkManagerController:
                 if is_client:
                     was_wifi_client = True
                     client_lost_since = None
+                    disconnected_since = None
                     if self.state != NetworkState.CLIENT:
                         self.transition_to(NetworkState.CLIENT, f"supervisor detected client={con_name}")
                     continue
@@ -709,6 +862,7 @@ class NetworkManagerController:
                 if is_ap:
                     was_wifi_client = False
                     client_lost_since = None
+                    disconnected_since = None
                     if self.state != NetworkState.HOTSPOT:
                         self.transition_to(NetworkState.HOTSPOT, f"supervisor detected hotspot={con_name}")
                     # Keep Hotspot active until explicit user switch from Setup
@@ -717,6 +871,7 @@ class NetworkManagerController:
 
                 # Phase 3: Client signal loss -> wait up to 20s for recovery, then re-activate Hotspot
                 if was_wifi_client:
+                    disconnected_since = None
                     if client_lost_since is None:
                         client_lost_since = now
                         logger.warning(
@@ -734,6 +889,22 @@ class NetworkManagerController:
                         was_wifi_client = False
                         self.transition_to(NetworkState.RECOVERY, "client signal lost 20s")
                         await self._activate_hotspot_now()
+                elif dev_state in ("disconnected", "unavailable"):
+                    # USB dongle hotplugged or interface dropped while idle -> bring up StarFinder-AP
+                    hotplug_delay_s = min(client_loss_fallback_s, 10.0)
+                    if disconnected_since is None:
+                        disconnected_since = now
+                    elif now - disconnected_since >= hotplug_delay_s:
+                        disconnected_since = None
+                        logger.info(
+                            "Supervisor: interfaccia Wi-Fi in stato '%s' da %.0fs -> attivo Hotspot %s.",
+                            dev_state,
+                            hotplug_delay_s,
+                            self.ap_ssid,
+                        )
+                        await self._activate_hotspot_now()
+                else:
+                    disconnected_since = None
         except asyncio.CancelledError:
             raise
         finally:
@@ -752,7 +923,21 @@ class NetworkManagerController:
         if self.state in (NetworkState.CONNECTING, NetworkState.UPDATING):
             return "aborted"
 
-        has_wifi_device, dev_state, con_name = await self._get_wifi_dev_state()
+        # Wait briefly if the USB Wi-Fi dongle is still enumerating at boot
+        deadline = time.monotonic() + min(max(0.0, float(wait_seconds)), 8.0)
+        has_wifi_device = False
+        dev_state = "none"
+        con_name = ""
+        while True:
+            if self.state in (NetworkState.CONNECTING, NetworkState.UPDATING):
+                return "aborted"
+            has_wifi_device, dev_state, con_name = await self._get_wifi_dev_state()
+            if has_wifi_device and dev_state != "unavailable":
+                break
+            if time.monotonic() >= deadline:
+                break
+            await asyncio.sleep(min(poll_interval, 1.0))
+
         if not has_wifi_device:
             logger.info("Boot Hotspot: nessuna interfaccia Wi-Fi rilevata, salto attivazione hotspot.")
             return "no_wifi"
@@ -864,21 +1049,32 @@ class NetworkManagerController:
         return raw_reason or f"Connessione a '{ssid}' non riuscita."
 
     async def _check_wlan0_connected_to_ssid(self, ssid: str) -> Tuple[bool, str]:
-        """Return (True, profile_name) when `wlan0` is `connected` to the target SSID."""
+        """Return (True, profile_name) when any Wi-Fi interface is `connected` to the target SSID."""
         target = (ssid or "").strip()
         if not target:
             return False, ""
 
-        rc, out, _ = await self._run_cmd(
-            ["nmcli", "-t", "-f", "DEVICE,STATE,CONNECTION", "device"],
+        candidates: List[str] = []
+        rc_dyn, out_dyn, _ = await self._run_cmd(
+            ["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "dev", "status"],
             timeout=5.0,
         )
-        candidates: List[str] = []
-        if rc == 0 and out:
-            for ln in out.splitlines():
+        if rc_dyn == 0 and out_dyn:
+            for ln in out_dyn.splitlines():
                 parts = re.split(r"(?<!\\):", ln)
-                if len(parts) >= 3 and parts[0].strip() == "wlan0" and parts[1].strip() == "connected":
-                    candidates.append(_unescape_nmcli_field(parts[2]))
+                if len(parts) >= 4 and parts[1].strip() == "wifi" and parts[2].strip() == "connected":
+                    candidates.append(_unescape_nmcli_field(":".join(parts[3:])))
+
+        if not candidates:
+            rc, out, _ = await self._run_cmd(
+                ["nmcli", "-t", "-f", "DEVICE,STATE,CONNECTION", "device"],
+                timeout=5.0,
+            )
+            if rc == 0 and out:
+                for ln in out.splitlines():
+                    parts = re.split(r"(?<!\\):", ln)
+                    if len(parts) >= 3 and parts[1].strip() == "connected" and parts[0].strip().startswith("wl"):
+                        candidates.append(_unescape_nmcli_field(parts[2]))
 
         if not candidates:
             rc_fb, out_fb, _ = await self._run_cmd(
@@ -903,14 +1099,24 @@ class NetworkManagerController:
         # Grace delay so HTTP 200 JSON response flushes to the smartphone before wlan0 drops AP
         await asyncio.sleep(0.8)
         t_start = time.monotonic()
+        wifi_dev, _, active_wifi_con, _, _ = await self._detect_interfaces()
+        wifi_iface = wifi_dev or "wlan0"
 
         try:
             # Remove any incomplete/duplicate profiles with the same SSID before connecting
             await self._delete_duplicate_wifi_profiles(ssid)
 
-            # Temporarily bring down hotspot so wlan0 can act as Wi-Fi client
-            await self._run_cmd(["nmcli", "connection", "down", self.ap_ssid], timeout=6.0, use_sudo=True)
-            await asyncio.sleep(0.4)
+            # Bring down whichever protected Hotspot profile is currently active
+            ap_to_down = [self.ap_ssid]
+            if active_wifi_con and active_wifi_con in self._protected_ap_names() and active_wifi_con not in ap_to_down:
+                ap_to_down.insert(0, active_wifi_con)
+            for ap_name in ap_to_down:
+                await self._run_cmd(["nmcli", "connection", "down", ap_name], timeout=6.0, use_sudo=True)
+
+            # Allow single-radio USB Wi-Fi dongles to switch AP -> STA and populate scan cache
+            await asyncio.sleep(0.8)
+            await self._run_cmd(["nmcli", "device", "wifi", "rescan"], timeout=5.0, use_sudo=True)
+            await asyncio.sleep(0.5)
 
             cmd = ["nmcli", "device", "wifi", "connect", ssid]
             if password:
@@ -919,7 +1125,7 @@ class NetworkManagerController:
             remaining = max(10.0, timeout_s - (time.monotonic() - t_start))
             rc, out, err = await self._run_cmd(cmd, timeout=remaining, use_sudo=True)
 
-            # Verify wlan0 state even if eth0 is active on the same subnet or nmcli timed out during DHCP
+            # Verify Wi-Fi state even if eth0 is active on the same subnet or nmcli timed out during DHCP
             is_connected, active_con = await self._check_wlan0_connected_to_ssid(ssid)
             if not is_connected and rc == 0:
                 deadline = t_start + timeout_s
@@ -931,7 +1137,7 @@ class NetworkManagerController:
 
             if is_connected:
                 await self._configure_client_profile_priority(active_con or ssid, priority=0, autoconnect=False)
-                ip_addr = (await self._get_iface_ipv4("wlan0")) or self._detect_local_ip_sync()
+                ip_addr = (await self._get_iface_ipv4(wifi_iface)) or self._detect_local_ip_sync()
                 self.last_error = None
                 self.last_message = f"Connesso a {ssid} (IP: {ip_addr})."
                 self.transition_to(NetworkState.CLIENT, f"connected to {ssid}")
@@ -941,21 +1147,23 @@ class NetworkManagerController:
             reason = self._format_nmcli_connect_error(err or out or f"timeout ({timeout_s:.0f}s)", ssid)
             raise RuntimeError(reason)
         except Exception as exc:
-            # Final safety check: never restore Hotspot if wlan0 actually reached `connected` to target SSID
+            # Final safety check: never restore Hotspot if Wi-Fi actually reached `connected` to target SSID
             is_connected, active_con = await self._check_wlan0_connected_to_ssid(ssid)
             if is_connected:
                 await self._configure_client_profile_priority(active_con or ssid, priority=0, autoconnect=False)
-                ip_addr = (await self._get_iface_ipv4("wlan0")) or self._detect_local_ip_sync()
+                ip_addr = (await self._get_iface_ipv4(wifi_iface)) or self._detect_local_ip_sync()
                 self.last_error = None
                 self.last_message = f"Connesso a {ssid} (IP: {ip_addr})."
                 self.transition_to(NetworkState.CLIENT, f"connected to {ssid}")
                 await self.enforce_known_wifi_limit()
                 return
 
+            # Clean up any broken/wrong-password profile left behind by nmcli before restoring Hotspot
+            await self._delete_duplicate_wifi_profiles(ssid)
             self.last_error = f"{exc} Ripristinato Hotspot {self.ap_ssid}."
             logger.warning("%s", self.last_error)
             self.transition_to(NetworkState.RECOVERY, "fallback to hotspot")
-            ok = await self._activate_hotspot_now()
+            ok = await self._activate_hotspot_now(clear_error=False)
             if not ok:
                 self.transition_to(NetworkState.ERROR, "failed to restore hotspot")
 
@@ -982,9 +1190,15 @@ class NetworkManagerController:
         if self._bg_task and not self._bg_task.done():
             self._bg_task.cancel()
 
+        self.transition_to(NetworkState.CONNECTING, "switching to hotspot")
+
         async def _switch() -> None:
             await asyncio.sleep(0.8)
-            await self._activate_hotspot_now()
+            ok = await self._activate_hotspot_now()
+            if not ok and self.state != NetworkState.ERROR:
+                if not self.last_error:
+                    self.last_error = f"Impossibile attivare Hotspot {self.ap_ssid}."
+                self.transition_to(NetworkState.ERROR, "hotspot switch failed")
 
         self._bg_task = asyncio.create_task(_switch(), name="starfinder-hotspot-switch")
         return {

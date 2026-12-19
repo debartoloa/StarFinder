@@ -4,6 +4,19 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
 
 ## [Unreleased]
 
+## [v0.5.23] - 2026-12-19
+
+### Fixed
+- **Audit completo Wi-Fi / Hotspot / Avahi (`pi-server/network_manager.py`, `install.sh`, `update.sh`, `pi-server/setup_pi.sh`, `pwa-client/`):**
+  - **Bug critico `autoconnect=yes`:** corretto `enforce_known_wifi_limit()` in `network_manager.py`, che dopo ogni connessione Wi-Fi client reimpostava `connection.autoconnect yes` annullando `autoconnect=no`. Ora imposta `connection.autoconnect no` e `connection.autoconnect-priority 0`.
+  - **Rilevamento dinamico interfacce:** aggiunto `_detect_interfaces()` in `network_manager.py` per rimuovere i riferimenti hardcodati a `wlan0`/`eth0` in `get_status()`, `count_hotspot_clients()`, `_check_wlan0_connected_to_ssid()` e `_connect_with_fallback()`.
+  - **Profilo `StarFinder-AP` garantito aperto e slegato dal MAC:** aggiunto `_ensure_open_ap_profile()` prima di attivare l'Hotspot (rimuove sempre `802-11-wireless-security`, azzera `interface-name`/`mac-address`, imposta `powersave=2` e `autoconnect-priority=100`).
+  - **Switch AP↔STA e hotplug:** aggiunta attesa e `rescan` nel passaggio AP→STA, pulizia profili duplicati/rotti anche su fallimento, fallback scansione cache (`--rescan no`) su chiavette USB in modalità AP, attesa USB al boot (`ensure_boot_connectivity()`) e auto-attivazione AP in caso di hotplug/stato `disconnected`.
+  - **Race condition `request_hotspot_mode()`:** imposta `NetworkState.CONNECTING` prima dello switch e propaga `NetworkState.ERROR` con causa esplicita in caso di fallimento.
+  - **Bug Avahi mDNS (`deny-interfaces=wlan0`):** rimosso da `install.sh` e `update.sh` l'inserimento di `deny-interfaces=wlan0` (che bloccava `starfinder.local` in campo dopo l'uso con `eth0`); i due script ora ripuliscono eventuali righe residue.
+  - **Bug parsing `nmcli` con `:` nei nomi SSID:** corretto l'ordine dei campi in `UUID,TYPE,NAME` in `install.sh`, `update.sh` e `pi-server/setup_pi.sh`, disabilitato `autoconnect` anche sui profili AP legacy duplicati (`StarFinder-Hotspot`, `StarFinder`) e creata la directory `/etc/NetworkManager/dnsmasq-shared.d` + `10-wifi-rtl8xxxu.conf` anche in `update.sh`.
+  - **Frontend PWA Setup & header:** aggiunto stato esplicito `loading`/spinner e verifica esito in `refreshNetworkStatus()`, `scanWifiNetworks()` e `switchToHotspotMode()` (con polling stato e URL `http://starfinder.local/` al posto del vecchio `https://`), riflesso `data.state === 'ERROR'` nell'icona header e aggiornata la cache del Service Worker (`starfinder-v0.5.23`).
+
 ## [v0.5.22] - 2026-12-19
 
 ### Fixed

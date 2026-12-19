@@ -59,6 +59,11 @@
 - **Cosa aggiornare (`manual_a6.html` Pag. 9 — Live & Risoluzione Problemi):**
   - Segnalare che in assenza di fotogrammi entro `10s`, o in caso di errore camera/WebSocket, la scheda **Live** mostra la causa specifica e il pulsante **`Riprova`**.
 
+### 8. Audit rete: feedback di attesa/errore, Avahi `starfinder.local` e ripristino AP (`v0.5.23`)
+- **Cosa aggiornare (`manual_a6.html` Pag. 5 & Pag. 10–11):**
+  - Confermare che **`StarFinder-AP`** è sempre aperto (nessuna password) anche dopo aggiornamenti o cambi chiavetta Wi-Fi USB, e che `starfinder.local` resta attivo su Hotspot anche dopo aver usato Ethernet.
+  - Il pulsante **`Torna ad Hotspot (StarFinder-AP)`** mostra indicatore di attesa, conferma di attivazione o errore esplicito (e indica sempre `http://starfinder.local/`).
+
 ---
 
 ## Roadmap / Da fare (Sviluppi futuri)

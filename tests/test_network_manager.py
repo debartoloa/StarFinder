@@ -382,6 +382,62 @@ async def test_ethernet_and_hotspot_simultaneous_status() -> None:
     print("[OK] Stato simultaneo Ethernet (eth0) + Hotspot (wlan0) verificato.")
 
 
+async def test_enforce_limit_no_autoconnect_and_open_ap_profile() -> None:
+    # 1. enforce_known_wifi_limit must keep client profiles manual-only (autoconnect=no, priority=0)
+    nm = NetworkManagerController(REPO_ROOT, simulate=False)
+    nm._has_nmcli = True
+    calls = []
+
+    async def fake_cmd_limit(args, timeout=10.0, use_sudo=False):
+        calls.append(list(args))
+        if args[:3] == ["nmcli", "-t", "-f"] and "connection" in args and "UUID" in args[3]:
+            return (0, "Casa-WiFi:802-11-wireless:1733600500:uuid-casa\n", "")
+        if args[:3] == ["nmcli", "-t", "-f"] and args[3] == "NAME":
+            return (0, "StarFinder-AP\n", "")
+        return (0, "", "")
+
+    nm._run_cmd = fake_cmd_limit
+    res = await nm.enforce_known_wifi_limit()
+    assert res["kept"] == 1, res
+    mod_client = [c for c in calls if c[:4] == ["nmcli", "connection", "modify", "uuid-casa"]]
+    assert [
+        "nmcli", "connection", "modify", "uuid-casa",
+        "connection.autoconnect", "no",
+        "connection.autoconnect-priority", "0",
+    ] in mod_client, f"enforce_known_wifi_limit non deve mai riattivare autoconnect=yes: {mod_client}"
+
+    # 2. _ensure_open_ap_profile must clear interface-name/mac-address and remove 802-11-wireless-security
+    calls.clear()
+    await nm._ensure_open_ap_profile("StarFinder-AP")
+    assert any(
+        c[:4] == ["nmcli", "connection", "modify", "StarFinder-AP"]
+        and "connection.interface-name" in c
+        and "802-11-wireless.mac-address" in c
+        for c in calls
+    ), f"Profilo AP deve azzerare interface-name e mac-address: {calls}"
+    assert [
+        "nmcli", "connection", "modify", "StarFinder-AP", "remove", "802-11-wireless-security"
+    ] in calls, f"Profilo AP deve rimuovere sempre 802-11-wireless-security: {calls}"
+
+    # 3. request_hotspot_mode must transition to ERROR and set last_error when activation fails
+    nm_err = NetworkManagerController(REPO_ROOT, simulate=False)
+    nm_err._has_nmcli = True
+
+    async def fake_cmd_ap_fail(args, timeout=10.0, use_sudo=False):
+        if args[:3] == ["nmcli", "connection", "up"]:
+            return (1, "", "Error: AP mode not supported by device")
+        return (0, "", "")
+
+    nm_err._run_cmd = fake_cmd_ap_fail
+    req = await nm_err.request_hotspot_mode()
+    assert req["ok"] is True and req["status"] == "switching_to_hotspot", req
+    assert nm_err.state == NetworkState.CONNECTING, nm_err.state
+    await asyncio.sleep(1.0)
+    assert nm_err.state == NetworkState.ERROR, nm_err.state
+    assert nm_err.last_error and "AP mode not supported" in nm_err.last_error, nm_err.last_error
+    print("[OK] Audit AP aperto, no-autoconnect client e propagazione errori switch verificati.")
+
+
 def check_live_network_status(host: str, port: int) -> None:
     url = f"http://{host}:{port}/api/network/status"
     with urllib.request.urlopen(url, timeout=4) as resp:
@@ -415,6 +471,7 @@ def main() -> int:
         asyncio.run(test_semantic_update_check_and_run())
         asyncio.run(test_wifi_connect_sets_autoconnect_priority_50())
         asyncio.run(test_ethernet_and_hotspot_simultaneous_status())
+        asyncio.run(test_enforce_limit_no_autoconnect_and_open_ap_profile())
         if not args.unit_only:
             check_live_network_status(args.host, args.port)
     except Exception as exc:

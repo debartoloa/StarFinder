@@ -33,7 +33,7 @@ import {
   getDefaultWsUrl,
 } from './storage.js';
 
-export const APP_VERSION = 'v0.5.22';
+export const APP_VERSION = 'v0.5.23';
 
 /**
  * Explicit Finite State Machine (FSM)
@@ -104,6 +104,8 @@ const state = {
   // Raspberry Pi Network & OTA Maintenance state
   network: {
     mode: 'unknown', // 'hotspot' | 'client' | 'offline' | 'unknown'
+    state: 'IDLE',
+    error: null,
     ssid: '',
     ip: '',
     online: false,
@@ -545,6 +547,7 @@ function renderHeaderConnectionStatus() {
 
   const net = state.network;
   const isFsmError = state.fsm === AppState.ERROR;
+  const isNetError = String(net.state || '').toUpperCase() === 'ERROR';
   const hasAnyLink =
     Boolean(net.wifiMode === 'client') ||
     Boolean(net.hotspotActive) ||
@@ -555,10 +558,11 @@ function renderHeaderConnectionStatus() {
   let variant = 'wifi';
   let label = 'Verifica connessione in corso...';
 
-  if (isFsmError || (net.mode === 'offline' && !hasAnyLink && state.fsm !== AppState.SIMULATING)) {
+  if (isFsmError || isNetError || (net.mode === 'offline' && !hasAnyLink && state.fsm !== AppState.SIMULATING)) {
     variant = 'error';
-    label = state.lastError
-      ? `Errore connessione: ${state.lastError}`
+    const errMsg = (isNetError && net.error) || state.lastError || net.error;
+    label = errMsg
+      ? `Errore connessione: ${errMsg}`
       : 'Errore connessione / Backend non raggiungibile';
   } else if (net.wifiMode === 'client' || (net.mode === 'client' && !net.ethConnected)) {
     variant = 'wifi';
@@ -2240,12 +2244,14 @@ async function refreshNetworkStatus({ silent = false } = {}) {
   if (!dom['net-mode-badge']) return;
   if (!silent) {
     dom['net-mode-badge'].textContent = 'CARICO...';
-    setNetFeedback('Lettura stato rete dal Raspberry Pi...');
+    setNetFeedback('Lettura stato rete dal Raspberry Pi...', 'loading');
     setNetworkControlsBusy(true);
   }
   try {
     const data = await apiFetchJson('/api/network/status', { method: 'GET' }, 8000);
     state.network.mode = data.mode || 'offline';
+    state.network.state = data.state || 'IDLE';
+    state.network.error = data.error || null;
     state.network.ssid = data.ssid || '';
     state.network.ip = data.ip || '';
     state.network.online = Boolean(data.online);
@@ -2260,16 +2266,21 @@ async function refreshNetworkStatus({ silent = false } = {}) {
     state.network.hotspotActive = Boolean(data.hotspot_active);
     renderNetworkStatus();
     if (!silent) {
-      setNetFeedback(
-        state.network.online
-          ? `Connessione Internet verificata (${state.network.ssid || state.network.ip}). Aggiornamenti abilitati.`
-          : `Stato aggiornato: ${state.network.mode === 'hotspot' ? 'Modalità Campo (Hotspot)' : 'Modalità Client'} (${state.network.ip || 'nessun IP'}).`
-      );
+      if (state.network.error) {
+        setNetFeedback(state.network.error, 'error');
+      } else {
+        setNetFeedback(
+          state.network.online
+            ? `Connessione Internet verificata (${state.network.ssid || state.network.ip}). Aggiornamenti abilitati.`
+            : `Stato aggiornato: ${state.network.mode === 'hotspot' ? 'Modalità Campo (Hotspot)' : 'Modalità Client'} (${state.network.ip || 'nessun IP'}).`
+        );
+      }
     }
   } catch (err) {
     if (!silent) {
       dom['net-mode-badge'].textContent = 'ERRORE';
-      setNetFeedback(`Impossibile leggere lo stato di rete: ${err.message}`, true);
+      state.network.error = err.message;
+      setNetFeedback(`Impossibile leggere lo stato di rete: ${err.message}`, 'error');
     }
   } finally {
     if (!silent) {
@@ -2334,9 +2345,12 @@ function renderWifiList(networks) {
 
 async function scanWifiNetworks() {
   setNetworkControlsBusy(true);
-  setNetFeedback('Scansione reti Wi-Fi in corso (può richiedere alcuni secondi)...');
+  setNetFeedback('Scansione reti Wi-Fi in corso (può richiedere alcuni secondi)...', 'loading');
   try {
     const data = await apiFetchJson('/api/wifi/scan', { method: 'GET' }, 20000);
+    if (data.ok === false) {
+      throw new Error(data.error || 'Scansione Wi-Fi non riuscita.');
+    }
     const networks = Array.isArray(data.networks) ? data.networks : [];
     state.network.scannedNetworks = networks;
     renderWifiList(networks);
@@ -2346,7 +2360,7 @@ async function scanWifiNetworks() {
       setNetFeedback(`Trovate ${networks.length} reti Wi-Fi. Seleziona una rete dalla lista e inserisci la password.`);
     }
   } catch (err) {
-    setNetFeedback(`Scansione Wi-Fi fallita: ${err.message}`, true);
+    setNetFeedback(`Scansione Wi-Fi fallita: ${err.message}`, 'error');
   } finally {
     setNetworkControlsBusy(false);
   }
@@ -2515,19 +2529,63 @@ async function connectSelectedWifi() {
 }
 
 async function switchToHotspotMode() {
+  const apSsid = state.network.apSsid || 'StarFinder-AP';
+  const apIp = state.network.apIp || '192.168.4.1';
   setNetworkControlsBusy(true);
-  setNetFeedback(`Attivazione Modalità Campo (Hotspot ${state.network.apSsid}) in corso...`);
+  setNetFeedback(`Attivazione Hotspot ${apSsid} (rete aperta) in corso...`, 'loading');
   try {
     const data = await apiFetchJson('/api/network/hotspot', { method: 'POST', body: '{}' }, 12000);
+    if (data.ok === false) {
+      throw new Error(data.error || 'Errore sconosciuto durante il ritorno ad Hotspot.');
+    }
+
+    if (data.status === 'hotspot' || data.simulated === true) {
+      setNetFeedback(`Hotspot ${apSsid} attivo (rete aperta, nessuna password) · http://starfinder.local/`, 'success');
+      await refreshNetworkStatus({ silent: true });
+      return;
+    }
+
+    // Poll /api/network/status up to ~12s to confirm AP activation or report explicit backend error
+    const deadline = Date.now() + 12000;
+    let consecutiveErrors = 0;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      try {
+        const st = await apiFetchJson('/api/network/status', { method: 'GET' }, 4000);
+        consecutiveErrors = 0;
+        const stState = String(st.state || '').toUpperCase();
+        if (st.hotspot_active || stState === 'HOTSPOT') {
+          setNetFeedback(
+            `Hotspot ${apSsid} attivo (rete aperta, nessuna password) · http://starfinder.local/ (${st.wifi_ip || apIp})`,
+            'success'
+          );
+          await refreshNetworkStatus({ silent: true });
+          return;
+        }
+        if (stState === 'ERROR' || st.error) {
+          setNetFeedback(st.error || `Impossibile attivare Hotspot ${apSsid}.`, 'error');
+          await refreshNetworkStatus({ silent: true });
+          return;
+        }
+      } catch (_pollErr) {
+        consecutiveErrors += 1;
+        if (consecutiveErrors >= 2) {
+          setNetFeedback(
+            `Passaggio ad Hotspot ${apSsid} in corso. Collega il telefono alla rete aperta ${apSsid} (nessuna password) e apri http://starfinder.local/ (o http://${apIp}/).`,
+            'info'
+          );
+          return;
+        }
+      }
+    }
+
     setNetFeedback(
-      data.message ||
-        `Ritorno a Modalità Campo in corso. Collega il telefono al Wi-Fi ${state.network.apSsid} e apri https://starfinder.local/ (o https://${state.network.apIp}/ — attiva CA su /cert)`
+      `Attivazione Hotspot ${apSsid} avviata. Collega il telefono alla rete aperta ${apSsid} (nessuna password) e apri http://starfinder.local/ (o http://${apIp}/).`,
+      'info'
     );
-    setTimeout(() => {
-      refreshNetworkStatus({ silent: true });
-    }, 5000);
+    await refreshNetworkStatus({ silent: true });
   } catch (err) {
-    setNetFeedback(`Impossibile attivare la Modalità Campo: ${err.message}`, true);
+    setNetFeedback(`Impossibile attivare l'Hotspot ${apSsid}: ${err.message}`, 'error');
   } finally {
     setNetworkControlsBusy(false);
   }

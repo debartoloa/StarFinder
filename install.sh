@@ -327,6 +327,9 @@ if command -v nmcli >/dev/null 2>&1; then
   sudo nmcli con modify "${AP_SSID}" \
     802-11-wireless.mode ap \
     802-11-wireless.band bg \
+    802-11-wireless.powersave 2 \
+    802-11-wireless.mac-address "" \
+    connection.interface-name "" \
     ipv4.method shared \
     ipv4.addresses "${AP_IP_CIDR}" \
     ipv6.method disabled \
@@ -335,14 +338,23 @@ if command -v nmcli >/dev/null 2>&1; then
   sudo nmcli con modify "${AP_SSID}" remove 802-11-wireless-security >/dev/null 2>&1 || true
 
   # Disabilita autoconnect sui profili Wi-Fi client esterni (lo switch avviene solo manualmente dalla PWA)
-  # e applica impostazioni anti-power-saving
-  while IFS=: read -r CON_NAME CON_UUID CON_TYPE; do
+  # e sui profili AP legacy duplicati, applicando impostazioni anti-power-saving
+  while IFS=: read -r CON_UUID CON_TYPE CON_NAME; do
     if [[ "${CON_TYPE}" == "802-11-wireless" && -n "${CON_UUID}" ]]; then
-      if [[ "${CON_NAME}" == "${AP_SSID}" || "${CON_NAME}" == "StarFinder-Hotspot" || "${CON_NAME}" == "StarFinder" ]]; then
+      if [[ "${CON_NAME}" == "${AP_SSID}" ]]; then
         sudo nmcli connection modify "${CON_UUID}" \
           802-11-wireless.powersave 2 \
+          802-11-wireless.mac-address "" \
+          connection.interface-name "" \
           connection.autoconnect yes \
           connection.autoconnect-priority 100 >/dev/null 2>&1 || true
+        sudo nmcli connection modify "${CON_UUID}" remove 802-11-wireless-security >/dev/null 2>&1 || true
+      elif [[ "${CON_NAME}" == "StarFinder-Hotspot" || "${CON_NAME}" == "StarFinder" ]]; then
+        sudo nmcli connection modify "${CON_UUID}" \
+          802-11-wireless.powersave 2 \
+          connection.autoconnect no \
+          connection.autoconnect-priority 0 >/dev/null 2>&1 || true
+        sudo nmcli connection modify "${CON_UUID}" remove 802-11-wireless-security >/dev/null 2>&1 || true
       else
         sudo nmcli connection modify "${CON_UUID}" \
           802-11-wireless.powersave 2 \
@@ -351,7 +363,7 @@ if command -v nmcli >/dev/null 2>&1; then
           802-11-wireless.mac-address-randomization 1 >/dev/null 2>&1 || true
       fi
     fi
-  done < <(nmcli -t -f NAME,UUID,TYPE connection show 2>/dev/null || true)
+  done < <(nmcli -t -f UUID,TYPE,NAME connection show 2>/dev/null || true)
 
   # Rileva se esiste già una connessione Wi-Fi domestica attiva (per non tagliare SSH)
   ACTIVE_WIFI="$(nmcli -t -f TYPE,STATE,CONNECTION dev status 2>/dev/null | grep '^wifi:connected:' || true)"
@@ -395,18 +407,12 @@ else
 fi
 rm -f "${SUDOERS_TMP}"
 
-# Stabilizzazione mDNS / Avahi: evita conflitti tra eth0 (LAN) e wlan0 (Hotspot 192.168.4.1)
+# Stabilizzazione mDNS / Avahi: rimuove eventuali deny-interfaces=wlan0 residui per mantenere starfinder.local su Hotspot
 AVAHI_CONF="/etc/avahi/avahi-daemon.conf"
 if [[ -f "${AVAHI_CONF}" ]]; then
-  ETH0_IP_CFG="$(ip -4 -o addr show dev eth0 scope global 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n1 || true)"
-  if [[ -n "${ETH0_IP_CFG}" ]]; then
-    sudo sed -i '/^[#[:space:]]*deny-interfaces=/d' "${AVAHI_CONF}" || true
-    if grep -q '^\[server\]' "${AVAHI_CONF}"; then
-      sudo sed -i '/^\[server\]/a deny-interfaces=wlan0' "${AVAHI_CONF}" || true
-    fi
-    ok "Avahi mDNS: eth0 attivo (${ETH0_IP_CFG}), impostato deny-interfaces=wlan0 in ${AVAHI_CONF}."
-  else
-    sudo sed -i '/^[[:space:]]*deny-interfaces=wlan0/d' "${AVAHI_CONF}" || true
+  if grep -qE '^[[:space:]]*deny-interfaces=.*\bwlan0\b' "${AVAHI_CONF}"; then
+    sudo sed -i '/^[[:space:]]*deny-interfaces=.*wlan0/d' "${AVAHI_CONF}" || true
+    ok "Avahi mDNS: rimosso deny-interfaces=wlan0 residuo da ${AVAHI_CONF}."
   fi
   if command -v systemctl >/dev/null 2>&1 && [[ -d /run/systemd/system ]]; then
     sudo systemctl restart avahi-daemon >/dev/null 2>&1 || true

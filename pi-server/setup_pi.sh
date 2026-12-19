@@ -110,6 +110,9 @@ sudo nmcli con add \
 sudo nmcli con modify "${AP_SSID}" \
   802-11-wireless.mode ap \
   802-11-wireless.band bg \
+  802-11-wireless.powersave 2 \
+  802-11-wireless.mac-address "" \
+  connection.interface-name "" \
   ipv4.method shared \
   ipv4.addresses "${AP_IP_CIDR}" \
   ipv6.method disabled \
@@ -117,13 +120,22 @@ sudo nmcli con modify "${AP_SSID}" \
   connection.autoconnect-priority 100
 sudo nmcli con modify "${AP_SSID}" remove 802-11-wireless-security >/dev/null 2>&1 || true
 
-while IFS=: read -r CON_NAME CON_UUID CON_TYPE; do
+while IFS=: read -r CON_UUID CON_TYPE CON_NAME; do
   if [[ "${CON_TYPE}" == "802-11-wireless" && -n "${CON_UUID}" ]]; then
-    if [[ "${CON_NAME}" == "${AP_SSID}" || "${CON_NAME}" == "StarFinder-Hotspot" || "${CON_NAME}" == "StarFinder" ]]; then
+    if [[ "${CON_NAME}" == "${AP_SSID}" ]]; then
       sudo nmcli connection modify "${CON_UUID}" \
         802-11-wireless.powersave 2 \
+        802-11-wireless.mac-address "" \
+        connection.interface-name "" \
         connection.autoconnect yes \
         connection.autoconnect-priority 100 >/dev/null 2>&1 || true
+      sudo nmcli connection modify "${CON_UUID}" remove 802-11-wireless-security >/dev/null 2>&1 || true
+    elif [[ "${CON_NAME}" == "StarFinder-Hotspot" || "${CON_NAME}" == "StarFinder" ]]; then
+      sudo nmcli connection modify "${CON_UUID}" \
+        802-11-wireless.powersave 2 \
+        connection.autoconnect no \
+        connection.autoconnect-priority 0 >/dev/null 2>&1 || true
+      sudo nmcli connection modify "${CON_UUID}" remove 802-11-wireless-security >/dev/null 2>&1 || true
     else
       sudo nmcli connection modify "${CON_UUID}" \
         802-11-wireless.powersave 2 \
@@ -132,7 +144,7 @@ while IFS=: read -r CON_NAME CON_UUID CON_TYPE; do
         802-11-wireless.mac-address-randomization 1 >/dev/null 2>&1 || true
     fi
   fi
-done < <(nmcli -t -f NAME,UUID,TYPE connection show 2>/dev/null || true)
+done < <(nmcli -t -f UUID,TYPE,NAME connection show 2>/dev/null || true)
 
 if [[ -e /sys/class/net/wlan0/device ]]; then
   WLAN_DEV_PATH="$(readlink -f /sys/class/net/wlan0/device 2>/dev/null || true)"
