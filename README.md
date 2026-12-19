@@ -72,6 +72,7 @@ StarFinder/
 ├── AGENTS.md                   # Regole operative di progetto (manuale, HTTP first-access, sicurezza CA)
 │
 ├── install.sh                  # Script di installazione rapida one-line per Raspberry Pi OS
+├── check_version.sh            # Verifica versione locale installata e online su GitHub
 ├── update.sh                   # Script di aggiornamento rapido (git, dipendenze, restart systemd)
 ├── tests/                      # Suite di test CLI diagnostici (PWA, MPU-6050, Camera, Live MJPEG)
 │   ├── run_all.sh              # Runner automatico con tabella riepilogativa [PASS/FAIL/SKIP]
@@ -188,6 +189,7 @@ Tutto il sistema (dipendenze OS, `python3-picamera2`, ESA Tetra3, **entrambi i d
 Puoi aggiornare StarFinder direttamente dallo smartphone nella scheda **Setup → CASA / AGGIORNA (Wi-Fi) → Aggiorna StarFinder**, oppure via SSH collegando il Raspberry Pi a Internet ed eseguendo:
 
 ```bash
+~/StarFinder/check_version.sh
 ~/StarFinder/update.sh
 ```
 
