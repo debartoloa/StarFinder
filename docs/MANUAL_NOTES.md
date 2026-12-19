@@ -41,6 +41,14 @@
     - **iPhone / iPad (iOS Safari):** guida rapida *"Tocca l'icona Condividi in basso, poi scegli «Aggiungi alla schermata Home»"* con pulsante **"Ho capito"**.
     - Il banner non appare in `http://`, né quando l'app è già avviata in modalità standalone.
 
+### 5. Selettore modalità header compatto a icone SVG (`v0.5.19`)
+- **Cosa aggiornare (`manual_a6.html` Pag. 7 — Header & Modalità d'uso, `docs/manual/assets/ui_header_modes.svg`):**
+  - Sostituire i riferimenti testuali *"Osservatore / Tecnico"* nel selettore pillola in alto a destra con le due **icone SVG**:
+    - **Occhio** = Modalità **Osservatore** (vista pulita senza controlli diagnostici).
+    - **Chiave inglese** = Modalità **Tecnico** (mostra badge versione, metriche e parametri avanzati; distinta dall'ingranaggio della scheda *Setup* in basso).
+- **Screenshot / asset da aggiornare:**
+  - Aggiornare il mockup SVG `docs/manual/assets/ui_header_modes.svg` e, quando si rigenerano le catture, gli screenshot `pwa_*.png` con il nuovo toggle a icone.
+
 ---
 
 ## Roadmap / Da fare (Sviluppi futuri)

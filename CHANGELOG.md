@@ -4,6 +4,14 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
 
 ## [Unreleased]
 
+## [v0.5.19] - 2026-12-19
+
+### Changed
+- **Header mobile compatto — Toggle `Osservatore` / `Tecnico` a icone SVG (`pwa-client/`):**
+  - Sostituito il testo *"Osservatore / Tecnico"* nel selettore pillola dell'header fisso con due icone SVG compatte: **Occhio** (`aria-label="Modalità Osservatore"`) e **Chiave inglese** (`aria-label="Modalità Tecnico"`, evitando l'ingranaggio della scheda Setup).
+  - Rafforzato il layout flex su schermi stretti (`360px–430px`) con `flex-shrink: 0` su `.header-status-group`, `.conn-status-btn`, `.ui-mode-toggle` e `.version-badge`, `min-width: 0` su `.header-brand`, `white-space: nowrap` su titolo/badge e spaziature responsive compatte per impedire tagli o overflow orizzontale anche con `v0.5.19` ed `ERROR` visibili.
+  - Aggiornata la cache del Service Worker (`starfinder-v0.5.19`), la versione applicativa e `docs/MANUAL_NOTES.md`.
+
 ## [v0.5.18] - 2026-12-18
 
 ### Added

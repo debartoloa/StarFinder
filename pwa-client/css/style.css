@@ -149,6 +149,7 @@ body {
 .ui-mode-toggle {
   display: inline-flex;
   align-items: center;
+  gap: 2px;
   padding: 2px;
   border-radius: 999px;
   border: 1px solid var(--border-strong);
@@ -158,23 +159,33 @@ body {
 
 .ui-mode-btn {
   appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: none;
   background: transparent;
   color: var(--red-secondary);
-  font-family: var(--font-sans);
-  font-size: 0.72rem;
-  font-weight: 700;
-  min-height: 28px;
-  padding: 4px 9px;
+  min-width: 34px;
+  min-height: 30px;
+  padding: 4px 8px;
   border-radius: 999px;
   cursor: pointer;
-  white-space: nowrap;
-  transition: background-color 0.15s ease, color 0.15s ease;
+  flex-shrink: 0;
+  opacity: 0.65;
+  transition: background-color 0.15s ease, color 0.15s ease, opacity 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ui-mode-btn svg {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+  display: block;
 }
 
 .ui-mode-btn.active {
   background-color: var(--surface-3);
   color: var(--red-primary);
+  opacity: 1;
   box-shadow: inset 0 0 0 1px var(--border-strong);
 }
 
@@ -269,7 +280,8 @@ body {
 .header-brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  min-width: 0;
 }
 
 .brand-icon {
@@ -282,7 +294,8 @@ body {
 .brand-text {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: 6px;
+  min-width: 0;
 }
 
 .app-title {
@@ -291,23 +304,27 @@ body {
   font-weight: 700;
   letter-spacing: 0.03em;
   color: var(--red-primary);
+  white-space: nowrap;
 }
 
 .version-badge {
   font-family: var(--font-mono);
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   font-weight: 600;
   padding: 2px 6px;
   border-radius: 6px;
   border: 1px solid var(--border-strong);
   background-color: var(--surface-2);
   color: var(--red-primary);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .header-status-group {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 .icon-pill {
@@ -2017,12 +2034,14 @@ body,
 }
 
 .ui-mode-btn {
-  color: var(--amber-muted);
+  color: var(--text-muted);
+  opacity: 0.72;
 }
 
 .ui-mode-btn.active {
   background-color: var(--amber-surface);
   color: var(--amber-bright);
+  opacity: 1;
   box-shadow: inset 0 0 0 1px var(--amber-border);
 }
 
@@ -3097,7 +3116,11 @@ input[type="search"] {
   }
 
   .header-brand {
-    gap: 7px;
+    gap: 6px;
+  }
+
+  .brand-text {
+    gap: 5px;
   }
 
   .brand-icon {
@@ -3106,12 +3129,43 @@ input[type="search"] {
   }
 
   .app-title {
-    font-size: 1.02rem;
+    font-size: 1rem;
+  }
+
+  .version-badge {
+    font-size: 0.64rem;
+    padding: 2px 5px;
+  }
+
+  .header-status-group {
+    gap: 6px;
+  }
+
+  .conn-status-btn {
+    min-width: 32px;
+    min-height: 32px;
+    padding: 4px 6px;
+    gap: 4px;
+  }
+
+  .conn-status-btn svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .conn-error-badge {
+    font-size: 0.6rem;
   }
 
   .ui-mode-btn {
-    font-size: 0.68rem;
+    min-width: 32px;
+    min-height: 28px;
     padding: 4px 7px;
+  }
+
+  .ui-mode-btn svg {
+    width: 16px;
+    height: 16px;
   }
 
   .main-content {
