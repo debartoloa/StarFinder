@@ -33,7 +33,7 @@ import {
   getDefaultWsUrl,
 } from './storage.js';
 
-export const APP_VERSION = 'v0.5.20';
+export const APP_VERSION = 'v0.5.21';
 
 /**
  * Explicit Finite State Machine (FSM)
@@ -146,6 +146,7 @@ const state = {
   // Live Camera Preview & Plate Solver Debug tab
   live: {
     previewRequested: false,
+    previewTimeoutTimer: null,
     frozen: false,
     showOverlay: true,
     lastFrame: null,
@@ -362,7 +363,9 @@ function cacheDom() {
     'live-preview-img',
     'live-overlay-canvas',
     'live-placeholder',
+    'live-placeholder-spinner',
     'live-placeholder-text',
+    'btn-live-retry',
     'live-solved-panel',
     'live-solved-constellation',
     'live-solved-center-btn',
@@ -764,13 +767,16 @@ function getEffectiveWsUrl() {
   try {
     const parsed = new URL(saved);
     const isHttpsPage = window.location && window.location.protocol === 'https:';
-    // Avoid Mixed Content / stale hardcoded hotspot IP or direct backend port when served over HTTPS
+    // Avoid Mixed Content / stale hardcoded hotspot IP or direct backend port when served over HTTPS or HTTP
     if (isHttpsPage && parsed.protocol === 'ws:') {
       if (parsed.hostname === '192.168.4.1' || parsed.port === '8080') {
         return fallback;
       }
       parsed.protocol = 'wss:';
       return parsed.toString();
+    }
+    if (!isHttpsPage && (parsed.port === '8080' || parsed.protocol === 'wss:')) {
+      return fallback;
     }
     return saved;
   } catch {
@@ -1283,6 +1289,10 @@ function handleTelemetryMessage(msg) {
     state.cameraProfile.fovRange =
       msg.camera_profile === 'fov77' ? '66°–88°' : msg.camera_profile === 'fov30' ? '15°–40°' : '50°–65°';
     renderCameraProfile();
+  }
+  if (msg.error && state.live.previewRequested && !state.live.frozen) {
+    clearLivePreviewTimer();
+    setLivePlaceholderState('error', `Errore camera/backend: ${msg.error}`, 'ERRORE');
   }
   if (msg.preview_frame || msg.solver_debug || msg.constellation !== undefined) {
     handleLivePreviewTelemetry(msg);
@@ -2656,31 +2666,67 @@ async function selectCameraProfile(profileId) {
    Live Camera Preview & Plate Solver Debug Overlay (Tab 3: Live)
    ========================================================================== */
 
+function clearLivePreviewTimer() {
+  if (state.live.previewTimeoutTimer) {
+    clearTimeout(state.live.previewTimeoutTimer);
+    state.live.previewTimeoutTimer = null;
+  }
+}
+
+function setLivePlaceholderState(mode, text, badgeText) {
+  const placeholder = dom['live-placeholder'];
+  const spinner = dom['live-placeholder-spinner'];
+  const textEl = dom['live-placeholder-text'];
+  const retryBtn = dom['btn-live-retry'];
+  if (badgeText && dom['live-status-badge']) {
+    dom['live-status-badge'].textContent = badgeText;
+  }
+  if (!placeholder) return;
+  if (mode === 'hidden') {
+    placeholder.classList.add('hidden');
+    if (retryBtn) retryBtn.classList.add('hidden');
+    return;
+  }
+  placeholder.classList.remove('hidden');
+  if (spinner) spinner.classList.toggle('hidden', mode !== 'loading');
+  if (retryBtn) retryBtn.classList.toggle('hidden', mode !== 'error');
+  if (textEl && text) textEl.textContent = text;
+}
+
 function setLivePreviewEnabled(enabled) {
   const want = Boolean(enabled);
   state.live.previewRequested = want;
+  clearLivePreviewTimer();
   const sent = sendWsJson({ type: 'set_preview', enabled: want });
   if (want) {
     if (state.fsm === AppState.SIMULATING) {
-      if (dom['live-status-badge']) dom['live-status-badge'].textContent = 'SIMULATORE';
-      if (dom['live-placeholder']) dom['live-placeholder'].classList.remove('hidden');
-      if (dom['live-placeholder-text']) {
-        dom['live-placeholder-text'].textContent =
-          'Simulatore interno attivo nel browser: collegati al Raspberry Pi (anche in --simulate) per ricevere il flusso camera OV5647 e il debug del plate solver.';
-      }
+      setLivePlaceholderState(
+        'error',
+        'Simulatore interno attivo nel browser: collegati al Raspberry Pi (anche in --simulate) per ricevere il flusso camera OV5647 e il debug del plate solver.',
+        'SIMULATORE'
+      );
     } else if (!sent) {
-      if (dom['live-status-badge']) dom['live-status-badge'].textContent = 'OFFLINE';
-      if (dom['live-placeholder']) dom['live-placeholder'].classList.remove('hidden');
-      if (dom['live-placeholder-text']) {
-        dom['live-placeholder-text'].textContent =
-          'Raspberry Pi non connesso via WebSocket: impossibile avviare il flusso Live.';
-      }
+      setLivePlaceholderState(
+        'error',
+        `Raspberry Pi non connesso via WebSocket (${getEffectiveWsUrl()}): impossibile avviare il flusso Live.`,
+        'OFFLINE'
+      );
     } else if (!state.live.lastFrame) {
-      if (dom['live-status-badge']) dom['live-status-badge'].textContent = 'ATTESA FRAME...';
-      if (dom['live-placeholder']) dom['live-placeholder'].classList.remove('hidden');
-      if (dom['live-placeholder-text']) {
-        dom['live-placeholder-text'].textContent = 'In attesa del primo fotogramma dalla camera OV5647...';
-      }
+      setLivePlaceholderState(
+        'loading',
+        'In attesa del primo fotogramma dalla camera OV5647...',
+        'ATTESA FRAME...'
+      );
+      state.live.previewTimeoutTimer = setTimeout(() => {
+        state.live.previewTimeoutTimer = null;
+        if (state.live.previewRequested && !state.live.lastFrame && !state.live.frozen) {
+          setLivePlaceholderState(
+            'error',
+            `Nessun fotogramma ricevuto entro 10s da ${getEffectiveWsUrl()}. Verifica che il servizio starfinder sia attivo, la camera CSI rilevata e non occupata da altri processi.`,
+            'TIMEOUT'
+          );
+        }
+      }, 10000);
     }
   }
 }
@@ -2978,14 +3024,13 @@ function handleLivePreviewTelemetry(msg) {
   if (state.live.frozen) return;
 
   if (msg.preview_frame) {
+    clearLivePreviewTimer();
     state.live.lastFrame = msg.preview_frame;
     if (dom['live-preview-img']) {
       dom['live-preview-img'].src = msg.preview_frame;
       dom['live-preview-img'].classList.remove('hidden');
     }
-    if (dom['live-placeholder']) {
-      dom['live-placeholder'].classList.add('hidden');
-    }
+    setLivePlaceholderState('hidden');
     if (dom['live-status-badge']) {
       if (msg.camera_source === 'test_image' || msg.mode === 'test_image') {
         dom['live-status-badge'].textContent = 'TEST';
@@ -3312,6 +3357,27 @@ function bindEvents() {
   if (dom['live-preview-img']) {
     dom['live-preview-img'].addEventListener('load', () => {
       drawLiveOverlay(state.live.lastDebug);
+    });
+    dom['live-preview-img'].addEventListener('error', () => {
+      state.live.lastFrame = null;
+      dom['live-preview-img'].classList.add('hidden');
+      setLivePlaceholderState(
+        'error',
+        'Impossibile decodificare il fotogramma ricevuto dalla camera OV5647.',
+        'ERRORE'
+      );
+    });
+  }
+  if (dom['btn-live-retry']) {
+    dom['btn-live-retry'].addEventListener('click', () => {
+      state.live.lastFrame = null;
+      state.live.frozen = false;
+      if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+        setLivePreviewEnabled(true);
+      } else {
+        connectWebSocket();
+        setLivePlaceholderState('loading', 'Riconnessione WebSocket e riavvio flusso Live...', 'RICONNESSIONE...');
+      }
     });
   }
 

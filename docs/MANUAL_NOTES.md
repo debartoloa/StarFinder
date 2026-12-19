@@ -55,6 +55,10 @@
   - Chiarire che all'accensione StarFinder avvia **sempre** in modalità **Hotspot (`StarFinder-AP`)** senza tentare l'aggancio automatico a reti Wi-Fi esterne.
   - Documentare il pulsante rapido **`Torna ad Hotspot (StarFinder-AP)`** presente sia nel tab **CAMPO** sia nel tab **CASA / AGGIORNA (Wi-Fi)** e il fallback automatico ad AP in caso di errore o timeout durante il cambio rete.
 
+### 7. Stati espliciti di caricamento/errore nella scheda Live (`v0.5.21`)
+- **Cosa aggiornare (`manual_a6.html` Pag. 9 — Live & Risoluzione Problemi):**
+  - Segnalare che in assenza di fotogrammi entro `10s`, o in caso di errore camera/WebSocket, la scheda **Live** mostra la causa specifica e il pulsante **`Riprova`**.
+
 ---
 
 ## Roadmap / Da fare (Sviluppi futuri)

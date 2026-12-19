@@ -4,6 +4,15 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
 
 ## [Unreleased]
 
+## [v0.5.21] - 2026-12-19
+
+### Fixed
+- **Scheda Live — Diagnosi errori, timeout esplicito e sanificazione URL WebSocket (`pwa-client/`):**
+  - Aggiunto timeout esplicito di `10s` in `setLivePreviewEnabled(true)`: se non arriva alcun `preview_frame`, lo spinner si ferma e compare un messaggio chiaro con causa e pulsante **`Riprova`** (mai spinner infinito o schermata nera muta).
+  - Intercettato `msg.error` nei messaggi `TELEMETRY` e l'evento `error` di `<img id="live-preview-img">` per mostrare subito la causa reale direttamente nel riquadro Live con pulsante **`Riprova`**.
+  - Estesa `getEffectiveWsUrl()` per sanificare anche eventuali URL WebSocket stantii salvati in `localStorage` con porta `:8080` o protocollo `wss:` quando la pagina è servita in `http://`.
+  - Aggiornata la cache del Service Worker (`starfinder-v0.5.21`) e `docs/MANUAL_NOTES.md`.
+
 ## [v0.5.20] - 2026-12-19
 
 ### Changed
