@@ -33,7 +33,7 @@ import {
   getDefaultWsUrl,
 } from './storage.js';
 
-export const APP_VERSION = 'v0.5.25';
+export const APP_VERSION = 'v0.5.26';
 
 /**
  * Explicit Finite State Machine (FSM)
@@ -100,6 +100,7 @@ const state = {
 
   // Screen Wake Lock
   wakeLockSentinel: null,
+  debugMode: false,
 
   // Raspberry Pi Network & OTA Maintenance state
   network: {
@@ -429,6 +430,7 @@ function cacheDom() {
     'btn-net-hotspot-quick',
     'btn-sys-update',
     'sys-update-offline-msg',
+    'motor-joystick-card',
     'motor-goto-card',
     'motor-fw-meta',
     'motor-state-badge',
@@ -3838,9 +3840,15 @@ function renderMotorUi() {
   const st = isConnected ? m.state : 'DISCONNECTED';
   const isMoving = st === 'SLEWING' || st === 'SETTLING' || st === 'VERIFYING' || st === 'NUDGING';
 
-  // Always keep Setup and Push-To StarDrive cards visible
-  if (dom['motor-goto-card']) dom['motor-goto-card'].classList.remove('hidden');
-  if (dom['card-motor-setup']) dom['card-motor-setup'].classList.remove('hidden');
+  // Centralized fail-closed visibility gating (shown when motors connected OR ?debug=1)
+  if (typeof document !== 'undefined' && document.body) {
+    document.body.classList.toggle('motors-connected', isConnected);
+    document.body.classList.toggle('debug-mode', Boolean(state.debugMode));
+  }
+  const showMotors = shouldShowFeature(isConnected);
+  if (dom['motor-goto-card']) dom['motor-goto-card'].classList.toggle('hidden', !showMotors);
+  if (dom['motor-joystick-card']) dom['motor-joystick-card'].classList.toggle('hidden', !showMotors);
+  if (dom['card-motor-setup']) dom['card-motor-setup'].classList.toggle('hidden', !showMotors);
 
   const portLabel = m.transport && m.transport.port ? m.transport.port : 'USB';
   updateMotorPortOptions(m.transport && m.transport.available_ports, isConnected ? m.transport?.port : null);
@@ -3978,7 +3986,13 @@ function renderMotorUi() {
 }
 
 function triggerMotorJoystickMove(dirAz, dirAlt) {
-  if (!state.motor.connected || state.motor.state === 'DISCONNECTED') return;
+  if (!state.motor.connected || state.motor.state === 'DISCONNECTED') {
+    if (state.debugMode) {
+      state.motor.lastError = 'StarDrive non collegato — modalità debug.';
+      renderMotorUi();
+    }
+    return;
+  }
   if (state.config.wakeLockEnabled) requestWakeLock();
 
   const step = Number(state.motor.joyStepDeg) || 1.0;
@@ -4892,7 +4906,35 @@ function startClocks() {
   }, 15000);
 }
 
+const DEBUG_SESSION_KEY = 'sf_debug_mode';
+
+function initDebugMode() {
+  try {
+    const param = new URLSearchParams(window.location.search).get('debug');
+    if (param === '1') {
+      window.sessionStorage.setItem(DEBUG_SESSION_KEY, '1');
+      state.debugMode = true;
+    } else if (param === '0') {
+      window.sessionStorage.removeItem(DEBUG_SESSION_KEY);
+      state.debugMode = false;
+    } else {
+      state.debugMode = window.sessionStorage.getItem(DEBUG_SESSION_KEY) === '1';
+    }
+  } catch (_err) {
+    state.debugMode = false;
+  }
+  if (typeof document !== 'undefined' && document.body) {
+    document.body.classList.toggle('debug-mode', state.debugMode);
+  }
+  return state.debugMode;
+}
+
+function shouldShowFeature(featureFlag) {
+  return Boolean(featureFlag === true || state.debugMode === true);
+}
+
 function init() {
+  initDebugMode();
   cacheDom();
   hydrateSetupInputs();
   pickInitialTarget();

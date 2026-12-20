@@ -146,8 +146,8 @@ def test_pwa_manifest_icons_and_wakelock() -> None:
         for legacy in ("accesscam", "zerossl", "dynu"):
             assert legacy not in low, f"Riferimento obsoleto '{legacy}' ancora presente in pwa-client/{fname}!"
 
-    for hook in ("cert-upgrade-banner", "btn-cert-activate", "btn-cert-skip", 'href="/cert"', "pwa-install-banner", "btn-pwa-install", "btn-pwa-dismiss"):
-        assert hook in html, f"Elemento banner certificato/PWA mancante in index.html: {hook}"
+    for hook in ("cert-upgrade-banner", "btn-cert-activate", "btn-cert-skip", 'href="/cert"', "pwa-install-banner", "btn-pwa-install", "btn-pwa-dismiss", "data-requires-motors", "data-debug-only", "app-debug-badge"):
+        assert hook in html, f"Elemento banner certificato/PWA/debug mancante in index.html: {hook}"
     for hook in (
         "sf_skip_https",
         "/StarFinderCA.crt",
@@ -159,8 +159,12 @@ def test_pwa_manifest_icons_and_wakelock() -> None:
         "sf_pwa_install_dismissed",
         "navigator.standalone",
         "initPwaInstallPrompt",
+        "initDebugMode",
+        "shouldShowFeature",
+        "sf_debug_mode",
+        "motors-connected",
     ):
-        assert hook in app_js, f"Logica rilevamento CA/PWA mancante in app.js: {hook}"
+        assert hook in app_js, f"Logica rilevamento CA/PWA/debug mancante in app.js: {hook}"
 
     print("[OK] Manifest PWA, icone HD (SVG + 180/192/512/maskable PNG), Service Worker, Wake Lock e boot neutro allineamento verificati.")
 

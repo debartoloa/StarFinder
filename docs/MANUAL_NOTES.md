@@ -68,6 +68,11 @@
 - **Cosa aggiornare (`manual_a6.html` Pag. 10 — Setup):**
   - Indicare il nuovo pannello a due riquadri in testa alla card *Modalità Rete & Aggiornamenti* che mostra separatamente stato e IP di **LAN (`eth0`)** e modalità (`AP` / `CLIENT` / `DISCONNESSO`), SSID e IP di **Wi-Fi (`wlan0`)** (più nome driver in modalità Tecnico).
 
+### 10. Controlli motori StarDrive nascosti se scollegati & `?debug=1` (`v0.5.26`)
+- **Cosa aggiornare (`manual_a6.html` Pag. 7 & Pag. 10):**
+  - Chiarire che senza modulo **StarDrive** collegato via USB, joystick e pannelli motori sono nascosti automaticamente per mantenere la UI pulita; compaiono automaticamente appena StarDrive viene rilevato.
+  - Per uso diagnostico/sviluppo è disponibile il parametro URL **`?debug=1`** (badge **`DEBUG`** nell'header; `?debug=0` per uscire).
+
 ---
 
 ## Roadmap / Da fare (Sviluppi futuri)

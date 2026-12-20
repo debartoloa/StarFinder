@@ -1316,6 +1316,38 @@ input[type="range"] {
   opacity: 0.75;
 }
 
+/* Centralized Feature & ?debug=1 Gating */
+[data-requires-motors] {
+  display: none !important;
+}
+
+body.motors-connected [data-requires-motors],
+body.debug-mode [data-requires-motors] {
+  display: block !important;
+}
+
+[data-debug-only] {
+  display: none !important;
+}
+
+body.debug-mode [data-debug-only] {
+  display: block !important;
+}
+
+.debug-badge {
+  border-color: var(--amber-border, #f59e0b);
+  background-color: var(--amber-surface, rgba(245, 158, 11, 0.16));
+  color: var(--amber-bright, #fbbf24);
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+body.debug-mode .debug-badge {
+  display: inline-flex !important;
+}
+
 .net-status-box {
   padding: 10px 12px;
   border-radius: var(--radius-md);

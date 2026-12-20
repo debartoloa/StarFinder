@@ -4,6 +4,15 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
 
 ## [Unreleased]
 
+## [v0.5.26] - 2026-12-20
+
+### Added
+- **Visibilità dinamica StarDrive/motori & Modalità Debug centralizzata `?debug=1` (`pwa-client/`):**
+  - Nascosti dinamicamente per default (fail-closed, `motorsConnected === false`) tutti i pannelli/controlli motori **StarDrive** (`#motor-joystick-card`, `#motor-goto-card`, `#card-motor-setup`) tramite attributo `data-requires-motors` e regole CSS centralizzate; nessun codice StarDrive rimosso: ricollegando i motori ricompaiono automaticamente.
+  - Introdotto il flag globale `state.debugMode` attivabile via `?debug=1` (persistito in `sessionStorage.sf_debug_mode`, disattivabile con `?debug=0`) con helper `shouldShowFeature(featureFlag)`.
+  - Supportati `data-requires-motors` e `data-debug-only`, con badge discreto **`DEBUG`** nell'header quando attivo e messaggio esplicito `"StarDrive non collegato — modalità debug."` se si tenta un comando motori senza hardware.
+  - Aggiornata la cache del Service Worker (`starfinder-v0.5.26`), `docs/MANUAL_NOTES.md` e `tests/test_pwa_assets_and_bootstrap.py`.
+
 ## [v0.5.25] - 2026-12-20
 
 ### Added
