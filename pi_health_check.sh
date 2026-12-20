@@ -179,10 +179,11 @@ fi
 section "3. Log Kernel (dmesg — ultimi eventi critici)"
 
 DMESG_PATTERN='under-voltage|voltage|usb.*disconnect|usb.*reset|wlan0|8188eu|ath9k|mt7601u|ov5647|mmal|oom-killer'
+DMESG_IGNORE='module is from the staging directory|loading out-of-tree module taints kernel'
 if command -v dmesg >/dev/null 2>&1; then
   DMESG_RAW="$(dmesg -T --level=err,warn 2>/dev/null || dmesg --level=err,warn 2>/dev/null || dmesg 2>/dev/null || true)"
   if [[ -n "${DMESG_RAW}" ]]; then
-    mapfile -t DMESG_MATCHES < <(printf '%s\n' "${DMESG_RAW}" | grep -iE "${DMESG_PATTERN}" | tail -n 15)
+    mapfile -t DMESG_MATCHES < <(printf '%s\n' "${DMESG_RAW}" | grep -iE "${DMESG_PATTERN}" | grep -ivE "${DMESG_IGNORE}" | tail -n 15)
     if (( ${#DMESG_MATCHES[@]} == 0 )); then
       log_ok "Nessun errore/warning critico su alimentazione, USB, Wi-Fi o camera."
     else
@@ -230,6 +231,59 @@ get_wifi_pm() {
   printf '%s' "${pm:-N/D}"
 }
 
+get_iface_conn_details() {
+  local iface="$1"
+  local mode="DISCONNECTED"
+  local ssid=""
+  local conn=""
+
+  if command -v nmcli >/dev/null 2>&1; then
+    local dev_line
+    dev_line="$(nmcli -t -f DEVICE,STATE,CONNECTION dev status 2>/dev/null | awk -F: -v d="${iface}" '$1==d {print; exit}' || true)"
+    if [[ -n "${dev_line}" ]]; then
+      local state
+      state="$(printf '%s' "${dev_line}" | cut -d: -f2)"
+      conn="$(printf '%s' "${dev_line}" | cut -d: -f3-)"
+      [[ "${conn}" == "--" ]] && conn=""
+      if [[ "${iface}" == "eth0" ]]; then
+        if [[ "${state}" == "connected" && -n "${conn}" ]]; then
+          mode="CONNECTED"
+        else
+          mode="DISCONNECTED"
+          conn=""
+        fi
+      elif [[ "${iface}" == "wlan0" && "${state}" == "connected" && -n "${conn}" ]]; then
+        local nm_mode nm_ssid
+        nm_mode="$(nmcli -g 802-11-wireless.mode connection show "${conn}" 2>/dev/null | head -n1 | tr -d '\r\n' || true)"
+        nm_ssid="$(nmcli -g 802-11-wireless.ssid connection show "${conn}" 2>/dev/null | head -n1 | tr -d '\r\n' || true)"
+        if [[ "${nm_mode}" == "ap" || "${conn}" == "StarFinder-AP" || "${conn}" == "StarFinder-Hotspot" ]]; then
+          mode="AP"
+        else
+          mode="CLIENT"
+        fi
+        ssid="${nm_ssid:-${conn}}"
+      fi
+    fi
+  fi
+
+  # Fallback via `iw dev wlan0 info` if nmcli did not populate mode/ssid
+  if [[ "${iface}" == "wlan0" && "${mode}" == "DISCONNECTED" ]] && command -v iw >/dev/null 2>&1; then
+    local iw_info iw_type iw_ssid
+    iw_info="$(iw dev "${iface}" info 2>/dev/null || true)"
+    iw_type="$(printf '%s\n' "${iw_info}" | awk '/^[[:space:]]*type / {print $2; exit}' || true)"
+    iw_ssid="$(printf '%s\n' "${iw_info}" | sed -n 's/^[[:space:]]*ssid //p' | head -n1 | tr -d '\r\n' || true)"
+    if [[ "${iw_type}" == "AP" ]]; then
+      mode="AP"
+      ssid="${iw_ssid}"
+    elif [[ "${iw_type}" == "managed" && -n "${iw_ssid}" ]]; then
+      mode="CLIENT"
+      ssid="${iw_ssid}"
+    fi
+  fi
+
+  printf '%s|%s|%s' "${mode}" "${ssid}" "${conn}"
+}
+
 for iface in eth0 wlan0; do
   if [[ -d "/sys/class/net/${iface}" ]]; then
     OPERSTATE="$(cat "/sys/class/net/${iface}/operstate" 2>/dev/null || echo "unknown")"
@@ -240,18 +294,34 @@ for iface in eth0 wlan0; do
     PM="N/A"
     [[ "${iface}" == "wlan0" ]] && PM="$(get_wifi_pm "${iface}")"
 
-    SUMMARY="${iface}: state=${OPERSTATE} | ip=${IP_ADDR} | mtu=${MTU} | driver=${DRV}"
-    [[ "${iface}" == "wlan0" ]] && SUMMARY+=" | power_save=${PM}"
+    CONN_DETAILS="$(get_iface_conn_details "${iface}")"
+    IF_MODE="$(printf '%s' "${CONN_DETAILS}" | cut -d'|' -f1)"
+    IF_SSID="$(printf '%s' "${CONN_DETAILS}" | cut -d'|' -f2)"
+    IF_CONN="$(printf '%s' "${CONN_DETAILS}" | cut -d'|' -f3)"
 
-    if [[ "${iface}" == "wlan0" && "${OPERSTATE}" != "up" && "${OPERSTATE}" != "dormant" ]]; then
+    if [[ "${iface}" == "wlan0" ]]; then
+      if [[ "${IF_MODE}" == "AP" || "${IF_MODE}" == "CLIENT" ]]; then
+        SUMMARY="${iface}: mode=${IF_MODE} | ssid=\"${IF_SSID}\" | ip=${IP_ADDR} | mtu=${MTU} | driver=${DRV} | power_save=${PM}"
+      else
+        SUMMARY="${iface}: mode=DISCONNECTED | ip=${IP_ADDR} | mtu=${MTU} | driver=${DRV} | power_save=${PM}"
+      fi
+    else
+      if [[ -n "${IF_CONN}" ]]; then
+        SUMMARY="${iface}: state=${OPERSTATE} | conn=\"${IF_CONN}\" | ip=${IP_ADDR} | mtu=${MTU} | driver=${DRV}"
+      else
+        SUMMARY="${iface}: state=${OPERSTATE} | conn=unplugged | ip=${IP_ADDR} | mtu=${MTU} | driver=${DRV}"
+      fi
+    fi
+
+    if [[ "${iface}" == "wlan0" && "${IF_MODE}" == "DISCONNECTED" ]]; then
       log_warn "${SUMMARY}"
     else
       log_ok "${SUMMARY}"
     fi
-    NET_JSON_ITEMS+=("${iface}|${OPERSTATE}|${IP_ADDR}|${MTU}|${DRV}|${PM}")
+    NET_JSON_ITEMS+=("${iface}|${OPERSTATE}|${IP_ADDR}|${MTU}|${DRV}|${PM}|${IF_MODE}|${IF_SSID}|${IF_CONN}")
   else
     log_warn "${iface}: interfaccia non presente"
-    NET_JSON_ITEMS+=("${iface}|absent|nessuno|N/D|N/D|N/A")
+    NET_JSON_ITEMS+=("${iface}|absent|nessuno|N/D|N/D|N/A|DISCONNECTED||")
   fi
 done
 
@@ -283,15 +353,17 @@ check_service "NetworkManager" 1
 
 # Verifica esplicita che il dnsmasq di sistema sia disabilitato (per evitare conflitti con l'AP di NetworkManager)
 if command -v systemctl >/dev/null 2>&1 && [[ -d /run/systemd/system ]]; then
-  DM_ACTIVE="$(systemctl is-active dnsmasq 2>/dev/null || echo "inactive")"
-  DM_ENABLED="$(systemctl is-enabled dnsmasq 2>/dev/null || echo "not-found")"
+  DM_ACTIVE="$(systemctl is-active dnsmasq 2>/dev/null | head -n1 | tr -d '\r\n')"
+  [[ -z "${DM_ACTIVE}" ]] && DM_ACTIVE="inactive"
+  DM_ENABLED="$(systemctl is-enabled dnsmasq 2>/dev/null | head -n1 | tr -d '\r\n')"
+  [[ -z "${DM_ENABLED}" ]] && DM_ENABLED="not-found"
   DNSMASQ_STATUS="active=${DM_ACTIVE},enabled=${DM_ENABLED}"
   if [[ "${DM_ACTIVE}" == "active" ]]; then
     log_err "dnsmasq di sistema ATTIVO (può entrare in conflitto con l'Hotspot di NetworkManager!)"
   elif [[ "${DM_ENABLED}" == "enabled" ]]; then
     log_warn "dnsmasq di sistema inattivo ma ABILITATO al boot (disabilitare con: sudo systemctl disable dnsmasq)"
   else
-    log_ok "dnsmasq di sistema disabilitato/inattivo (${DM_ENABLED})"
+    log_ok "dnsmasq di sistema disabilitato/inattivo (${DM_ENABLED}/${DM_ACTIVE})"
   fi
 else
   log_warn "systemd non rilevato: verifica dnsmasq saltata"
@@ -316,13 +388,16 @@ svc_raw = $(printf '%s\n' "${SVC_JSON_ITEMS[@]-}" | python3 -c 'import sys,json;
 interfaces = {}
 for item in net_raw:
     parts = item.split("|")
-    if len(parts) == 6:
+    if len(parts) == 9:
         interfaces[parts[0]] = {
             "state": parts[1],
             "ip": parts[2],
             "mtu": parts[3],
             "driver": parts[4],
             "power_save": parts[5],
+            "mode": parts[6],
+            "ssid": parts[7],
+            "connection": parts[8],
         }
 
 services = {}
