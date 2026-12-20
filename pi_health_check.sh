@@ -4,8 +4,8 @@ set -uo pipefail
 # ==============================================================================
 # StarFinder — Diagnostica Hardware, Alimentazione & Rete Raspberry Pi
 # Uso:
-#   ./scripts/pi_health_check.sh          # Output leggibile a terminale
-#   ./scripts/pi_health_check.sh --json   # Output JSON strutturato (per PWA/API)
+#   ./pi_health_check.sh          # Output leggibile a terminale
+#   ./pi_health_check.sh --json   # Output JSON strutturato (per PWA/API)
 #
 # Exit code:
 #   0 = Tutto regolare (nessun warning o errore critico)
