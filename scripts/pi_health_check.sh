@@ -1,0 +1,375 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+# ==============================================================================
+# StarFinder — Diagnostica Hardware, Alimentazione & Rete Raspberry Pi
+# Uso:
+#   ./scripts/pi_health_check.sh          # Output leggibile a terminale
+#   ./scripts/pi_health_check.sh --json   # Output JSON strutturato (per PWA/API)
+#
+# Exit code:
+#   0 = Tutto regolare (nessun warning o errore critico)
+#   1 = Presenti warning o errori critici
+# ==============================================================================
+
+export PATH="${PATH}:/usr/sbin:/sbin"
+
+JSON_MODE=0
+if [[ "${1:-}" == "--json" ]]; then
+  JSON_MODE=1
+elif [[ -n "${1:-}" ]]; then
+  echo "Uso: $0 [--json]" >&2
+  exit 2
+fi
+
+WARNINGS=0
+ERRORS=0
+
+if [[ "${JSON_MODE}" -eq 0 && -t 1 ]]; then
+  GREEN='\033[0;32m'
+  YELLOW='\033[1;33m'
+  RED='\033[0;31m'
+  CYAN='\033[0;36m'
+  BOLD='\033[1m'
+  NC='\033[0m'
+else
+  GREEN='' YELLOW='' RED='' CYAN='' BOLD='' NC=''
+fi
+
+# Accumulatori per riepilogo / JSON
+THROTTLE_RAW="unavailable"
+THROTTLE_STATUS="warn"
+THROTTLE_ACTIVE=()
+THROTTLE_HISTORY=()
+
+CPU_TEMP="N/D"
+CPU_TEMP_C=""
+RAM_INFO="N/D"
+RAM_USED_PCT=""
+DISK_INFO="N/D"
+DISK_USED_PCT=""
+UPTIME_STR="N/D"
+LOAD_AVG="N/D"
+
+DMESG_MATCHES=()
+NET_JSON_ITEMS=()
+SVC_JSON_ITEMS=()
+DNSMASQ_STATUS="unknown"
+
+log_ok()   { [[ "${JSON_MODE}" -eq 0 ]] && echo -e "  ${GREEN}[OK]${NC}   $*"; }
+log_warn() { WARNINGS=$((WARNINGS + 1)); [[ "${JSON_MODE}" -eq 0 ]] && echo -e "  ${YELLOW}[WARN]${NC} $*"; }
+log_err()  { ERRORS=$((ERRORS + 1)); [[ "${JSON_MODE}" -eq 0 ]] && echo -e "  ${RED}[ERR]${NC}  $*"; }
+
+section() {
+  if [[ "${JSON_MODE}" -eq 0 ]]; then
+    echo ""
+    echo -e "${CYAN}${BOLD}=== $* ===${NC}"
+  fi
+}
+
+# ------------------------------------------------------------------------------
+# 1. Alimentazione & Throttling (vcgencmd get_throttled)
+# ------------------------------------------------------------------------------
+section "1. Alimentazione & Throttling"
+
+if command -v vcgencmd >/dev/null 2>&1; then
+  RAW_OUT="$(vcgencmd get_throttled 2>/dev/null || true)"
+  THROTTLE_RAW="${RAW_OUT#throttled=}"
+  if [[ "${THROTTLE_RAW}" =~ ^0x[0-9a-fA-F]+$ ]]; then
+    T_VAL=$((THROTTLE_RAW))
+    if (( T_VAL == 0 )); then
+      THROTTLE_STATUS="ok"
+      log_ok "Alimentazione e temperatura regolari (${THROTTLE_RAW})"
+    else
+      # Bit attuali
+      (( T_VAL & 0x1 )) && THROTTLE_ACTIVE+=("Under-voltage attivo (0x1)")
+      (( T_VAL & 0x2 )) && THROTTLE_ACTIVE+=("Frequenza ARM limitata ora (0x2)")
+      (( T_VAL & 0x4 )) && THROTTLE_ACTIVE+=("Throttling CPU attivo ora (0x4)")
+      (( T_VAL & 0x8 )) && THROTTLE_ACTIVE+=("Limite temperatura soft attivo (0x8)")
+
+      # Bit storici dall'ultimo boot
+      (( T_VAL & 0x10000 )) && THROTTLE_HISTORY+=("Under-voltage rilevato in passato (0x10000)")
+      (( T_VAL & 0x20000 )) && THROTTLE_HISTORY+=("Frequenza ARM limitata in passato (0x20000)")
+      (( T_VAL & 0x40000 )) && THROTTLE_HISTORY+=("Throttling CPU rilevato in passato (0x40000)")
+      (( T_VAL & 0x80000 )) && THROTTLE_HISTORY+=("Limite temperatura soft raggiunto in passato (0x80000)")
+
+      if (( ${#THROTTLE_ACTIVE[@]} > 0 )); then
+        THROTTLE_STATUS="error"
+        for msg in "${THROTTLE_ACTIVE[@]}"; do
+          log_err "ATTUALE: ${msg}"
+        done
+      else
+        THROTTLE_STATUS="warn"
+      fi
+
+      for msg in "${THROTTLE_HISTORY[@]}"; do
+        log_warn "STORICO: ${msg}"
+      done
+    fi
+  else
+    log_warn "Valore get_throttled non valido: '${RAW_OUT}'"
+  fi
+else
+  log_warn "vcgencmd non disponibile su questo sistema"
+fi
+
+# ------------------------------------------------------------------------------
+# 2. Temperatura CPU, RAM, Disco & Uptime
+# ------------------------------------------------------------------------------
+section "2. Temperatura CPU, RAM, Disco & Uptime"
+
+if command -v vcgencmd >/dev/null 2>&1; then
+  TEMP_OUT="$(vcgencmd measure_temp 2>/dev/null || true)"
+  if [[ "${TEMP_OUT}" =~ ([0-9]+(\.[0-9]+)?) ]]; then
+    CPU_TEMP_C="${BASH_REMATCH[1]}"
+    CPU_TEMP="${CPU_TEMP_C}°C"
+  fi
+elif [[ -f /sys/class/thermal/thermal_zone0/temp ]]; then
+  RAW_T="$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null || echo "")"
+  if [[ "${RAW_T}" =~ ^[0-9]+$ ]]; then
+    CPU_TEMP_C="$(awk -v t="${RAW_T}" 'BEGIN { printf "%.1f", t/1000 }')"
+    CPU_TEMP="${CPU_TEMP_C}°C"
+  fi
+fi
+
+if [[ -n "${CPU_TEMP_C}" ]]; then
+  T_INT="${CPU_TEMP_C%.*}"
+  if (( T_INT >= 80 )); then
+    log_err "Temperatura CPU critica: ${CPU_TEMP}"
+  elif (( T_INT >= 70 )); then
+    log_warn "Temperatura CPU elevata: ${CPU_TEMP}"
+  else
+    log_ok "Temperatura CPU: ${CPU_TEMP}"
+  fi
+else
+  log_warn "Temperatura CPU non leggibile"
+fi
+
+if command -v free >/dev/null 2>&1; then
+  RAM_INFO="$(free -h | awk '/^Mem:/ { printf "%s usata / %s totale (disp: %s)", $3, $2, $7 }')"
+  RAM_USED_PCT="$(free | awk '/^Mem:/ { if ($2 > 0) printf "%.0f", ($3/$2)*100 }')"
+  if [[ -n "${RAM_USED_PCT}" ]] && (( RAM_USED_PCT >= 90 )); then
+    log_warn "RAM: ${RAM_INFO} (${RAM_USED_PCT}%)"
+  else
+    log_ok "RAM: ${RAM_INFO}${RAM_USED_PCT:+ (${RAM_USED_PCT}%)}"
+  fi
+fi
+
+if command -v df >/dev/null 2>&1; then
+  DISK_INFO="$(df -h / | awk 'NR==2 { printf "%s usati / %s (liberi: %s, %s)", $3, $2, $4, $5 }')"
+  DISK_USED_PCT="$(df / | awk 'NR==2 { gsub(/%/,"",$5); print $5 }')"
+  if [[ -n "${DISK_USED_PCT}" ]] && (( DISK_USED_PCT >= 92 )); then
+    log_err "Spazio disco su / quasi esaurito: ${DISK_INFO}"
+  elif [[ -n "${DISK_USED_PCT}" ]] && (( DISK_USED_PCT >= 85 )); then
+    log_warn "Spazio disco su / elevato: ${DISK_INFO}"
+  else
+    log_ok "Disco /: ${DISK_INFO}"
+  fi
+fi
+
+if command -v uptime >/dev/null 2>&1; then
+  UPTIME_STR="$(uptime -p 2>/dev/null || uptime)"
+  LOAD_AVG="$(awk '{ print $1, $2, $3 }' /proc/loadavg 2>/dev/null || echo "N/D")"
+  log_ok "Uptime: ${UPTIME_STR} | Load average: ${LOAD_AVG}"
+fi
+
+# ------------------------------------------------------------------------------
+# 3. Log Kernel (dmesg) — Anomalie hardware / USB / Wi-Fi / Camera
+# ------------------------------------------------------------------------------
+section "3. Log Kernel (dmesg — ultimi eventi critici)"
+
+DMESG_PATTERN='under-voltage|voltage|usb.*disconnect|usb.*reset|wlan0|8188eu|ath9k|mt7601u|ov5647|mmal|oom-killer'
+if command -v dmesg >/dev/null 2>&1; then
+  DMESG_RAW="$(dmesg -T --level=err,warn 2>/dev/null || dmesg --level=err,warn 2>/dev/null || dmesg 2>/dev/null || true)"
+  if [[ -n "${DMESG_RAW}" ]]; then
+    mapfile -t DMESG_MATCHES < <(printf '%s\n' "${DMESG_RAW}" | grep -iE "${DMESG_PATTERN}" | tail -n 15)
+    if (( ${#DMESG_MATCHES[@]} == 0 )); then
+      log_ok "Nessun errore/warning critico su alimentazione, USB, Wi-Fi o camera."
+    else
+      log_warn "Trovati ${#DMESG_MATCHES[@]} eventi recenti in dmesg:"
+      if [[ "${JSON_MODE}" -eq 0 ]]; then
+        for line in "${DMESG_MATCHES[@]}"; do
+          echo "         ${line}"
+        done
+      fi
+    fi
+  else
+    log_warn "Impossibile leggere dmesg (permessi insufficienti?)"
+  fi
+fi
+
+# ------------------------------------------------------------------------------
+# 4. Stato Rete (eth0, wlan0) & Servizi StarFinder
+# ------------------------------------------------------------------------------
+section "4. Interfacce di Rete"
+
+get_iface_driver() {
+  local iface="$1"
+  local drv="N/D"
+  if command -v ethtool >/dev/null 2>&1; then
+    drv="$(ethtool -i "${iface}" 2>/dev/null | awk -F': ' '/^driver:/ {print $2}' | head -n1 || true)"
+  fi
+  if [[ -z "${drv}" && -L "/sys/class/net/${iface}/device/driver" ]]; then
+    drv="$(basename "$(readlink -f "/sys/class/net/${iface}/device/driver")")"
+  fi
+  printf '%s' "${drv:-N/D}"
+}
+
+get_wifi_pm() {
+  local iface="$1"
+  local pm="N/D"
+  if command -v iw >/dev/null 2>&1; then
+    local iw_out
+    iw_out="$(iw dev "${iface}" get power_save 2>/dev/null || true)"
+    if [[ -n "${iw_out}" ]]; then
+      pm="${iw_out#Power save: }"
+    fi
+  elif command -v iwconfig >/dev/null 2>&1; then
+    pm="$(iwconfig "${iface}" 2>/dev/null | sed -n 's/.*Power Management:\([^ ]*\).*/\1/p' | head -n1 || true)"
+  fi
+  printf '%s' "${pm:-N/D}"
+}
+
+for iface in eth0 wlan0; do
+  if [[ -d "/sys/class/net/${iface}" ]]; then
+    OPERSTATE="$(cat "/sys/class/net/${iface}/operstate" 2>/dev/null || echo "unknown")"
+    MTU="$(cat "/sys/class/net/${iface}/mtu" 2>/dev/null || echo "N/D")"
+    IP_ADDR="$(ip -4 -o addr show dev "${iface}" scope global 2>/dev/null | awk '{print $4}' | paste -sd',' - || true)"
+    IP_ADDR="${IP_ADDR:-nessuno}"
+    DRV="$(get_iface_driver "${iface}")"
+    PM="N/A"
+    [[ "${iface}" == "wlan0" ]] && PM="$(get_wifi_pm "${iface}")"
+
+    SUMMARY="${iface}: state=${OPERSTATE} | ip=${IP_ADDR} | mtu=${MTU} | driver=${DRV}"
+    [[ "${iface}" == "wlan0" ]] && SUMMARY+=" | power_save=${PM}"
+
+    if [[ "${iface}" == "wlan0" && "${OPERSTATE}" != "up" && "${OPERSTATE}" != "dormant" ]]; then
+      log_warn "${SUMMARY}"
+    else
+      log_ok "${SUMMARY}"
+    fi
+    NET_JSON_ITEMS+=("${iface}|${OPERSTATE}|${IP_ADDR}|${MTU}|${DRV}|${PM}")
+  else
+    log_warn "${iface}: interfaccia non presente"
+    NET_JSON_ITEMS+=("${iface}|absent|nessuno|N/D|N/D|N/A")
+  fi
+done
+
+section "5. Servizi StarFinder & Sistema"
+
+check_service() {
+  local svc="$1"
+  local required="${2:-1}"
+  local active="unknown"
+  local enabled="unknown"
+  if command -v systemctl >/dev/null 2>&1 && [[ -d /run/systemd/system ]]; then
+    active="$(systemctl is-active "${svc}" 2>/dev/null || echo "inactive")"
+    enabled="$(systemctl is-enabled "${svc}" 2>/dev/null || echo "disabled")"
+  fi
+  SVC_JSON_ITEMS+=("${svc}|${active}|${enabled}")
+  if [[ "${active}" == "active" ]]; then
+    log_ok "${svc}: active (${enabled})"
+  elif [[ "${required}" -eq 1 ]]; then
+    log_err "${svc}: ${active} (${enabled})"
+  else
+    log_warn "${svc}: ${active} (${enabled})"
+  fi
+}
+
+check_service "starfinder.service" 1
+check_service "nginx" 0
+check_service "avahi-daemon" 1
+check_service "NetworkManager" 1
+
+# Verifica esplicita che il dnsmasq di sistema sia disabilitato (per evitare conflitti con l'AP di NetworkManager)
+if command -v systemctl >/dev/null 2>&1 && [[ -d /run/systemd/system ]]; then
+  DM_ACTIVE="$(systemctl is-active dnsmasq 2>/dev/null || echo "inactive")"
+  DM_ENABLED="$(systemctl is-enabled dnsmasq 2>/dev/null || echo "not-found")"
+  DNSMASQ_STATUS="active=${DM_ACTIVE},enabled=${DM_ENABLED}"
+  if [[ "${DM_ACTIVE}" == "active" ]]; then
+    log_err "dnsmasq di sistema ATTIVO (può entrare in conflitto con l'Hotspot di NetworkManager!)"
+  elif [[ "${DM_ENABLED}" == "enabled" ]]; then
+    log_warn "dnsmasq di sistema inattivo ma ABILITATO al boot (disabilitare con: sudo systemctl disable dnsmasq)"
+  else
+    log_ok "dnsmasq di sistema disabilitato/inattivo (${DM_ENABLED})"
+  fi
+else
+  log_warn "systemd non rilevato: verifica dnsmasq saltata"
+fi
+
+# ------------------------------------------------------------------------------
+# Riepilogo / Output JSON
+# ------------------------------------------------------------------------------
+EXIT_CODE=0
+(( WARNINGS > 0 || ERRORS > 0 )) && EXIT_CODE=1
+
+if [[ "${JSON_MODE}" -eq 1 ]]; then
+  python3 - <<PYEOF
+import json
+
+throttle_active = $(printf '%s\n' "${THROTTLE_ACTIVE[@]-}" | python3 -c 'import sys,json; print(json.dumps([l.strip() for l in sys.stdin if l.strip()]))')
+throttle_history = $(printf '%s\n' "${THROTTLE_HISTORY[@]-}" | python3 -c 'import sys,json; print(json.dumps([l.strip() for l in sys.stdin if l.strip()]))')
+dmesg_lines = $(printf '%s\n' "${DMESG_MATCHES[@]-}" | python3 -c 'import sys,json; print(json.dumps([l.strip() for l in sys.stdin if l.strip()]))')
+net_raw = $(printf '%s\n' "${NET_JSON_ITEMS[@]-}" | python3 -c 'import sys,json; print(json.dumps([l.strip() for l in sys.stdin if l.strip()]))')
+svc_raw = $(printf '%s\n' "${SVC_JSON_ITEMS[@]-}" | python3 -c 'import sys,json; print(json.dumps([l.strip() for l in sys.stdin if l.strip()]))')
+
+interfaces = {}
+for item in net_raw:
+    parts = item.split("|")
+    if len(parts) == 6:
+        interfaces[parts[0]] = {
+            "state": parts[1],
+            "ip": parts[2],
+            "mtu": parts[3],
+            "driver": parts[4],
+            "power_save": parts[5],
+        }
+
+services = {}
+for item in svc_raw:
+    parts = item.split("|")
+    if len(parts) == 3:
+        services[parts[0]] = {
+            "active": parts[1],
+            "enabled": parts[2],
+        }
+
+payload = {
+    "ok": ${EXIT_CODE} == 0,
+    "warnings": ${WARNINGS},
+    "errors": ${ERRORS},
+    "throttle": {
+        "raw": "${THROTTLE_RAW}",
+        "status": "${THROTTLE_STATUS}",
+        "active": throttle_active,
+        "history": throttle_history,
+    },
+    "system": {
+        "cpu_temp": "${CPU_TEMP}",
+        "cpu_temp_c": "${CPU_TEMP_C}",
+        "ram": "${RAM_INFO}",
+        "ram_used_pct": "${RAM_USED_PCT}",
+        "disk_root": "${DISK_INFO}",
+        "disk_used_pct": "${DISK_USED_PCT}",
+        "uptime": "${UPTIME_STR}",
+        "load_avg": "${LOAD_AVG}",
+    },
+    "dmesg_anomalies": dmesg_lines,
+    "interfaces": interfaces,
+    "services": services,
+    "system_dnsmasq": "${DNSMASQ_STATUS}",
+}
+print(json.dumps(payload, ensure_ascii=False, indent=2))
+PYEOF
+  exit "${EXIT_CODE}"
+fi
+
+echo ""
+echo -e "${CYAN}${BOLD}=== Riepilogo Health Check ===${NC}"
+if (( ERRORS == 0 && WARNINGS == 0 )); then
+  echo -e "  ${GREEN}${BOLD}[OK]${NC}   Tutti i controlli superati (0 warning, 0 errori)."
+else
+  echo -e "  ${YELLOW}${BOLD}[WARN/ERR]${NC} Warning: ${WARNINGS} | Errori critici: ${ERRORS}"
+fi
+echo ""
+exit "${EXIT_CODE}"

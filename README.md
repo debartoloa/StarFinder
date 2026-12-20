@@ -190,6 +190,7 @@ Puoi aggiornare StarFinder direttamente dallo smartphone nella scheda **Setup â†
 
 ```bash
 ~/StarFinder/check_version.sh
+~/StarFinder/scripts/pi_health_check.sh [--json]
 ~/StarFinder/update.sh
 ```
 
