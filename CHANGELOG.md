@@ -4,6 +4,18 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
 
 ## [Unreleased]
 
+## [v0.5.25] - 2026-12-20
+
+### Added
+- **Gestione consolidata dual-interface LAN (`eth0`) + Wi-Fi (`wlan0`) e lock anti-race (`pi-server/network_manager.py`, `ws_server.py`, `pwa-client/`):**
+  - Aggiunto `self._switch_lock` (`asyncio.Lock`) per serializzare tutte le transizioni Wi-Fi (`AP ↔ Client`, `Client A → Client B`) evitando sovrapposizioni; le richieste concorrenti ricevono `HTTP 409` (`status: "busy"`) con messaggio esplicito.
+  - Arricchito `/api/network/status` (mantenendo retrocompatibilità con tutte le chiavi piatte) con `wifi_driver` e l'oggetto strutturato `interfaces.eth0` (`connected`/`disconnected`, IP, connection) e `interfaces.wlan0` (`AP`/`CLIENT`/`DISCONNECTED`, SSID, IP, driver attivo).
+  - Rilevamento driver completamente agnostico (`/sys/class/net/<iface>/device/driver` con fallback `ethtool -i`), compatibile con `8188eu`, `ath9k_htc`, `mt7601u` senza toccare i moduli DKMS.
+  - **Transizioni pulite e sanitizzazione profilo:** `Client A → Client B` abbatte sempre `Client A` prima di `flush`/MTU `1500`; `Client → AP` abbatte sempre il client attivo e fa `flush` prima di attivare `StarFinder-AP`; aggiunto `_sanitize_client_profile_ipv4()` per rimuovere eventuali IP/gateway statici residui dai profili client.
+  - **Watchdog anti-isolamento (`30s`):** `run_network_supervisor()` riattiva automaticamente `StarFinder-AP` se `wlan0` resta `disconnected` per `>= 30s` senza uno switch manuale in corso.
+  - **UI Setup (`pwa-client/`):** aggiunto il riepilogo compatto separato **LAN (`eth0`)** e **Wi-Fi (`wlan0`)** (con driver in modalità Tecnico) e aggiornata la cache del Service Worker (`starfinder-v0.5.25`).
+  - Aggiunti test unitari dedicati in `tests/test_network_manager.py`.
+
 ## [v0.5.24] - 2026-12-19
 
 ### Fixed

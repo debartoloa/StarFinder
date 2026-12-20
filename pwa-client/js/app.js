@@ -33,7 +33,7 @@ import {
   getDefaultWsUrl,
 } from './storage.js';
 
-export const APP_VERSION = 'v0.5.24';
+export const APP_VERSION = 'v0.5.25';
 
 /**
  * Explicit Finite State Machine (FSM)
@@ -117,7 +117,9 @@ const state = {
     wifiMode: 'unknown',
     wifiSsid: '',
     wifiIp: '',
+    wifiDriver: '',
     hotspotActive: false,
+    interfaces: null,
     busy: false,
     scannedNetworks: [],
     selectedSsid: '',
@@ -401,6 +403,11 @@ function cacheDom() {
     'test-image-feedback',
     'card-network',
     'net-mode-badge',
+    'net-eth-badge',
+    'net-eth-detail',
+    'net-wifi-badge',
+    'net-wifi-detail',
+    'net-wifi-driver',
     'btn-tab-campo',
     'btn-tab-casa',
     'panel-net-campo',
@@ -2181,6 +2188,42 @@ function renderNetworkStatus() {
     dom['net-mode-badge'].textContent = 'VERIFICA...';
   }
 
+  // 2B. Separate LAN (eth0) & Wi-Fi (wlan0) Overview
+  const ethIface = net.interfaces?.eth0 || null;
+  const wlanIface = net.interfaces?.wlan0 || null;
+  const ethIsUp = Boolean(ethIface ? ethIface.connected : net.ethConnected);
+  const ethIpVal = (ethIface ? ethIface.ip : net.ethIp) || '';
+  if (dom['net-eth-badge']) {
+    dom['net-eth-badge'].textContent = ethIsUp ? 'CONNESSA' : 'DISCONNESSA';
+    dom['net-eth-badge'].classList.toggle('is-amber', ethIsUp);
+  }
+  if (dom['net-eth-detail']) {
+    dom['net-eth-detail'].textContent = ethIsUp
+      ? `IP: ${ethIpVal || 'assegnazione...'}`
+      : 'Cavo scollegato';
+  }
+
+  const wifiModeLabel = wlanIface?.mode || (net.hotspotActive || net.mode === 'hotspot' ? 'AP' : (net.wifiMode === 'client' ? 'CLIENT' : 'DISCONNESSO'));
+  const wifiSsidVal = wlanIface?.ssid || net.wifiSsid || (wifiModeLabel === 'AP' ? net.apSsid : '');
+  const wifiIpVal = wlanIface?.ip || net.wifiIp || (wifiModeLabel === 'AP' ? net.apIp : '');
+  const wifiDriverVal = wlanIface?.driver || net.wifiDriver || '';
+  if (dom['net-wifi-badge']) {
+    dom['net-wifi-badge'].textContent = wifiModeLabel;
+    dom['net-wifi-badge'].classList.toggle('is-amber', wifiModeLabel === 'CLIENT');
+  }
+  if (dom['net-wifi-detail']) {
+    if (wifiModeLabel === 'AP') {
+      dom['net-wifi-detail'].textContent = `${wifiSsidVal || net.apSsid} · ${wifiIpVal || net.apIp}`;
+    } else if (wifiModeLabel === 'CLIENT') {
+      dom['net-wifi-detail'].textContent = `${wifiSsidVal || 'Wi-Fi'} · ${wifiIpVal || 'IP...'}`;
+    } else {
+      dom['net-wifi-detail'].textContent = 'Nessuna rete attiva';
+    }
+  }
+  if (dom['net-wifi-driver']) {
+    dom['net-wifi-driver'].textContent = wifiDriverVal ? ` · ${wifiDriverVal}` : '';
+  }
+
   // 3. CAMPO (Hotspot) Panel
   const apIsActive = Boolean(net.hotspotActive || net.mode === 'hotspot');
   if (dom['net-campo-title'] && dom['net-campo-badge'] && dom['net-campo-meta']) {
@@ -2263,7 +2306,9 @@ async function refreshNetworkStatus({ silent = false } = {}) {
     state.network.wifiMode = data.wifi_mode || data.mode || 'offline';
     state.network.wifiSsid = data.wifi_ssid || '';
     state.network.wifiIp = data.wifi_ip || '';
+    state.network.wifiDriver = data.wifi_driver || data.interfaces?.wlan0?.driver || '';
     state.network.hotspotActive = Boolean(data.hotspot_active);
+    state.network.interfaces = data.interfaces || null;
     renderNetworkStatus();
     if (!silent) {
       if (state.network.error) {

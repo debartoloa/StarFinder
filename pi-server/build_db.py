@@ -28,7 +28,7 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
-APP_VERSION = "v0.5.24"
+APP_VERSION = "v0.5.25"
 DEFAULT_DATA_DIR = Path(__file__).resolve().parent / "data"
 DEFAULT_OUTPUT = DEFAULT_DATA_DIR / "starfinder_fov60.npz"
 

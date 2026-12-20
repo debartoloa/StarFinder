@@ -438,6 +438,125 @@ async def test_enforce_limit_no_autoconnect_and_open_ap_profile() -> None:
     print("[OK] Audit AP aperto, no-autoconnect client e propagazione errori switch verificati.")
 
 
+async def test_dual_interface_lock_and_transitions() -> None:
+    # 1. Structured interfaces.eth0 & interfaces.wlan0 (AP/CLIENT/DISCONNECTED) + driver
+    nm = NetworkManagerController(REPO_ROOT, simulate=False)
+    nm._has_nmcli = True
+    nm._has_iw = False
+
+    async def fake_online(timeout=1.5):
+        return True
+
+    nm.check_internet = fake_online
+
+    async def fake_driver(iface):
+        return "ath9k_htc" if iface == "wlan0" else "smsc95xx"
+
+    nm._get_iface_driver = fake_driver
+
+    async def fake_status_cmd(args, timeout=10.0, use_sudo=False):
+        if args[:4] == ["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION"]:
+            return (0, "eth0:ethernet:connected:netplan-eth0\nwlan0:wifi:connected:StarFinder-AP\n", "")
+        if args[:3] == ["nmcli", "-t", "-f"] and "802-11-wireless.mode" in args[3]:
+            return (0, "802-11-wireless.mode:ap\n802-11-wireless.ssid:StarFinder-AP\n", "")
+        if args[:3] == ["nmcli", "-g", "IP4.ADDRESS"] and "eth0" in args:
+            return (0, "192.168.137.150/24", "")
+        if args[:3] == ["nmcli", "-g", "IP4.ADDRESS"] and "wlan0" in args:
+            return (0, "192.168.4.1/24", "")
+        return (0, "", "")
+
+    nm._run_cmd = fake_status_cmd
+    st = await nm.get_status()
+    assert st["interfaces"]["eth0"]["connected"] is True and st["interfaces"]["eth0"]["ip"] == "192.168.137.150", st
+    assert st["interfaces"]["wlan0"]["mode"] == "AP" and st["interfaces"]["wlan0"]["driver"] == "ath9k_htc", st
+    assert st["wifi_driver"] == "ath9k_htc", st
+
+    # 2. Switch concurrency lock rejects overlapping requests with status='busy'
+    async with nm._switch_lock:
+        busy_wifi = await nm.request_connect_wifi("NuovaRete", "pw")
+        busy_ap = await nm.request_hotspot_mode()
+        assert busy_wifi["ok"] is False and busy_wifi["status"] == "busy", busy_wifi
+        assert busy_ap["ok"] is False and busy_ap["status"] == "busy", busy_ap
+
+    # 3. Client A -> Client B brings down Client A and sanitizes IPv4 on Client B
+    nm_sw = NetworkManagerController(REPO_ROOT, simulate=False)
+    nm_sw._has_nmcli = True
+    sw_calls = []
+
+    async def fake_sw_cmd(args, timeout=10.0, use_sudo=False):
+        sw_calls.append(list(args))
+        if args[:4] == ["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION"]:
+            # First call detects active Client-A; later calls verify Client-B connected
+            if any("connect" in c for c in sw_calls):
+                return (0, "wlan0:wifi:connected:Client-B\n", "")
+            return (0, "wlan0:wifi:connected:Client-A\n", "")
+        if "device" in args and "wifi" in args and "connect" in args:
+            return (0, "activated", "")
+        if args[:3] == ["nmcli", "-g", "IP4.ADDRESS"]:
+            return (0, "192.168.1.99/24", "")
+        return (0, "", "")
+
+    nm_sw._run_cmd = fake_sw_cmd
+    await nm_sw._connect_with_fallback("Client-B", "secret", timeout_s=55.0)
+    assert ["nmcli", "connection", "down", "Client-A"] in sw_calls, sw_calls
+    assert any(
+        c[:4] == ["nmcli", "connection", "modify", "Client-B"]
+        and "ipv4.method" in c and "auto" in c and "ipv4.addresses" in c
+        for c in sw_calls
+    ), f"Profilo Client-B deve essere sanitizzato su DHCP: {sw_calls}"
+
+    # 4. Client -> AP brings down active Client before bringing up StarFinder-AP
+    nm_ap = NetworkManagerController(REPO_ROOT, simulate=False)
+    nm_ap._has_nmcli = True
+    ap_calls = []
+
+    async def fake_ap_cmd(args, timeout=10.0, use_sudo=False):
+        ap_calls.append(list(args))
+        if args[:4] == ["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION"]:
+            return (0, "wlan0:wifi:connected:Client-A\n", "")
+        return (0, "", "")
+
+    nm_ap._run_cmd = fake_ap_cmd
+    ok = await nm_ap._activate_hotspot_now()
+    assert ok is True, ap_calls
+    down_idx = next((i for i, c in enumerate(ap_calls) if c == ["nmcli", "connection", "down", "Client-A"]), -1)
+    up_idx = next((i for i, c in enumerate(ap_calls) if c == ["nmcli", "connection", "up", "StarFinder-AP"]), -1)
+    assert 0 <= down_idx < up_idx, f"Client-A deve essere abbattuto prima di up StarFinder-AP: {ap_calls}"
+
+    # 5. Watchdog anti-isolation restores StarFinder-AP when wlan0 stays disconnected
+    nm_wd = NetworkManagerController(REPO_ROOT, simulate=False)
+    nm_wd._has_nmcli = True
+    nm_wd._has_iw = False
+    wd_up = []
+
+    async def fake_wd_cmd(args, timeout=10.0, use_sudo=False):
+        if args[:3] == ["nmcli", "-t", "-f"] and "dev" in args:
+            if wd_up:
+                return (0, "wifi:connected:StarFinder-AP", "")
+            return (0, "wifi:disconnected:", "")
+        if args[:3] == ["nmcli", "connection", "up"]:
+            wd_up.append(args[3])
+            return (0, "ok", "")
+        return (0, "", "")
+
+    nm_wd._run_cmd = fake_wd_cmd
+    task_wd = asyncio.create_task(
+        nm_wd.run_network_supervisor(
+            boot_wait_s=0.05,
+            client_loss_fallback_s=0.06,
+            poll_interval_s=0.03,
+        )
+    )
+    await asyncio.sleep(0.25)
+    task_wd.cancel()
+    try:
+        await task_wd
+    except asyncio.CancelledError:
+        pass
+    assert "StarFinder-AP" in wd_up, f"Watchdog doveva ripristinare StarFinder-AP: {wd_up}"
+    print("[OK] Dual-interface status, lock anti-race, switch Client A->B->AP e watchdog verificati.")
+
+
 def check_live_network_status(host: str, port: int) -> None:
     url = f"http://{host}:{port}/api/network/status"
     with urllib.request.urlopen(url, timeout=4) as resp:
@@ -472,6 +591,7 @@ def main() -> int:
         asyncio.run(test_wifi_connect_sets_autoconnect_priority_50())
         asyncio.run(test_ethernet_and_hotspot_simultaneous_status())
         asyncio.run(test_enforce_limit_no_autoconnect_and_open_ap_profile())
+        asyncio.run(test_dual_interface_lock_and_transitions())
         if not args.unit_only:
             check_live_network_status(args.host, args.port)
     except Exception as exc:

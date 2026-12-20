@@ -64,6 +64,10 @@
   - Confermare che **`StarFinder-AP`** è sempre aperto (nessuna password) anche dopo aggiornamenti o cambi chiavetta Wi-Fi USB, e che `starfinder.local` resta attivo su Hotspot anche dopo aver usato Ethernet.
   - Il pulsante **`Torna ad Hotspot (StarFinder-AP)`** mostra indicatore di attesa, conferma di attivazione o errore esplicito (e indica sempre `http://starfinder.local/`).
 
+### 9. Riepilogo separato LAN (`eth0`) e Wi-Fi (`wlan0`) in Setup (`v0.5.25`)
+- **Cosa aggiornare (`manual_a6.html` Pag. 10 — Setup):**
+  - Indicare il nuovo pannello a due riquadri in testa alla card *Modalità Rete & Aggiornamenti* che mostra separatamente stato e IP di **LAN (`eth0`)** e modalità (`AP` / `CLIENT` / `DISCONNESSO`), SSID e IP di **Wi-Fi (`wlan0`)** (più nome driver in modalità Tecnico).
+
 ---
 
 ## Roadmap / Da fare (Sviluppi futuri)

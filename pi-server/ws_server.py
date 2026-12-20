@@ -1816,12 +1816,15 @@ class StarFinderServer:
             ssid = str(data.get("ssid") or "").strip()
             password = str(data.get("password") or "")
             res = await self.network.request_connect_wifi(ssid=ssid, password=password)
-            return web.json_response(res)
+            status_code = 409 if res.get("status") == "busy" else 200
+            return web.json_response(res, status=status_code)
         except Exception as exc:
             return web.json_response({"ok": False, "error": str(exc)}, status=400)
 
     async def handle_network_hotspot(self, _request: web.Request) -> web.Response:
-        return web.json_response(await self.network.request_hotspot_mode())
+        res = await self.network.request_hotspot_mode()
+        status_code = 409 if res.get("status") == "busy" else 200
+        return web.json_response(res, status=status_code)
 
     async def handle_system_update_check(self, _request: web.Request) -> web.Response:
         res = await self.network.check_system_update()

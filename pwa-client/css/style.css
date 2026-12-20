@@ -1270,6 +1270,52 @@ input[type="range"] {
   color: var(--amber-primary);
 }
 
+.net-ifaces-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 420px) {
+  .net-ifaces-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.net-iface-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-elevated, var(--surface-1));
+}
+
+.net-iface-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.net-iface-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.net-iface-detail {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  word-break: break-word;
+}
+
+.net-wifi-driver {
+  opacity: 0.75;
+}
+
 .net-status-box {
   padding: 10px 12px;
   border-radius: var(--radius-md);
