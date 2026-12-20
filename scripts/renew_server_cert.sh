@@ -207,36 +207,60 @@ resolve_service_user() {
 CA_CERT="${CA_CERT:-}"
 CA_KEY="${CA_KEY:-}"
 
+verify_ca_key_match() {
+  local cert_path="$1"
+  local key_path="$2"
+  local cert_mod key_mod
+  cert_mod="$(openssl x509 -in "${cert_path}" -noout -modulus 2>/dev/null || true)"
+  key_mod="$(openssl rsa -in "${key_path}" -noout -modulus 2>/dev/null || true)"
+  [[ -n "${cert_mod}" && -n "${key_mod}" && "${cert_mod}" == "${key_mod}" ]]
+}
+
 discover_root_ca() {
   if [[ -n "${CA_CERT}" || -n "${CA_KEY}" ]]; then
     return 0
   fi
   local pairs=(
     "StarFinderCA.crt:StarFinderCA.key"
+    "StarFinderCA.crt:rootCA.key"
     "ca.crt:ca.key"
     "ca.pem:ca.key"
     "rootCA.crt:rootCA.key"
     "rootCA.pem:rootCA.key"
   )
   local entry c_name k_name
+  # 1. Cerca una coppia completa con certificato e chiave presenti (preferendo match modulo)
   for entry in "${pairs[@]}"; do
     c_name="${entry%%:*}"
     k_name="${entry#*:}"
-    if [[ -f "${CA_DIR}/${c_name}" || -f "${CA_DIR}/${k_name}" ]]; then
-      CA_CERT="${CA_DIR}/${c_name}"
-      CA_KEY="${CA_DIR}/${k_name}"
-      return 0
+    if [[ -f "${CA_DIR}/${c_name}" && -f "${CA_DIR}/${k_name}" ]]; then
+      if verify_ca_key_match "${CA_DIR}/${c_name}" "${CA_DIR}/${k_name}"; then
+        CA_CERT="${CA_DIR}/${c_name}"
+        CA_KEY="${CA_DIR}/${k_name}"
+        return 0
+      fi
     fi
   done
 
-  # Fallback: primo *.crt/*.pem e *.key presenti in CA_DIR
+  # 2. Fallback: primo *.crt/*.pem e *.key in CA_DIR con modulo corrispondente
   if [[ -d "${CA_DIR}" ]]; then
-    local found_crt="" found_key=""
-    found_crt="$(find "${CA_DIR}" -maxdepth 1 -type f \( -name '*.crt' -o -name '*.pem' \) | sort | head -n1 || true)"
-    found_key="$(find "${CA_DIR}" -maxdepth 1 -type f -name '*.key' | sort | head -n1 || true)"
-    if [[ -n "${found_crt}" || -n "${found_key}" ]]; then
-      CA_CERT="${found_crt:-${CA_DIR}/StarFinderCA.crt}"
-      CA_KEY="${found_key:-${CA_DIR}/StarFinderCA.key}"
+    local -a crts=() keys=()
+    local f c k
+    while IFS= read -r f; do [[ -n "${f}" ]] && crts+=("${f}"); done < <(find "${CA_DIR}" -maxdepth 1 -type f \( -name '*.crt' -o -name '*.pem' \) | sort || true)
+    while IFS= read -r f; do [[ -n "${f}" ]] && keys+=("${f}"); done < <(find "${CA_DIR}" -maxdepth 1 -type f -name '*.key' | sort || true)
+    for c in "${crts[@]-}"; do
+      for k in "${keys[@]-}"; do
+        if [[ -n "${c}" && -n "${k}" ]] && verify_ca_key_match "${c}" "${k}"; then
+          CA_CERT="${c}"
+          CA_KEY="${k}"
+          return 0
+        fi
+      done
+    done
+    # Se esistono file ma nessuna coppia valida, esponi il primo per segnalare errore esplicito
+    if (( ${#crts[@]} > 0 || ${#keys[@]} > 0 )); then
+      CA_CERT="${crts[0]:-${CA_DIR}/StarFinderCA.crt}"
+      CA_KEY="${keys[0]:-${CA_DIR}/StarFinderCA.key}"
       return 0
     fi
   fi
@@ -247,7 +271,11 @@ discover_root_ca() {
 
 ensure_root_ca() {
   if [[ -f "${CA_CERT}" && -f "${CA_KEY}" ]]; then
-    ok "Root CA esistente preservata invariata: ${CA_CERT}"
+    if ! verify_ca_key_match "${CA_CERT}" "${CA_KEY}"; then
+      error "La chiave privata CA (${CA_KEY}) NON corrisponde al certificato CA (${CA_CERT}) (modulus mismatch). Interrompo per sicurezza."
+      exit 1
+    fi
+    ok "Root CA esistente preservata invariata e verificata (modulus match): ${CA_CERT} + ${CA_KEY}"
     return 0
   fi
 
@@ -608,7 +636,33 @@ if [[ "${NO_RELOAD}" -eq 1 ]]; then
   exit 0
 fi
 
+normalize_nginx_http2() {
+  local site_file="$1"
+  [[ -f "${site_file}" ]] || return 0
+  grep -qE '^[[:space:]]*listen[[:space:]]+(\[::\]:)?443[[:space:]]+ssl[[:space:]]+http2;' "${site_file}" || return 0
+
+  # Verifica che nginx supporti la direttiva moderna `http2 on;` (>= 1.25.1)
+  local nv
+  nv="$(nginx -v 2>&1 | sed -n 's/.*nginx\/\([0-9.]*\).*/\1/p' | head -n1 || true)"
+  if [[ -n "${nv}" ]] && ! awk -v v="${nv}" 'BEGIN { split(v,a,"."); exit !((a[1]>1) || (a[1]==1 && a[2]>25) || (a[1]==1 && a[2]==25 && a[3]>=1)) }'; then
+    return 0
+  fi
+
+  local bak="${TMP_DIR}/nginx-site.bak"
+  cp "${site_file}" "${bak}"
+  sed -i -E 's|^([[:space:]]*listen[[:space:]]+443[[:space:]]+ssl)[[:space:]]+http2;|\1;\n    http2 on;|' "${site_file}"
+  sed -i -E 's|^([[:space:]]*listen[[:space:]]+\[::\]:443[[:space:]]+ssl)[[:space:]]+http2;|\1;|' "${site_file}"
+
+  if nginx -t >/dev/null 2>&1; then
+    ok "Configurazione Nginx aggiornata alla sintassi moderna (listen 443 ssl; + http2 on;)."
+  else
+    cp "${bak}" "${site_file}"
+    warn "Migrazione http2 on; annullata (nginx -t fallito): ripristinata configurazione precedente."
+  fi
+}
+
 if command -v nginx >/dev/null 2>&1 && { [[ "${USE_NGINX}" -eq 1 ]] || { command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet nginx; }; }; then
+  normalize_nginx_http2 "${NGINX_SITE}"
   info "Verifica configurazione nginx (nginx -t)..."
   if nginx -t >/dev/null 2>&1; then
     if command -v systemctl >/dev/null 2>&1 && [[ -d /run/systemd/system ]]; then
