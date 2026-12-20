@@ -192,21 +192,40 @@ if [[ "${NGINX_PROXY_ACTIVE}" -eq 0 && ( ! -f "${SSL_CERT}" || ! -f "${SSL_KEY}"
 fi
 
 # Permessi sudo mirati (senza password) per gestione Wi-Fi / OTA / Avahi dalla PWA
+# Risolve sempre l'utente non-root del servizio (mai root, anche se eseguito con sudo)
+SERVICE_USER=""
+if [[ -f "/etc/systemd/system/${SERVICE_NAME}" ]]; then
+  SERVICE_USER="$(awk -F= '/^User=/{print $2; exit}' "/etc/systemd/system/${SERVICE_NAME}" | tr -d '[:space:]' || true)"
+fi
+if [[ -z "${SERVICE_USER}" || "${SERVICE_USER}" == "root" ]]; then
+  if [[ -n "${SUDO_USER:-}" && "${SUDO_USER}" != "root" ]]; then
+    SERVICE_USER="${SUDO_USER}"
+  elif [[ -n "${CURRENT_USER:-}" && "${CURRENT_USER}" != "root" ]]; then
+    SERVICE_USER="${CURRENT_USER}"
+  elif id pi >/dev/null 2>&1; then
+    SERVICE_USER="pi"
+  fi
+fi
+
 NMCLI_BIN="$(command -v nmcli 2>/dev/null || echo /usr/bin/nmcli)"
 IP_BIN="$(command -v ip 2>/dev/null || echo /usr/sbin/ip)"
 SYSTEMCTL_BIN="$(command -v systemctl 2>/dev/null || echo /usr/bin/systemctl)"
-SUDOERS_TMP="$(mktemp)"
-cat <<EOF > "${SUDOERS_TMP}"
-${CURRENT_USER} ALL=(root) NOPASSWD: ${NMCLI_BIN} *, ${IP_BIN} addr flush dev *, ${IP_BIN} link set dev * mtu 1500, ${SYSTEMCTL_BIN} restart starfinder.service, ${SYSTEMCTL_BIN} restart avahi-daemon
+if [[ -n "${SERVICE_USER}" && "${SERVICE_USER}" != "root" ]]; then
+  SUDOERS_TMP="$(mktemp)"
+  cat <<EOF > "${SUDOERS_TMP}"
+${SERVICE_USER} ALL=(root) NOPASSWD: ${NMCLI_BIN} *, ${IP_BIN} addr flush dev *, ${IP_BIN} link set dev * mtu 1500, ${SYSTEMCTL_BIN} restart starfinder.service, ${SYSTEMCTL_BIN} restart avahi-daemon
 EOF
-if ! command -v visudo >/dev/null 2>&1 || sudo visudo -cf "${SUDOERS_TMP}" >/dev/null 2>&1; then
-  sudo install -m 0440 "${SUDOERS_TMP}" /etc/sudoers.d/starfinder-wifi
-  sudo install -m 0440 "${SUDOERS_TMP}" /etc/sudoers.d/starfinder-net
-  ok "Permessi PWA Wi-Fi/OTA verificati in /etc/sudoers.d/starfinder-wifi (0440)."
+  if ! command -v visudo >/dev/null 2>&1 || sudo visudo -cf "${SUDOERS_TMP}" >/dev/null 2>&1; then
+    sudo install -m 0440 "${SUDOERS_TMP}" /etc/sudoers.d/starfinder-wifi
+    sudo install -m 0440 "${SUDOERS_TMP}" /etc/sudoers.d/starfinder-net
+    ok "Permessi PWA Wi-Fi/OTA verificati per '${SERVICE_USER}' in /etc/sudoers.d/starfinder-wifi (0440)."
+  else
+    warn "Validazione visudo fallita per /etc/sudoers.d/starfinder-wifi: salto."
+  fi
+  rm -f "${SUDOERS_TMP}"
 else
-  warn "Validazione visudo fallita per /etc/sudoers.d/starfinder-wifi: salto."
+  warn "Utente non-root del servizio non trovato: impossibile scrivere /etc/sudoers.d/starfinder-wifi."
 fi
-rm -f "${SUDOERS_TMP}"
 
 # Migrazione idempotente Hotspot StarFinder-AP a rete APERTA (nessuna password) + avvio sempre in Hotspot
 if command -v nmcli >/dev/null 2>&1; then
