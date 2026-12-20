@@ -125,6 +125,19 @@ body {
   color: var(--amber-primary);
 }
 
+.conn-status-btn.is-connected {
+  border-color: var(--amber-border);
+  background-color: var(--amber-surface);
+  color: var(--amber-primary);
+}
+
+.conn-status-btn.is-disconnected {
+  border-color: var(--border-subtle);
+  background-color: var(--surface-1);
+  color: var(--text-muted);
+  opacity: 0.6;
+}
+
 .conn-status-btn.is-hotspot {
   border-color: var(--red-primary);
   background-color: var(--surface-2);
@@ -135,6 +148,7 @@ body {
   border-color: #ff2a2a;
   background-color: #320000;
   color: #ff3b3b;
+  opacity: 1;
 }
 
 .conn-error-badge {
@@ -3220,10 +3234,10 @@ input[type="search"] {
   }
 
   .conn-status-btn {
-    min-width: 32px;
-    min-height: 32px;
-    padding: 4px 6px;
-    gap: 4px;
+    min-width: 30px;
+    min-height: 30px;
+    padding: 3px 5px;
+    gap: 3px;
   }
 
   .conn-status-btn svg {

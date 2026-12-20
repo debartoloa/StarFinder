@@ -4,6 +4,15 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
 
 ## [Unreleased]
 
+## [v0.5.27] - 2026-12-20
+
+### Added
+- **Header con due indicatori di rete separati LAN (`eth0`) e Wi-Fi (`wlan0`) (`pi-server/network_manager.py`, `pwa-client/`):**
+  - Esteso `/api/network/status` con gli oggetti indipendenti `lan: { connected, iface, ip }` e `wifi: { mode, iface, ssid, ip, error }` (`mode: AP | CLIENT | DISCONNECTED | ERROR`), mantenendo retrocompatibilità con le chiavi esistenti e senza toccare `eth0` né i moduli DKMS.
+  - Sostituita l'unica icona di rete nell'header con due badge compatti affiancati: **`#header-lan-status`** (attivo con IP / discreto quando scollegata) e **`#header-wifi-status`** (`AP` / `CLIENT` / `DISCONNECTED` / `ERROR` con tooltip dettagliato e badge `ERR`).
+  - Aggiunto **debounce di 3 fallimenti consecutivi** su `/api/network/status` prima di mostrare `ERROR` nell'header, ed entrambi i badge aprono direttamente la sezione rete in **Setup**.
+  - Aggiornata la cache del Service Worker (`starfinder-v0.5.27`), `docs/MANUAL_NOTES.md` e `tests/test_network_manager.py`.
+
 ## [v0.5.26] - 2026-12-20
 
 ### Added

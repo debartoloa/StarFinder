@@ -491,7 +491,7 @@ class NetworkManagerController:
         if not self._has_nmcli or self.simulate:
             ip = self._sim_ip if self._sim_mode == "hotspot" else self._detect_local_ip_sync()
             is_ap = self._sim_mode == "hotspot"
-            wlan_mode_label = "AP" if is_ap else ("CLIENT" if self._sim_mode == "client" else "DISCONNECTED")
+            wlan_mode_label = "ERROR" if self.state == NetworkState.ERROR else ("AP" if is_ap else ("CLIENT" if self._sim_mode == "client" else "DISCONNECTED"))
             return {
                 "ok": True,
                 "mode": self._sim_mode,
@@ -509,6 +509,18 @@ class NetworkManagerController:
                 "wifi_ip": ip,
                 "wifi_driver": "simulated",
                 "hotspot_active": is_ap,
+                "lan": {
+                    "connected": False,
+                    "iface": "eth0",
+                    "ip": None,
+                },
+                "wifi": {
+                    "mode": wlan_mode_label,
+                    "iface": "wlan0",
+                    "ssid": self._sim_ssid or None,
+                    "ip": ip or None,
+                    "error": self.last_error,
+                },
                 "interfaces": {
                     "eth0": {
                         "device": "eth0",
@@ -611,7 +623,11 @@ class NetworkManagerController:
 
         hotspot_clients = await self.count_hotspot_clients(wifi_iface) if hotspot_active else 0
         wifi_driver = await self._get_iface_driver(wifi_iface)
-        wlan_mode_label = "AP" if hotspot_active else ("CLIENT" if wifi_mode == "client" else "DISCONNECTED")
+        wlan_mode_label = (
+            "ERROR"
+            if self.state == NetworkState.ERROR
+            else ("AP" if hotspot_active else ("CLIENT" if wifi_mode == "client" else "DISCONNECTED"))
+        )
 
         return {
             "ok": True,
@@ -630,6 +646,18 @@ class NetworkManagerController:
             "wifi_ip": wlan_ip,
             "wifi_driver": wifi_driver,
             "hotspot_active": hotspot_active,
+            "lan": {
+                "connected": eth_connected,
+                "iface": eth_iface,
+                "ip": eth_ip or None,
+            },
+            "wifi": {
+                "mode": wlan_mode_label,
+                "iface": wifi_iface,
+                "ssid": wifi_ssid or None,
+                "ip": wlan_ip or None,
+                "error": self.last_error,
+            },
             "interfaces": {
                 "eth0": {
                     "device": eth_iface,

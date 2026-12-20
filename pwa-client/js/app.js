@@ -33,7 +33,7 @@ import {
   getDefaultWsUrl,
 } from './storage.js';
 
-export const APP_VERSION = 'v0.5.26';
+export const APP_VERSION = 'v0.5.27';
 
 /**
  * Explicit Finite State Machine (FSM)
@@ -120,7 +120,10 @@ const state = {
     wifiIp: '',
     wifiDriver: '',
     hotspotActive: false,
+    lan: null,
+    wifi: null,
     interfaces: null,
+    consecutiveFailures: 0,
     busy: false,
     scannedNetworks: [],
     selectedSsid: '',
@@ -236,12 +239,12 @@ function cacheDom() {
   const ids = [
     'night-dimmer-overlay',
     'app-version-badge',
-    'header-conn-status',
-    'conn-icon-wifi',
-    'conn-icon-hotspot',
-    'conn-icon-ethernet',
-    'conn-icon-error',
-    'header-conn-error-badge',
+    'header-lan-status',
+    'header-wifi-status',
+    'wifi-icon-client',
+    'wifi-icon-ap',
+    'wifi-icon-error',
+    'header-wifi-error-badge',
     'btn-mode-observer',
     'btn-mode-tech',
     'btn-header-dimmer',
@@ -545,62 +548,79 @@ function applyUiMode(mode) {
 }
 
 function renderHeaderConnectionStatus() {
-  const btn = dom['header-conn-status'];
-  if (!btn) return;
-
-  const iconWifi = dom['conn-icon-wifi'];
-  const iconHotspot = dom['conn-icon-hotspot'];
-  const iconEth = dom['conn-icon-ethernet'];
-  const iconErr = dom['conn-icon-error'];
-  const errBadge = dom['header-conn-error-badge'];
+  const lanBtn = dom['header-lan-status'];
+  const wifiBtn = dom['header-wifi-status'];
+  const iconClient = dom['wifi-icon-client'];
+  const iconAp = dom['wifi-icon-ap'];
+  const iconErr = dom['wifi-icon-error'];
+  const errBadge = dom['header-wifi-error-badge'];
 
   const net = state.network;
-  const isFsmError = state.fsm === AppState.ERROR;
-  const isNetError = String(net.state || '').toUpperCase() === 'ERROR';
-  const hasAnyLink =
-    Boolean(net.wifiMode === 'client') ||
-    Boolean(net.hotspotActive) ||
-    Boolean(net.ethConnected && net.ethIp) ||
-    net.mode === 'client' ||
-    net.mode === 'hotspot';
+  const lanObj = net.lan || null;
+  const wifiObj = net.wifi || null;
 
-  let variant = 'wifi';
-  let label = 'Verifica connessione in corso...';
-
-  if (isFsmError || isNetError || (net.mode === 'offline' && !hasAnyLink && state.fsm !== AppState.SIMULATING)) {
-    variant = 'error';
-    const errMsg = (isNetError && net.error) || state.lastError || net.error;
-    label = errMsg
-      ? `Errore connessione: ${errMsg}`
-      : 'Errore connessione / Backend non raggiungibile';
-  } else if (net.wifiMode === 'client' || (net.mode === 'client' && !net.ethConnected)) {
-    variant = 'wifi';
-    const ssid = net.wifiSsid || net.ssid || 'Client';
-    label = `Connesso via Wi-Fi (${ssid})`;
-  } else if (net.hotspotActive || net.mode === 'hotspot') {
-    variant = 'hotspot';
-    label = `Hotspot ${net.apSsid || 'StarFinder-AP'} attivo`;
-  } else if (net.ethConnected && net.ethIp) {
-    variant = 'ethernet';
-    label = `Connesso via Ethernet (${net.ethIp})`;
-  } else if (state.fsm === AppState.SIMULATING) {
-    variant = 'wifi';
-    label = 'Simulatore interno attivo';
-  } else if (state.fsm === AppState.CONNECTING || state.fsm === AppState.RECOVERY) {
-    variant = 'wifi';
-    label = 'Connessione al Raspberry Pi in corso...';
+  // 1. LAN (eth0) badge — independent indicator
+  const lanConnected = Boolean(lanObj ? lanObj.connected : (net.ethConnected && net.ethIp));
+  const lanIface = (lanObj && lanObj.iface) || 'eth0';
+  const lanIp = (lanObj && lanObj.ip) || net.ethIp || '';
+  if (lanBtn) {
+    lanBtn.classList.remove('is-connected', 'is-disconnected', 'is-ethernet', 'is-error');
+    if (lanConnected) {
+      lanBtn.classList.add('is-connected');
+      const lanLabel = `LAN (${lanIface}): ${lanIp || 'connessa'}`;
+      lanBtn.setAttribute('title', lanLabel);
+      lanBtn.setAttribute('aria-label', lanLabel);
+    } else {
+      lanBtn.classList.add('is-disconnected');
+      const lanLabel = `LAN (${lanIface}): scollegata`;
+      lanBtn.setAttribute('title', lanLabel);
+      lanBtn.setAttribute('aria-label', lanLabel);
+    }
   }
 
-  if (iconWifi) iconWifi.classList.toggle('hidden', variant !== 'wifi');
-  if (iconHotspot) iconHotspot.classList.toggle('hidden', variant !== 'hotspot');
-  if (iconEth) iconEth.classList.toggle('hidden', variant !== 'ethernet');
-  if (iconErr) iconErr.classList.toggle('hidden', variant !== 'error');
-  if (errBadge) errBadge.classList.toggle('hidden', variant !== 'error');
+  // 2. Wi-Fi (wlan0) badge — AP | CLIENT | DISCONNECTED | ERROR (debounced: >= 3 consecutive failures)
+  const rawWifiMode = wifiObj && wifiObj.mode
+    ? String(wifiObj.mode).toUpperCase()
+    : (String(net.state || '').toUpperCase() === 'ERROR'
+      ? 'ERROR'
+      : (net.hotspotActive || net.mode === 'hotspot'
+        ? 'AP'
+        : (net.wifiMode === 'client' ? 'CLIENT' : 'DISCONNECTED')));
 
-  btn.classList.remove('is-wifi', 'is-hotspot', 'is-ethernet', 'is-error');
-  btn.classList.add(`is-${variant}`);
-  btn.setAttribute('title', label);
-  btn.setAttribute('aria-label', label);
+  const pollFailedDebounced = (net.consecutiveFailures || 0) >= 3;
+  const isWifiError = rawWifiMode === 'ERROR' || (pollFailedDebounced && state.fsm !== AppState.SIMULATING);
+  const effectiveWifiMode = isWifiError ? 'ERROR' : rawWifiMode;
+  const wifiSsid = (wifiObj && wifiObj.ssid) || net.wifiSsid || net.apSsid || 'StarFinder-AP';
+  const wifiIp = (wifiObj && wifiObj.ip) || net.wifiIp || (effectiveWifiMode === 'AP' ? net.apIp : '');
+  const wifiErrText = (wifiObj && wifiObj.error) || net.error || state.lastError || 'Errore connessione Wi-Fi';
+
+  let wifiVariant = 'disconnected';
+  let wifiLabel = 'Wi-Fi disconnesso';
+  if (effectiveWifiMode === 'AP') {
+    wifiVariant = 'hotspot';
+    wifiLabel = `Hotspot ${wifiSsid} · ${wifiIp || net.apIp || '192.168.4.1'}`;
+  } else if (effectiveWifiMode === 'CLIENT') {
+    wifiVariant = 'wifi';
+    wifiLabel = `Wi-Fi: ${wifiSsid}${wifiIp ? ` · ${wifiIp}` : ''}`;
+  } else if (effectiveWifiMode === 'ERROR') {
+    wifiVariant = 'error';
+    wifiLabel = `Wi-Fi ERROR: ${wifiErrText}`;
+  } else if (state.fsm === AppState.SIMULATING) {
+    wifiVariant = 'wifi';
+    wifiLabel = 'Simulatore interno attivo';
+  }
+
+  if (iconClient) iconClient.classList.toggle('hidden', wifiVariant !== 'wifi');
+  if (iconAp) iconAp.classList.toggle('hidden', wifiVariant !== 'hotspot');
+  if (iconErr) iconErr.classList.toggle('hidden', wifiVariant !== 'error' && wifiVariant !== 'disconnected');
+  if (errBadge) errBadge.classList.toggle('hidden', wifiVariant !== 'error');
+
+  if (wifiBtn) {
+    wifiBtn.classList.remove('is-wifi', 'is-hotspot', 'is-disconnected', 'is-error');
+    wifiBtn.classList.add(`is-${wifiVariant}`);
+    wifiBtn.setAttribute('title', wifiLabel);
+    wifiBtn.setAttribute('aria-label', wifiLabel);
+  }
 }
 
 function renderFsmState(context = {}) {
@@ -2310,7 +2330,10 @@ async function refreshNetworkStatus({ silent = false } = {}) {
     state.network.wifiIp = data.wifi_ip || '';
     state.network.wifiDriver = data.wifi_driver || data.interfaces?.wlan0?.driver || '';
     state.network.hotspotActive = Boolean(data.hotspot_active);
+    state.network.lan = data.lan || null;
+    state.network.wifi = data.wifi || null;
     state.network.interfaces = data.interfaces || null;
+    state.network.consecutiveFailures = 0;
     renderNetworkStatus();
     if (!silent) {
       if (state.network.error) {
@@ -2324,9 +2347,11 @@ async function refreshNetworkStatus({ silent = false } = {}) {
       }
     }
   } catch (err) {
+    state.network.consecutiveFailures = (state.network.consecutiveFailures || 0) + 1;
+    state.network.error = err.message;
+    renderHeaderConnectionStatus();
     if (!silent) {
       dom['net-mode-badge'].textContent = 'ERRORE';
-      state.network.error = err.message;
       setNetFeedback(`Impossibile leggere lo stato di rete: ${err.message}`, 'error');
     }
   } finally {
@@ -3256,15 +3281,15 @@ function bindEvents() {
     dom['btn-mode-tech'].addEventListener('click', () => applyUiMode('tech'));
   }
 
-  // Header Connection Icon -> Jump to Setup Network Card
-  if (dom['header-conn-status']) {
-    dom['header-conn-status'].addEventListener('click', () => {
-      switchView('view-setup');
-      if (dom['card-network']) {
-        dom['card-network'].scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
-    });
-  }
+  // Header LAN & Wi-Fi Icons -> Jump to Setup Network Card
+  const jumpToNetworkSetup = () => {
+    switchView('view-setup');
+    if (dom['card-network']) {
+      dom['card-network'].scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+  if (dom['header-lan-status']) dom['header-lan-status'].addEventListener('click', jumpToNetworkSetup);
+  if (dom['header-wifi-status']) dom['header-wifi-status'].addEventListener('click', jumpToNetworkSetup);
 
   // Setup: Dimmer Quick Cycle (100 -> 60 -> 35 -> 15 -> 100)
   if (dom['btn-header-dimmer']) {

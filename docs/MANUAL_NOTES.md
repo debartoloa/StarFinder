@@ -73,6 +73,10 @@
   - Chiarire che senza modulo **StarDrive** collegato via USB, joystick e pannelli motori sono nascosti automaticamente per mantenere la UI pulita; compaiono automaticamente appena StarDrive viene rilevato.
   - Per uso diagnostico/sviluppo è disponibile il parametro URL **`?debug=1`** (badge **`DEBUG`** nell'header; `?debug=0` per uscire).
 
+### 11. Due indicatori di rete separati nell'header: LAN (`eth0`) e Wi-Fi (`wlan0`) (`v0.5.27`)
+- **Cosa aggiornare (`manual_a6.html` Pag. 7 — Header & `docs/manual/assets/ui_header_modes.svg`):**
+  - Descrivere i due badge compatti affiancati nell'header: **LAN (`eth0`)** (acceso se cavo collegato con IP, spento/discreto se scollegato) e **Wi-Fi (`wlan0`)** (icona Hotspot `AP`, `CLIENT` o `DISCONNECTED`/`ERROR`). Un tocco porta subito alla card rete in **Setup**.
+
 ---
 
 ## Roadmap / Da fare (Sviluppi futuri)

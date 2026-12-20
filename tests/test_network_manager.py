@@ -469,6 +469,8 @@ async def test_dual_interface_lock_and_transitions() -> None:
     st = await nm.get_status()
     assert st["interfaces"]["eth0"]["connected"] is True and st["interfaces"]["eth0"]["ip"] == "192.168.137.150", st
     assert st["interfaces"]["wlan0"]["mode"] == "AP" and st["interfaces"]["wlan0"]["driver"] == "ath9k_htc", st
+    assert st["lan"] == {"connected": True, "iface": "eth0", "ip": "192.168.137.150"}, st["lan"]
+    assert st["wifi"]["mode"] == "AP" and st["wifi"]["iface"] == "wlan0" and st["wifi"]["ssid"] == "StarFinder-AP", st["wifi"]
     assert st["wifi_driver"] == "ath9k_htc", st
 
     # 2. Switch concurrency lock rejects overlapping requests with status='busy'
