@@ -517,7 +517,7 @@ class StarFinderServer:
             self.network.run_network_supervisor(
                 boot_wait_s=15.0,
                 hotspot_idle_scan_s=180.0,
-                client_loss_fallback_s=20.0,
+                client_loss_fallback_s=30.0,
                 poll_interval_s=5.0,
             ),
             name="starfinder-net-supervisor",

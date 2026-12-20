@@ -2,7 +2,7 @@
 <html lang="it">
 <head>
   <meta charset="UTF-8">
-  <title>StarFinder — Manuale d'Uso Tascabile A6 (v0.5.18)</title>
+  <title>StarFinder — Manuale d'Uso Tascabile A6 (v0.5.27)</title>
   <link rel="stylesheet" href="./manual_a6.css">
 </head>
 <body>
@@ -34,10 +34,10 @@
     <div class="cover-meta-box">
       <div>
         <strong>Manuale Rapido d'Uso</strong><br>
-        <span>Formato Tascabile A6 · 16 Pagine Offline Field Guide</span>
+        <span>Formato Tascabile A6 · 18 Pagine Offline Field Guide</span>
       </div>
       <div style="text-align:right;">
-        <code>v0.5.18</code><br>
+        <code>v0.5.27</code><br>
         <span>Italiano (IT)</span>
       </div>
     </div>
@@ -73,7 +73,7 @@
     </div>
     <div class="page-footer">
       <span>StarFinder — Guida Rapida</span>
-      <span class="page-num">2 / 16</span>
+      <span class="page-num">2 / 18</span>
     </div>
   </section>
 
@@ -123,7 +123,7 @@
     </div>
     <div class="page-footer">
       <span>StarFinder — Guida Rapida</span>
-      <span class="page-num">3 / 16</span>
+      <span class="page-num">3 / 18</span>
     </div>
   </section>
 
@@ -152,19 +152,21 @@
         <div class="toc-row"><strong>Primo Avvio &amp; QR</strong><span class="toc-page">Pag. 6</span></div>
         <div class="toc-row"><strong>CA · iOS &amp; Android</strong><span class="toc-page">Pag. 7</span></div>
         <div class="toc-row"><strong>CA · Win &amp; macOS</strong><span class="toc-page">Pag. 8</span></div>
-        <div class="toc-row"><strong>Osservatore / Tecnico</strong><span class="toc-page">Pag. 9</span></div>
+        <div class="toc-row"><strong>Header &amp; Modalità</strong><span class="toc-page">Pag. 9</span></div>
         <div class="toc-row"><strong>Scheda Push-To</strong><span class="toc-page">Pag. 10</span></div>
         <div class="toc-row"><strong>Scheda Catalogo</strong><span class="toc-page">Pag. 11</span></div>
         <div class="toc-row"><strong>Scheda Live</strong><span class="toc-page">Pag. 12</span></div>
         <div class="toc-row"><strong>Calibrazione 1-Stella</strong><span class="toc-page">Pag. 13</span></div>
-        <div class="toc-row"><strong>Scheda Setup</strong><span class="toc-page">Pag. 14</span></div>
-        <div class="toc-row"><strong>Risoluzione Problemi</strong><span class="toc-page">Pag. 15</span></div>
-        <div class="toc-row"><strong>Specifiche &amp; Info</strong><span class="toc-page">Pag. 16</span></div>
+        <div class="toc-row"><strong>Setup · Visione &amp; Ottica</strong><span class="toc-page">Pag. 14</span></div>
+        <div class="toc-row"><strong>Setup · Rete &amp; Update</strong><span class="toc-page">Pag. 15</span></div>
+        <div class="toc-row"><strong>Risoluzione Problemi</strong><span class="toc-page">Pag. 16</span></div>
+        <div class="toc-row"><strong>Specifiche &amp; Info</strong><span class="toc-page">Pag. 17</span></div>
+        <div class="toc-row"><strong>Note di Osservazione</strong><span class="toc-page">Pag. 18</span></div>
       </div>
     </div>
     <div class="page-footer">
       <span>StarFinder — Guida Rapida</span>
-      <span class="page-num">4 / 16</span>
+      <span class="page-num">4 / 18</span>
     </div>
   </section>
 
@@ -190,17 +192,18 @@
         </div>
       </div>
 
-      <h3>Wi-Fi Client vs Hotspot <code>StarFinder-AP</code></h3>
+      <h3>Avvio Sempre in Hotspot Aperto</h3>
       <ul>
-        <li><strong>Avvio automatico (15s):</strong> al boot StarFinder cerca una delle ultime <strong>10 reti Wi-Fi note</strong> salvate (Modalità Casa/Manutenzione).</li>
-        <li><strong>Hotspot Campo Offline:</strong> se nessuna rete nota risponde entro 15s, attiva l'Access Point <code>StarFinder-AP</code> (password <code>starfinder123</code>) su <code>192.168.4.1</code>.</li>
-        <li><strong>Protezione sul Campo:</strong> finché almeno un dispositivo è collegato all'Hotspot, non cambia rete. Se una rete Wi-Fi esterna cade per &gt; 20s (o fallisce entro 30s), ripristina <code>StarFinder-AP</code>.</li>
+        <li><strong>Hotspot <code>StarFinder-AP</code> (aperto):</strong> ad ogni accensione StarFinder attiva <strong>sempre</strong> l'Access Point <code>StarFinder-AP</code> <strong>senza password</strong> (<code>192.168.4.1</code>), così sei subito connesso sul campo senza attese.</li>
+        <li><strong>Wi-Fi Client su richiesta:</strong> per aggiornamenti o uso domestico puoi collegare il dispositivo a una rete esterna dalla scheda <strong>Setup → Rete</strong> (nessun aggancio automatico al boot).</li>
+        <li><strong>Ethernet indipendente (<code>eth0</code>):</strong> la porta LAN resta sempre attiva e separata dal Wi-Fi.</li>
+        <li><strong>Protezione anti-isolamento:</strong> se il cambio verso un Wi-Fi esterno fallisce o va in timeout, StarFinder ripristina automaticamente <code>StarFinder-AP</code> dopo <strong>30s</strong>.</li>
         <li><strong>Indirizzi di accesso:</strong> apri <code>http://starfinder.local</code> (oppure <code>http://192.168.4.1</code> in Hotspot, o l'IP assegnato dal router in casa/LAN).</li>
       </ul>
     </div>
     <div class="page-footer">
       <span>StarFinder — Guida Rapida</span>
-      <span class="page-num">5 / 16</span>
+      <span class="page-num">5 / 18</span>
     </div>
   </section>
 
@@ -216,8 +219,8 @@
       <div class="qr-grid">
         <div class="qr-card">
           <div class="qr-label">1. Connetti Wi-Fi</div>
-          <img src="./assets/qr_wifi.svg" alt="QR Code Wi-Fi StarFinder-AP">
-          <div class="qr-sub">SSID: StarFinder-AP<br>Pass: starfinder123</div>
+          <img src="./assets/qr_wifi.svg" alt="QR Code Wi-Fi StarFinder-AP aperto">
+          <div class="qr-sub">SSID: StarFinder-AP<br>Rete aperta (no password)</div>
         </div>
         <div class="qr-card">
           <div class="qr-label">2. Apri StarFinder</div>
@@ -229,13 +232,13 @@
       <h3>Rilevamento Automatico HTTPS &amp; App PWA</h3>
       <ol>
         <li>Inquadra il QR Code per aprire <strong><code>http://starfinder.local</code></strong> senza avvisi rossi del browser.</li>
-        <li>Se la <strong>Root CA privata (10 anni)</strong> è già installata, la PWA passa da sola a <code>https://starfinder.local</code>; altrimenti mostra il banner <strong>Attiva GPS (consigliato)</strong> (<code>/cert</code>) o <strong>Continua senza GPS</strong>.</li>
-        <li>Su HTTPS, un banner discreto in basso propone <strong>Installa StarFinder</strong> per aggiungerla alla schermata Home come app a tutto schermo.</li>
+        <li>Se la <strong>Root CA privata (10 anni)</strong> è già installata, la PWA passa automaticamente a <code>https://starfinder.local</code>. Altrimenti compare il banner <strong>"Attivazione GPS / HTTPS non attiva"</strong> con <strong>Attiva GPS (consigliato)</strong> (<code>/cert</code>) e <strong>Continua senza GPS</strong>.</li>
+        <li>Dopo il passaggio a <strong>HTTPS</strong>, un banner discreto in basso propone <strong>Installa StarFinder</strong> per aggiungerla alla schermata Home (pulsante nativo <em>Installa</em> su Android/Chrome/Edge, oppure guida <em>Condividi → Aggiungi alla schermata Home</em> su iOS Safari).</li>
       </ol>
     </div>
     <div class="page-footer">
       <span>StarFinder — Guida Rapida</span>
-      <span class="page-num">6 / 16</span>
+      <span class="page-num">6 / 18</span>
     </div>
   </section>
 
@@ -253,8 +256,8 @@
         <img class="cert-mockup" src="./assets/cert_ios.svg" alt="Procedura installazione certificato CA su iOS e iPadOS">
         <ol>
           <li>Apri <code>http://starfinder.local/cert</code> da Safari e scarica <code>StarFinderCA.crt</code>.</li>
-          <li>Apri <strong>Impostazioni → Profilo scaricato → Installa</strong> (inserisci il codice sblocco).</li>
-          <li><strong>Passaggio obbligatorio:</strong> vai in <strong>Impostazioni → Generali → Info → Impostazioni attendibilità certificato</strong> e attiva l'interruttore per <strong>StarFinder Root CA</strong>.</li>
+          <li>Apri <strong>Impostazioni → Generali → VPN e gestione dispositivi → Installa profilo</strong> (inserisci il codice sblocco).</li>
+          <li><strong>Passaggio obbligatorio:</strong> vai in <strong>Impostazioni → Generali → Info → Attendibilità certificati</strong> e attiva l'interruttore per <strong>StarFinder Root CA</strong>.</li>
         </ol>
       </div>
 
@@ -263,14 +266,14 @@
         <img class="cert-mockup" src="./assets/cert_android.svg" alt="Procedura installazione certificato CA su Android">
         <ol>
           <li>Scarica <code>StarFinderCA.crt</code> da <code>http://starfinder.local/cert</code>.</li>
-          <li>Apri <strong>Impostazioni → Sicurezza / Crittografia e credenziali → Installa un certificato → Certificato CA</strong> (su Samsung/Pixel/Huawei i nomi possono variare leggermente).</li>
+          <li>Apri <strong>Impostazioni → Sicurezza / Crittografia e credenziali → Installa un certificato → Certificato CA</strong> (i nomi menu variano leggermente tra Samsung/Pixel/Huawei).</li>
           <li>Conferma <em>"Installa comunque"</em> e seleziona <code>StarFinderCA.crt</code> nei Download.</li>
         </ol>
       </div>
     </div>
     <div class="page-footer">
       <span>StarFinder — Guida Rapida</span>
-      <span class="page-num">7 / 16</span>
+      <span class="page-num">7 / 18</span>
     </div>
   </section>
 
@@ -305,7 +308,7 @@
     </div>
     <div class="page-footer">
       <span>StarFinder — Guida Rapida</span>
-      <span class="page-num">8 / 16</span>
+      <span class="page-num">8 / 18</span>
     </div>
   </section>
 
@@ -318,36 +321,37 @@
     <div class="page-body">
       <h2>Header Fisso &amp; Modalità d'Uso</h2>
 
-      <img class="header-mockup" src="./assets/ui_header_modes.svg" alt="Header fisso StarFinder con icone rete e selettore Osservatore Tecnico">
+      <img class="header-mockup" src="./assets/ui_header_modes.svg" alt="Header fisso StarFinder v0.5.27 con badge LAN Wi-Fi e icone Occhio Chiave">
 
-      <p>La barra superiore resta sempre fissa in una riga con l'icona di rete dinamica (<strong>Wi-Fi</strong>, <strong>Hotspot</strong>, <strong>Ethernet</strong> oppure <strong>ERROR</strong> se scollegato) e il selettore <span class="badge-inline">Osservatore</span> / <span class="badge-inline">Tecnico</span>.</p>
+      <p>La barra superiore resta fissa con <strong>due badge di rete separati</strong> — <strong>LAN (<code>eth0</code>)</strong> e <strong>Wi-Fi (<code>wlan0</code>)</strong> (un tocco apre subito la sezione rete in <strong>Setup</strong>) — e il selettore compatto a icone SVG.</p>
 
       <table>
         <thead>
           <tr>
-            <th style="width:28%;">Modalità</th>
+            <th style="width:28%;">Icona / Modalità</th>
             <th>Cosa mostra e quando usarla</th>
           </tr>
         </thead>
         <tbody>
           <tr>
-            <td><strong>Osservatore</strong><br><em>(predefinita)</em></td>
-            <td>Interfaccia essenziale e pulita per l'osservazione sul campo: mostra solo guida Push-To, "Stai inquadrando", Catalogo, anteprima Live e impostazioni essenziali in Setup.</td>
+            <td><strong>Occhio</strong><br><em>Osservatore (default)</em></td>
+            <td>Interfaccia essenziale e pulita per il campo: guida Push-To, "Stai inquadrando", Catalogo, anteprima Live e impostazioni base.</td>
           </tr>
           <tr>
-            <td><strong>Tecnico</strong></td>
-            <td>Sblocca i pannelli avanzati: coordinate RA/Dec/Alt/Az, stelle/ms/gain del solver, offset <code>ΔAz</code>/<code>ΔAlt</code>, badge versione, sorgente immagini test, parametri WebSocket e diagnostica rete.</td>
+            <td><strong>Chiave inglese</strong><br><em>Tecnico</em></td>
+            <td>Sblocca pannelli avanzati: coordinate RA/Dec/Alt/Az, stelle/ms/gain del solver, offset <code>ΔAz</code>/<code>ΔAlt</code>, badge versione, test immagini e diagnostica rete. (Distinta dall'ingranaggio <em>Setup</em> in basso.)</td>
           </tr>
         </tbody>
       </table>
 
       <div class="callout">
-        La scelta resta salvata sul dispositivo: puoi passare da <strong>Osservatore</strong> a <strong>Tecnico</strong> in qualsiasi momento senza interrompere il puntamento.
+        <span class="callout-title">Moduli Opzionali &amp; Modalità Debug</span>
+        I controlli motori <strong>StarDrive</strong> (joystick e tracking) restano <strong>nascosti automaticamente</strong> se il modulo USB non è collegato. Per diagnostica avanzata è disponibile il parametro URL <code>?debug=1</code> (mostra il badge <code>DEBUG</code>; <code>?debug=0</code> per uscire).
       </div>
     </div>
     <div class="page-footer">
       <span>StarFinder — Guida Rapida</span>
-      <span class="page-num">9 / 16</span>
+      <span class="page-num">9 / 18</span>
     </div>
   </section>
 
@@ -366,7 +370,7 @@
         </div>
         <div>
           <ul style="margin-top:0;">
-            <li><strong>Stai inquadrando:</strong> all'avvio resta neutro (<em>In attesa di allineamento...</em> / <em>Non ancora allineato</em>). Appena la camera live risolve il cielo, mostra costellazione/oggetto e pulsa una volta sul mirino (<code>Posizione sincronizzata</code>).</li>
+            <li><strong>Stai inquadrando:</strong> all'avvio resta neutro (<em>In attesa di allineamento...</em> / <em>Non ancora allineato</em>). Appena la camera live risolve il cielo, mostra costellazione/oggetto e conferma con <code>Posizione sincronizzata</code>.</li>
             <li><strong>Obiettivo (Target):</strong> separato dalla posizione attuale; all'avvio è vuoto con invito al <strong>Catalogo</strong> e pulsante <strong>Azzera</strong>.</li>
             <li><strong>Frecce &amp; Tolleranza:</strong> doppie frecce <code>SU/GIÙ</code> e <code>SINISTRA/DESTRA</code>; sotto <code>0.5°</code> il mirino segna <strong>IN TARGET</strong>.</li>
             <li><strong>Audio &amp; IMU:</strong> toggle <strong>Audio: ON/OFF</strong> (Sonar di prossimità) + fusione IMU <code>10 Hz</code> in movimento e Plate Solver <code>1 FPS</code> da fermo.</li>
@@ -376,7 +380,7 @@
     </div>
     <div class="page-footer">
       <span>StarFinder — Guida Rapida</span>
-      <span class="page-num">10 / 16</span>
+      <span class="page-num">10 / 18</span>
     </div>
   </section>
 
@@ -406,7 +410,7 @@
     </div>
     <div class="page-footer">
       <span>StarFinder — Guida Rapida</span>
-      <span class="page-num">11 / 16</span>
+      <span class="page-num">11 / 18</span>
     </div>
   </section>
 
@@ -427,15 +431,16 @@
           <ul style="margin-top:0;">
             <li><strong>Real-Time Capture:</strong> streaming on-demand della camera ottica (si spegne quando cambi scheda per risparmiare batteria).</li>
             <li><strong>Fuoco M12 &amp; Controlli:</strong> usa <strong>Congela Frame</strong>, toggle <strong>Overlay</strong> e gli slider <strong>Esposizione / Gain</strong> per rendere le stelle puntiformi.</li>
-            <li><strong>Campo Risolto:</strong> mostra la costellazione IAU (tra le 88) e i badge cliccabili degli oggetti nel campo per puntarli subito in <strong>Push-To</strong>.</li>
-            <li><strong>Modalità Tecnico:</strong> abilita il ragionamento del solver (stelle, inliers, RMSE) e la <em>Modalità Test Immagine</em> (sample statici/upload con ritorno automatico alla camera live dopo <code>3s</code>).</li>
+            <li><strong>Campo Risolto:</strong> mostra la costellazione IAU e gli oggetti nel campo; se il solver non trova stelle sufficienti, azzera subito la costellazione residua per evitare falsi dati.</li>
+            <li><strong>Diagnosi &amp; Errore:</strong> se non arrivano fotogrammi entro <code>10s</code> (o errore camera/WebSocket), appare la causa specifica con il pulsante <strong>Riprova</strong>.</li>
+            <li><strong>Tecnico:</strong> abilita metriche del solver e <em>Test Immagine</em> (sample statici con ritorno automatico alla camera live dopo <code>3s</code>).</li>
           </ul>
         </div>
       </div>
     </div>
     <div class="page-footer">
       <span>StarFinder — Guida Rapida</span>
-      <span class="page-num">12 / 16</span>
+      <span class="page-num">12 / 18</span>
     </div>
   </section>
 
@@ -464,18 +469,18 @@
     </div>
     <div class="page-footer">
       <span>StarFinder — Guida Rapida</span>
-      <span class="page-num">13 / 16</span>
+      <span class="page-num">13 / 18</span>
     </div>
   </section>
 
-  <!-- ================= PAGINA 14: SCHEDA SETUP ================= -->
+  <!-- ================= PAGINA 14: SETUP — VISIONE & OTTICA ================= -->
   <section class="page">
     <div class="page-header">
       <span class="page-kicker">13 · Scheda Setup</span>
       <span class="page-brand">STARFINDER A6</span>
     </div>
     <div class="page-body">
-      <h2>Impostazioni (Scheda Setup)</h2>
+      <h2>Setup: Visione Notturna &amp; Ottica</h2>
 
       <div class="split-2">
         <div class="phone-frame">
@@ -483,24 +488,66 @@
         </div>
         <div>
           <ul style="margin-top:0;">
-            <li><strong>Visione Notturna &amp; Schermo:</strong> Dimmer software OLED (<code>15%–100%</code>), controllo discreto <strong>Filtro Rosso</strong> a 3 posizioni (<span class="badge-inline">0%</span> Spento · <span class="badge-inline">50%</span> Intermedio · <span class="badge-inline">100%</span> Rosso Puro) e toggle <strong>Schermo: ON</strong> (Wake Lock).</li>
-            <li><strong>Ottica Camera:</strong> selezione a caldo del profilo FOV (<code>30° Medio</code>, <code>60° Standard</code>, <code>77° Wide</code>).</li>
-            <li><strong>Posizione &amp; Wi-Fi:</strong> GPS o coordinate manuali; passaggio tra <strong>Campo (Hotspot)</strong> e <strong>Casa / Aggiorna</strong> (scansione Wi-Fi + pulsante <strong>Aggiorna StarFinder</strong>).</li>
-            <li><strong>Tecnico:</strong> parametri Esposizione/Gain/Soglia σ, Simulatore Interno, URL WebSocket e versione (<code>v0.5.18</code>).</li>
+            <li><strong>Filtro Rosso a 3 livelli:</strong> pulsanti segmentati discreti <span class="badge-inline">0%</span> Spento · <span class="badge-inline">50%</span> Intermedio · <span class="badge-inline">100%</span> Rosso Puro (per adattamento al buio profondo).</li>
+            <li><strong>Schermo &amp; Dimmer:</strong> regolazione luminosità software OLED (<code>15%–100%</code>) e toggle <strong>Schermo: ON</strong> (Wake Lock per evitare lo spegnimento).</li>
+            <li><strong>Ottica Camera (FOV):</strong> cambio a caldo del profilo database (<code>30° Medio</code>, <code>60° Standard</code>, <code>77° Wide</code>).</li>
+            <li><strong>Posizione:</strong> acquisizione GPS automatica (su HTTPS) o inserimento manuale Lat/Lon.</li>
+            <li><strong>Tecnico:</strong> parametri Esposizione/Gain/Soglia σ, sorgente immagini (<code>Real-Time Capture</code> predefinita), URL WebSocket e versione (<code>v0.5.27</code>).</li>
           </ul>
         </div>
       </div>
     </div>
     <div class="page-footer">
       <span>StarFinder — Guida Rapida</span>
-      <span class="page-num">14 / 16</span>
+      <span class="page-num">14 / 18</span>
     </div>
   </section>
 
-  <!-- ================= PAGINA 15: RISOLUZIONE RAPIDA PROBLEMI ================= -->
+  <!-- ================= PAGINA 15: SETUP — RETE & AGGIORNAMENTI ================= -->
   <section class="page">
     <div class="page-header">
-      <span class="page-kicker">14 · Diagnostica</span>
+      <span class="page-kicker">14 · Rete &amp; Update</span>
+      <span class="page-brand">STARFINDER A6</span>
+    </div>
+    <div class="page-body">
+      <h2>Setup: Rete &amp; Aggiornamenti</h2>
+
+      <p>La card <strong>Modalità Rete &amp; Aggiornamenti</strong> mostra sempre un riepilogo separato per le due interfacce di rete:</p>
+
+      <div class="net-grid-2">
+        <div class="net-card">
+          <strong>LAN (<code>eth0</code>)</strong>
+          Stato cavo Ethernet e indirizzo IP assegnato dal router.<br>
+          Resta sempre indipendente dagli switch Wi-Fi.
+        </div>
+        <div class="net-card net-card-wifi">
+          <strong>Wi-Fi (<code>wlan0</code>)</strong>
+          Modalità (<code>AP</code> / <code>CLIENT</code> / <code>DISCONNESSO</code>), SSID e IP. In modalità <em>Tecnico</em> mostra anche il driver attivo.
+        </div>
+      </div>
+
+      <h3>Cambio Modalità: Campo vs Casa / Aggiorna</h3>
+      <ul>
+        <li><strong>CAMPO (Hotspot):</strong> mantiene o ripristina <code>StarFinder-AP</code> aperto (<code>192.168.4.1</code>), accessibile da <code>http://starfinder.local/</code>.</li>
+        <li><strong>CASA / AGGIORNA (Wi-Fi):</strong> esegue la scansione delle reti vicine per connetterti al router o a un hotspot smartphone e usare <strong>Aggiorna StarFinder</strong>.</li>
+        <li><strong>Ritorno rapido ad Hotspot:</strong> il pulsante <strong>Torna ad Hotspot (StarFinder-AP)</strong> è disponibile in <strong>entrambi</strong> i tab con stato di attesa, conferma esplicita o dettaglio errore.</li>
+      </ul>
+
+      <div class="callout">
+        <span class="callout-title">Suggerimento Aggiornamento</span>
+        Dopo un aggiornamento la PWA ricarica la nuova versione automaticamente: controlla il badge versione in header (modalità <em>Tecnico</em>) per confermare l'allineamento.
+      </div>
+    </div>
+    <div class="page-footer">
+      <span>StarFinder — Guida Rapida</span>
+      <span class="page-num">15 / 18</span>
+    </div>
+  </section>
+
+  <!-- ================= PAGINA 16: RISOLUZIONE RAPIDA PROBLEMI ================= -->
+  <section class="page">
+    <div class="page-header">
+      <span class="page-kicker">15 · Diagnostica</span>
       <span class="page-brand">STARFINDER A6</span>
     </div>
     <div class="page-body">
@@ -523,30 +570,34 @@
             <td>Apri <code>http://starfinder.local/cert</code> e installa <code>StarFinderCA.crt</code> (Pagg. 7–8); in alternativa inserisci Lat/Lon manualmente in <strong>Setup</strong>.</td>
           </tr>
           <tr>
+            <td><strong>Live fermo o errore dopo <code>10s</code></strong></td>
+            <td>Leggi la causa mostrata sotto l'anteprima e tocca <strong>Riprova</strong>. Verifica anche che il badge di rete nell'header non segni <code>ERR</code>.</td>
+          </tr>
+          <tr>
             <td><strong>Mancato riconoscimento stelle (<code>NO SOLVE</code>)</strong></td>
-            <td>Controlla in <strong>Live</strong> che le stelle siano a fuoco (ghiera M12), verifica il FOV selezionato in <strong>Setup</strong> (<code>30°/60°/77°</code>) e assicurati che non ci siano nuvole o ostacoli.</td>
+            <td>Controlla in <strong>Live</strong> che le stelle siano a fuoco (ghiera M12), verifica il FOV in <strong>Setup</strong> (<code>30°/60°/77°</code>) e che il cielo sia libero da nuvole o ostacoli.</td>
           </tr>
           <tr>
-            <td><strong>Disconnessione Hotspot <code>StarFinder-AP</code></strong></td>
-            <td>Quando lo smartphone avvisa <em>"Nessuna connessione Internet"</em>, scegli <strong>Mantieni connessione Wi-Fi</strong>. Se hai cambiato rete e non risponde, attendi <strong>30s</strong> per il ripristino automatico dell'Hotspot.</td>
+            <td><strong>Disconnessione Hotspot o DHCP fallito</strong></td>
+            <td>Se lo smartphone avvisa <em>"Nessuna connessione Internet"</em>, scegli <strong>Mantieni connessione Wi-Fi</strong>. Se una rete esterna non assegna l'IP, StarFinder torna da solo ad Hotspot dopo <strong>30s</strong> (o premi <em>Torna ad Hotspot</em>).</td>
           </tr>
           <tr>
-            <td><strong>Avviso <code>SLEWING</code> o LED rosso lampeggiante</strong></td>
-            <td><code>SLEWING</code> è normale mentre muovi il tubo (anti-mosso <code>&gt; 3°/s</code>: fermati 2s). Se il LED rosso di stato lampeggia, usa un power bank <code>5V ≥ 2.0A</code> e un cavo corto.</td>
+            <td><strong><code>SLEWING</code> o LED rosso lampeggiante</strong></td>
+            <td><code>SLEWING</code> è normale mentre muovi il tubo (anti-mosso <code>&gt; 3°/s</code>: fermati 2s). Se il LED rosso lampeggia, usa un power bank <code>5V ≥ 2.0A</code> e cavo corto.</td>
           </tr>
         </tbody>
       </table>
     </div>
     <div class="page-footer">
       <span>StarFinder — Guida Rapida</span>
-      <span class="page-num">15 / 16</span>
+      <span class="page-num">16 / 18</span>
     </div>
   </section>
 
-  <!-- ================= PAGINA 16: SPECIFICHE TECNICHE & SUPPORTO ================= -->
+  <!-- ================= PAGINA 17: SPECIFICHE TECNICHE & SUPPORTO ================= -->
   <section class="page">
     <div class="page-header">
-      <span class="page-kicker">15 · Specifiche</span>
+      <span class="page-kicker">16 · Specifiche</span>
       <span class="page-brand">STARFINDER A6</span>
     </div>
     <div class="page-body">
@@ -576,11 +627,11 @@
           </tr>
           <tr>
             <th>Connettività &amp; Sicurezza</th>
-            <td>Wi-Fi Dual Mode (Hotspot locale + fino a 10 reti memorizzabili) · Crittografia HTTPS con certificato locale (10 anni)</td>
+            <td>Ethernet LAN + Wi-Fi Dual Mode (Hotspot aperto <code>StarFinder-AP</code> + Client) · HTTPS locale (CA 10 anni)</td>
           </tr>
           <tr>
             <th>Interfaccia &amp; Espansioni</th>
-            <td>Web App con modalità Visione Notturna (0% / 50% / 100%) · Predisposizione per moduli esterni USB</td>
+            <td>Web App Visione Notturna (<code>0% / 50% / 100%</code>) · Auto-gating moduli esterni USB (<strong>StarDrive</strong>)</td>
           </tr>
           <tr>
             <th>Alimentazione &amp; Case</th>
@@ -593,12 +644,36 @@
         <strong>Documentazione, Aggiornamenti &amp; Codice Sorgente</strong><br>
         Repository: <code>https://github.com/debartoloa/StarFinder</code><br>
         Primo accesso offline: <code>http://starfinder.local</code> (CA: <code>/cert</code>)<br>
-        Versione manuale: <code>v0.5.18</code> · Licenza Proprietaria (uso personale non commerciale — <code>All Rights Reserved</code>, vedi <code>LICENSE</code> e <code>THIRD_PARTY_NOTICES.md</code>)
+        Versione manuale: <code>v0.5.27</code> · Licenza Proprietaria (uso personale non commerciale — <code>All Rights Reserved</code>, vedi <code>LICENSE</code> e <code>THIRD_PARTY_NOTICES.md</code>)
       </div>
     </div>
     <div class="page-footer">
       <span>StarFinder — Guida Rapida</span>
-      <span class="page-num">16 / 16</span>
+      <span class="page-num">17 / 18</span>
+    </div>
+  </section>
+
+  <!-- ================= PAGINA 18: NOTE DI OSSERVAZIONE ================= -->
+  <section class="page">
+    <div class="page-header">
+      <span class="page-kicker">17 · Diario Campo</span>
+      <span class="page-brand">STARFINDER A6</span>
+    </div>
+    <div class="page-body">
+      <h2>Note di Osservazione</h2>
+
+      <div class="notes-meta-grid">
+        <div class="notes-field">Data / Ora:</div>
+        <div class="notes-field">Sito / Bortle:</div>
+        <div class="notes-field">Seeing / Trasparenza:</div>
+        <div class="notes-field">Ottica FOV (30°/60°/77°):</div>
+      </div>
+
+      <div class="notes-lines" aria-hidden="true"></div>
+    </div>
+    <div class="page-footer">
+      <span>StarFinder — Guida Rapida</span>
+      <span class="page-num">18 / 18</span>
     </div>
   </section>
 

@@ -177,7 +177,7 @@ Tutto il sistema (dipendenze OS, `python3-picamera2`, ESA Tetra3, **entrambi i d
 2. **Collegati dal telefono al Wi-Fi `StarFinder-AP`** (password: **`starfinder123`**).
    *(Se hai installato il Pi tramite Wi-Fi domestico, riavvia il Pi o portalo sul campo affinché l'Hotspot si attivi senza interrompere la tua sessione SSH).*
 3. **Apri [`http://starfinder.local/`](http://starfinder.local/)** (mai `https://` al primo accesso: la PWA verifica automaticamente la Root CA e ti guida su **`http://starfinder.local/cert`** se non è ancora installata).
-   - **Sblocco GPS (Root CA 10 anni):** installa `StarFinderCA.crt` seguendo la pagina guidata **`http://starfinder.local/cert`** (su iPhone: *Impostazioni → Generali → VPN e gestione dispositivi → Installa*, poi *Generali → Info → Attendibilità certificati → Attiva*; su Windows: *Colloca tutti i certificati nel seguente archivio → Autorità di certificazione radice attendibili*). Una volta installata la CA, `http://starfinder.local/` passerà automaticamente a **`https://starfinder.local/`** abilitando GPS e PWA offline senza avvisi.
+   - **Sblocco GPS (Root CA 10 anni + Certificato server 180 giorni):** installa `StarFinderCA.crt` seguendo la pagina guidata **`http://starfinder.local/cert`** (su iPhone: *Impostazioni → Generali → VPN e gestione dispositivi → Installa*, poi *Generali → Info → Attendibilità certificati → Attiva*; su Windows: *Colloca tutti i certificati nel seguente archivio → Autorità di certificazione radice attendibili*). Una volta installata la CA, `http://starfinder.local/` passerà automaticamente a **`https://starfinder.local/`** abilitando GPS e PWA offline senza avvisi. Per compatibilità con i browser moderni (`ERR_CERT_VALIDITY_TOO_LONG`), la Root CA resta decennale invariata mentre il certificato server (`starfinder.local`) ha validità **180 giorni** ed è rinnovato automaticamente tramite `scripts/renew_server_cert.sh` e il timer systemd settimanale `starfinder-cert-renew.timer`.
 
 > Consulta [docs/INSTALL_RASPBERRY_PI.md](docs/INSTALL_RASPBERRY_PI.md) per i dettagli su `systemd`, HTTPS/certificati, diagnostica alimentazione (`vcgencmd get_throttled`) e Captive Portal.  
 > Per la chiavetta **TP-Link TL-WN725N (`0bda:8179`, RTL8188EUS)** in modalità AP su kernel Linux `6.18`, vedi [docs/RTL8188EUS_KERNEL_6_18_DKMS.md](docs/RTL8188EUS_KERNEL_6_18_DKMS.md).
@@ -191,10 +191,11 @@ Puoi aggiornare StarFinder direttamente dallo smartphone nella scheda **Setup �
 ```bash
 ~/StarFinder/check_version.sh
 ~/StarFinder/pi_health_check.sh [--json]
+sudo ~/StarFinder/scripts/renew_server_cert.sh [--check|--force|--install-timer]
 ~/StarFinder/update.sh
 ```
 
-Lo script scarica automaticamente le novità da GitHub (preservando i database stellari `.npz`, la preferenza ottica `camera_profile.json` e il virtualenv), genera eventuali database FOV mancanti (`60°` / `77°`), aggiorna le dipendenze Python modificate, verifica `/etc/sudoers.d/starfinder-net` e riavvia `starfinder.service` su porte `80` e `443`. In alternativa puoi rilanciare direttamente l'installer one-line:
+Lo script scarica automaticamente le novità da GitHub (preservando i database stellari `.npz`, la preferenza ottica `camera_profile.json`, il virtualenv e la `StarFinder Root CA` decennale), genera eventuali database FOV mancanti (`60°` / `77°`), verifica/rinnova il certificato SSL server a **180 giorni** installando il timer settimanale `starfinder-cert-renew.timer`, aggiorna le dipendenze Python modificate, verifica `/etc/sudoers.d/starfinder-net` e riavvia `starfinder.service` su porte `80` e `443`. In alternativa puoi rilanciare direttamente l'installer one-line:
 
 ```bash
 curl -sSL https://raw.githubusercontent.com/debartoloa/StarFinder/main/install.sh | bash

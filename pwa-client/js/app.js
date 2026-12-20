@@ -125,6 +125,11 @@ const state = {
     interfaces: null,
     consecutiveFailures: 0,
     busy: false,
+    bootstrapping: false,
+    bootStatusMessage: '',
+    message: '',
+    savedWifiMode: null,
+    _bootPollTimer: null,
     scannedNetworks: [],
     selectedSsid: '',
     activeTab: 'campo', // 'campo' | 'casa'
@@ -596,7 +601,10 @@ function renderHeaderConnectionStatus() {
 
   let wifiVariant = 'disconnected';
   let wifiLabel = 'Wi-Fi disconnesso';
-  if (effectiveWifiMode === 'AP') {
+  if (net.bootstrapping) {
+    wifiVariant = 'disconnected';
+    wifiLabel = net.bootStatusMessage || 'Ripristino modalità Wi-Fi in corso...';
+  } else if (effectiveWifiMode === 'AP') {
     wifiVariant = 'hotspot';
     wifiLabel = `Hotspot ${wifiSsid} · ${wifiIp || net.apIp || '192.168.4.1'}`;
   } else if (effectiveWifiMode === 'CLIENT') {
@@ -2196,7 +2204,9 @@ function renderNetworkStatus() {
 
   // 2. Card Header Badge
   dom['net-mode-badge'].classList.remove('is-amber');
-  if (net.ethConnected && net.ethIp) {
+  if (net.bootstrapping) {
+    dom['net-mode-badge'].textContent = 'AVVIO WI-FI...';
+  } else if (net.ethConnected && net.ethIp) {
     dom['net-mode-badge'].textContent = 'ETHERNET';
     dom['net-mode-badge'].classList.add('is-amber');
   } else if (net.mode === 'hotspot') {
@@ -2230,11 +2240,13 @@ function renderNetworkStatus() {
   const wifiIpVal = wlanIface?.ip || net.wifiIp || (wifiModeLabel === 'AP' ? net.apIp : '');
   const wifiDriverVal = wlanIface?.driver || net.wifiDriver || '';
   if (dom['net-wifi-badge']) {
-    dom['net-wifi-badge'].textContent = wifiModeLabel;
-    dom['net-wifi-badge'].classList.toggle('is-amber', wifiModeLabel === 'CLIENT');
+    dom['net-wifi-badge'].textContent = net.bootstrapping ? 'AVVIO...' : wifiModeLabel;
+    dom['net-wifi-badge'].classList.toggle('is-amber', !net.bootstrapping && wifiModeLabel === 'CLIENT');
   }
   if (dom['net-wifi-detail']) {
-    if (wifiModeLabel === 'AP') {
+    if (net.bootstrapping) {
+      dom['net-wifi-detail'].textContent = net.bootStatusMessage || 'Ripristino modalità Wi-Fi in corso...';
+    } else if (wifiModeLabel === 'AP') {
       dom['net-wifi-detail'].textContent = `${wifiSsidVal || net.apSsid} · ${wifiIpVal || net.apIp}`;
     } else if (wifiModeLabel === 'CLIENT') {
       dom['net-wifi-detail'].textContent = `${wifiSsidVal || 'Wi-Fi'} · ${wifiIpVal || 'IP...'}`;
@@ -2333,9 +2345,43 @@ async function refreshNetworkStatus({ silent = false } = {}) {
     state.network.lan = data.lan || null;
     state.network.wifi = data.wifi || null;
     state.network.interfaces = data.interfaces || null;
+    state.network.bootstrapping = Boolean(data.bootstrapping);
+    state.network.bootStatusMessage = data.boot_status_message || '';
+    state.network.message = data.message || '';
+    state.network.savedWifiMode = data.saved_wifi_mode || null;
     state.network.consecutiveFailures = 0;
     renderNetworkStatus();
-    if (!silent) {
+
+    if (state.network.bootstrapping) {
+      setNetFeedback(
+        state.network.bootStatusMessage || "Ripristino modalità Wi-Fi all'avvio in corso...",
+        'loading'
+      );
+      setNetworkControlsBusy(true);
+      if (!state.network._bootPollTimer) {
+        state.network._bootPollTimer = setTimeout(() => {
+          state.network._bootPollTimer = null;
+          refreshNetworkStatus({ silent: true });
+        }, 2500);
+      }
+      return;
+    }
+
+    if (state.network._bootPollTimer) {
+      clearTimeout(state.network._bootPollTimer);
+      state.network._bootPollTimer = null;
+    }
+    if (silent && state.network.busy) {
+      setNetworkControlsBusy(false);
+    }
+
+    if (
+      !state.network.error &&
+      state.network.message &&
+      state.network.message.includes("non trovata all'avvio")
+    ) {
+      setNetFeedback(state.network.message, 'info');
+    } else if (!silent) {
       if (state.network.error) {
         setNetFeedback(state.network.error, 'error');
       } else {
@@ -2355,7 +2401,7 @@ async function refreshNetworkStatus({ silent = false } = {}) {
       setNetFeedback(`Impossibile leggere lo stato di rete: ${err.message}`, 'error');
     }
   } finally {
-    if (!silent) {
+    if (!silent && !state.network.bootstrapping) {
       setNetworkControlsBusy(false);
     }
   }

@@ -127,7 +127,7 @@ if [[ -d "${INSTALL_DIR}" ]]; then
   exit 1
 else
   git clone "${REPO_URL}" "${INSTALL_DIR}"
-  chmod +x "${INSTALL_DIR}/update.sh" "${INSTALL_DIR}/install.sh" 2>/dev/null || true
+  chmod +x "${INSTALL_DIR}/update.sh" "${INSTALL_DIR}/install.sh" "${INSTALL_DIR}/scripts/renew_server_cert.sh" 2>/dev/null || true
   ok "Repository clonato in ${INSTALL_DIR}."
 fi
 
@@ -199,38 +199,17 @@ DB_STATUS_FOV60=$([[ -f "${DB_FILE_FOV60}" ]] && echo "fov60 OK" || echo "fov60 
 DB_STATUS_FOV77=$([[ -f "${DB_FILE_FOV77}" ]] && echo "fov77 OK" || echo "fov77 MANCANTE")
 
 # ------------------------------------------------------------------------------
-# 5. Certificato SSL autofirmato (/etc/starfinder/ssl) & servizio systemd (:80 + :443)
+# 5. Root CA (10 anni) + Certificato SSL server (180 gg) & servizio systemd (:80 + :443)
 # ------------------------------------------------------------------------------
-SSL_DIR="/etc/starfinder/ssl"
-SSL_CERT="${SSL_DIR}/cert.pem"
-SSL_KEY="${SSL_DIR}/key.pem"
-
-info "5/7 — Verifica certificato SSL locale (${SSL_DIR}) e servizio systemd (:80 / :443)..."
-sudo mkdir -p "${SSL_DIR}"
-if [[ -f "${SSL_CERT}" && -f "${SSL_KEY}" ]]; then
-  ok "Certificato SSL già presente in ${SSL_DIR}: salto rigenerazione."
-elif command -v openssl >/dev/null 2>&1; then
-  LOCAL_IP_FOR_SAN="$(hostname -I 2>/dev/null | awk '{print $1}')"
-  SAN_LIST="DNS:starfinder.local,DNS:localhost,IP:127.0.0.1,IP:${AP_IP}"
-  if [[ -n "${LOCAL_IP_FOR_SAN}" && "${LOCAL_IP_FOR_SAN}" != "127.0.0.1" && "${LOCAL_IP_FOR_SAN}" != "${AP_IP}" ]]; then
-    SAN_LIST="${SAN_LIST},IP:${LOCAL_IP_FOR_SAN}"
+RENEW_CERT_SCRIPT="${INSTALL_DIR}/scripts/renew_server_cert.sh"
+info "5/7 — Verifica certificato SSL (Root CA 10 anni + server leaf 180 giorni) e servizio systemd (:80 / :443)..."
+if [[ -x "${RENEW_CERT_SCRIPT}" ]] && command -v openssl >/dev/null 2>&1; then
+  sudo "${RENEW_CERT_SCRIPT}" --no-reload || warn "Generazione certificato SSL non riuscita: verifica log e permessi."
+  if command -v systemctl >/dev/null 2>&1 && [[ -d /run/systemd/system ]]; then
+    sudo "${RENEW_CERT_SCRIPT}" --install-timer || warn "Impossibile installare il timer systemd starfinder-cert-renew.timer."
   fi
-  info "Generazione certificato X.509 autofirmato valido 10 anni (SAN: ${SAN_LIST})..."
-  sudo openssl req -x509 -newkey rsa:2048 -nodes \
-    -keyout "${SSL_KEY}" \
-    -out "${SSL_CERT}" \
-    -days 3650 \
-    -subj "/CN=starfinder.local/O=StarFinder" \
-    -addext "subjectAltName=${SAN_LIST}" >/dev/null 2>&1
-  ok "Certificato SSL generato in ${SSL_DIR}."
 else
-  warn "openssl non trovato: salto generazione certificato SSL (HTTPS disabilitato)."
-fi
-if [[ -f "${SSL_CERT}" && -f "${SSL_KEY}" ]]; then
-  sudo chown -R "${CURRENT_USER}:${CURRENT_USER}" "${SSL_DIR}"
-  sudo chmod 755 "${SSL_DIR}"
-  sudo chmod 644 "${SSL_CERT}"
-  sudo chmod 640 "${SSL_KEY}"
+  warn "openssl o ${RENEW_CERT_SCRIPT} non trovato: salto generazione certificato SSL (HTTPS disabilitato)."
 fi
 
 sudo tee "${SERVICE_PATH}" >/dev/null <<EOF

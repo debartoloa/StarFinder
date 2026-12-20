@@ -14,12 +14,14 @@ Wi-Fi network fails (so the user is never locked out of the Raspberry Pi).
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import re
 import shutil
 import socket
 import time
+from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
@@ -227,15 +229,23 @@ class NetworkManagerController:
         ap_ssid: str = "StarFinder-AP",
         ap_ip: str = "192.168.4.1",
         simulate: bool = False,
+        state_file: Optional[Path] = None,
     ) -> None:
         self.repo_root = Path(repo_root).resolve()
         self.ap_ssid = os.environ.get("STARFINDER_AP_SSID", ap_ssid)
         self.ap_ip = ap_ip
         self.simulate = bool(simulate)
+        self.state_file: Path = (
+            Path(state_file)
+            if state_file is not None
+            else (self.repo_root / "pi-server" / "data" / "wifi_mode_state.json")
+        )
 
         self.state: NetworkState = NetworkState.IDLE
         self.last_error: Optional[str] = None
         self.last_message: Optional[str] = None
+        self.bootstrapping: bool = False
+        self.boot_status_message: Optional[str] = None
         self._bg_task: Optional[asyncio.Task] = None
         self._has_nmcli: bool = shutil.which("nmcli") is not None
         self._has_iw: bool = shutil.which("iw") is not None
@@ -254,6 +264,47 @@ class NetworkManagerController:
 
     def _protected_ap_names(self) -> Set[str]:
         return {self.ap_ssid, *PROTECTED_AP_NAMES}
+
+    def load_wifi_mode_state(self) -> Dict[str, Any]:
+        """Load persisted Wi-Fi mode (`AP` or `CLIENT`). Defaults to `AP` on missing/corrupt file."""
+        default_state: Dict[str, Any] = {"mode": "AP", "ssid": None, "updated_at": None}
+        try:
+            if not self.state_file.is_file():
+                return default_state
+            raw = json.loads(self.state_file.read_text(encoding="utf-8"))
+            if not isinstance(raw, dict):
+                return default_state
+            mode = str(raw.get("mode", "")).strip().upper()
+            ssid_raw = raw.get("ssid")
+            ssid = str(ssid_raw).strip() if isinstance(ssid_raw, str) and ssid_raw.strip() else None
+            updated_at = raw.get("updated_at")
+            if mode == "CLIENT" and ssid:
+                return {"mode": "CLIENT", "ssid": ssid, "updated_at": updated_at}
+            if mode == "AP":
+                return {"mode": "AP", "ssid": None, "updated_at": updated_at}
+            return default_state
+        except Exception as exc:
+            logger.warning("Impossibile leggere %s (%s): uso default AP.", self.state_file, exc)
+            return default_state
+
+    def save_wifi_mode_state(self, mode: str, ssid: Optional[str] = None) -> Dict[str, Any]:
+        """Atomically persist last user-selected Wi-Fi mode (`AP` or `CLIENT`)."""
+        norm_ssid = str(ssid).strip() if isinstance(ssid, str) and ssid.strip() else None
+        norm_mode = "CLIENT" if str(mode).strip().upper() == "CLIENT" and norm_ssid else "AP"
+        payload: Dict[str, Any] = {
+            "mode": norm_mode,
+            "ssid": norm_ssid if norm_mode == "CLIENT" else None,
+            "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        }
+        try:
+            self.state_file.parent.mkdir(parents=True, exist_ok=True)
+            tmp_path = self.state_file.with_suffix(self.state_file.suffix + ".tmp")
+            tmp_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            os.replace(tmp_path, self.state_file)
+            logger.info("Stato Wi-Fi persistente salvato: mode=%s ssid=%s (%s)", payload["mode"], payload["ssid"], self.state_file)
+        except Exception as exc:
+            logger.warning("Impossibile salvare lo stato Wi-Fi in %s: %s", self.state_file, exc)
+        return payload
 
     def transition_to(self, next_state: NetworkState, reason: str = "") -> None:
         if self.state != next_state:
@@ -542,6 +593,9 @@ class NetworkManagerController:
                 "known_networks": [p["name"] for p in known_profiles],
                 "hotspot_clients": 0,
                 "supervisor_active": self.supervisor_active,
+                "bootstrapping": self.bootstrapping,
+                "boot_status_message": self.boot_status_message,
+                "saved_wifi_mode": self.load_wifi_mode_state(),
                 "available": self._has_nmcli,
                 "simulated": not self._has_nmcli or self.simulate,
                 "message": self.last_message,
@@ -679,6 +733,9 @@ class NetworkManagerController:
             "known_networks": [p["name"] for p in known_profiles],
             "hotspot_clients": hotspot_clients,
             "supervisor_active": self.supervisor_active,
+            "bootstrapping": self.bootstrapping,
+            "boot_status_message": self.boot_status_message,
+            "saved_wifi_mode": self.load_wifi_mode_state(),
             "available": True,
             "simulated": False,
             "message": self.last_message,
@@ -764,6 +821,7 @@ class NetworkManagerController:
         if not self._has_nmcli or self.simulate:
             self._sim_mode = "client"
             self._sim_ssid = ssid
+            self.save_wifi_mode_state("CLIENT", ssid)
             self.last_message = f"Connesso a {ssid} (IP: {self._sim_ip})."
             self.transition_to(NetworkState.CLIENT, f"simulated connect {ssid}")
             return {
@@ -1014,7 +1072,15 @@ class NetworkManagerController:
         wait_seconds: float = 15.0,
         poll_interval: float = 1.5,
     ) -> str:
-        """Boot policy: ALWAYS start in open Hotspot mode (`StarFinder-AP`)."""
+        """
+        Boot policy: restore the last user-selected Wi-Fi mode (`AP` or `CLIENT`) on `wlan0` only.
+          - If saved mode is `AP` (or missing/corrupt): ensure open Hotspot (`StarFinder-AP`) is active.
+          - If saved mode is `CLIENT` with a saved NetworkManager profile: attempt connection with
+            `ip addr flush`, `mtu 1500`, and timeout >= 55s (`nmcli --wait 50`).
+          - If the saved `CLIENT` SSID is unreachable or missing: fall back safely to `StarFinder-AP`
+            WITHOUT overwriting the persisted state file (so the next reboot at home retries `CLIENT`).
+          - Never touches `eth0`.
+        """
         if not self._has_nmcli or self.simulate:
             return "simulated"
 
@@ -1022,44 +1088,136 @@ class NetworkManagerController:
         if self.state in (NetworkState.CONNECTING, NetworkState.UPDATING):
             return "aborted"
 
-        # Wait briefly if the USB Wi-Fi dongle is still enumerating at boot
-        deadline = time.monotonic() + min(max(0.0, float(wait_seconds)), 8.0)
-        has_wifi_device = False
-        dev_state = "none"
-        con_name = ""
-        while True:
-            if self.state in (NetworkState.CONNECTING, NetworkState.UPDATING):
-                return "aborted"
-            has_wifi_device, dev_state, con_name = await self._get_wifi_dev_state()
-            if has_wifi_device and dev_state != "unavailable":
-                break
-            if time.monotonic() >= deadline:
-                break
-            await asyncio.sleep(min(poll_interval, 1.0))
+        async with self._switch_lock:
+            self.bootstrapping = True
+            self.boot_status_message = "Verifica interfaccia Wi-Fi all'avvio..."
+            try:
+                # Wait briefly if the USB Wi-Fi dongle is still enumerating at boot
+                deadline = time.monotonic() + min(max(0.0, float(wait_seconds)), 8.0)
+                has_wifi_device = False
+                dev_state = "none"
+                con_name = ""
+                while True:
+                    has_wifi_device, dev_state, con_name = await self._get_wifi_dev_state()
+                    if has_wifi_device and dev_state != "unavailable":
+                        break
+                    if time.monotonic() >= deadline:
+                        break
+                    await asyncio.sleep(min(poll_interval, 1.0))
 
-        if not has_wifi_device:
-            logger.info("Boot Hotspot: nessuna interfaccia Wi-Fi rilevata, salto attivazione hotspot.")
-            return "no_wifi"
+                if not has_wifi_device:
+                    logger.info("Boot Wi-Fi: nessuna interfaccia Wi-Fi rilevata, salto bootstrap.")
+                    return "no_wifi"
 
-        if dev_state == "connected" and con_name in self._protected_ap_names():
-            self.transition_to(NetworkState.HOTSPOT, f"boot hotspot={con_name}")
-            self.last_message = f"Hotspot {self.ap_ssid} attivo — rete aperta (nessuna password)."
-            logger.info("Boot Hotspot: hotspot '%s' già attivo.", con_name)
-            return "hotspot"
+                saved = self.load_wifi_mode_state()
+                saved_mode = saved.get("mode", "AP")
+                target_ssid = saved.get("ssid")
 
-        logger.info(
-            "Boot Hotspot: attivo immediatamente %s (%s) — rete aperta.",
-            self.ap_ssid,
-            self.ap_ip,
-        )
-        ok = await self._activate_hotspot_now()
-        if ok:
-            self.last_message = f"Hotspot {self.ap_ssid} attivo — rete aperta (nessuna password)."
-            return "hotspot"
+                if saved_mode == "CLIENT" and target_ssid:
+                    self.boot_status_message = f"Ripristino Wi-Fi Client '{target_ssid}' all'avvio..."
+                    self.transition_to(NetworkState.CONNECTING, f"boot restore client={target_ssid}")
 
-        self.last_error = f"Impossibile attivare automaticamente l'hotspot {self.ap_ssid} al boot."
-        self.transition_to(NetworkState.ERROR, "boot hotspot activation failed")
-        return "error"
+                    # Check if already connected to target SSID
+                    already_connected, active_con = await self._check_wlan0_connected_to_ssid(target_ssid)
+                    if already_connected:
+                        target_prof = active_con or target_ssid
+                        await self._configure_client_profile_priority(target_prof, priority=0, autoconnect=False)
+                        await self._sanitize_client_profile_ipv4(target_prof)
+                        self.last_error = None
+                        self.last_message = f"Connesso a {target_ssid}."
+                        self.transition_to(NetworkState.CLIENT, f"boot already connected={target_ssid}")
+                        return "client"
+
+                    # Look up matching saved NetworkManager profile
+                    known_profiles = await self.get_known_wifi_profiles()
+                    matched_profile: Optional[Dict[str, Any]] = None
+                    for prof in known_profiles:
+                        pname = str(prof.get("name", "")).strip()
+                        inferred = _infer_ssid_from_con_name(pname)
+                        if pname == target_ssid or inferred == target_ssid or pname.startswith(f"{target_ssid} "):
+                            matched_profile = prof
+                            break
+
+                    if matched_profile is not None:
+                        prof_ident = str(matched_profile.get("uuid") or matched_profile["name"]).strip()
+                        wifi_dev, _, active_wifi_con, _, _ = await self._detect_interfaces()
+                        wifi_iface = wifi_dev or "wlan0"
+
+                        # Bring down ANY active connection on wlan0 only (never touch eth0)
+                        cons_to_down = [self.ap_ssid]
+                        if active_wifi_con and active_wifi_con not in cons_to_down:
+                            cons_to_down.insert(0, active_wifi_con)
+                        for c_down in cons_to_down:
+                            await self._run_cmd(["nmcli", "connection", "down", c_down], timeout=6.0, use_sudo=True)
+
+                        await self._reset_wifi_interface_for_sta(wifi_iface)
+                        await asyncio.sleep(0.8)
+                        await self._run_cmd(["nmcli", "device", "wifi", "rescan"], timeout=5.0, use_sudo=True)
+                        await asyncio.sleep(0.5)
+
+                        t_start = time.monotonic()
+                        timeout_s = 55.0
+                        cmd = ["nmcli", "--wait", "50", "connection", "up", prof_ident]
+                        rc, _, _ = await self._run_cmd(cmd, timeout=timeout_s, use_sudo=True)
+
+                        is_connected, active_con = await self._check_wlan0_connected_to_ssid(target_ssid)
+                        if not is_connected and rc == 0:
+                            up_deadline = t_start + timeout_s
+                            while time.monotonic() < up_deadline:
+                                await asyncio.sleep(1.0)
+                                is_connected, active_con = await self._check_wlan0_connected_to_ssid(target_ssid)
+                                if is_connected:
+                                    break
+
+                        if is_connected:
+                            target_prof = active_con or matched_profile["name"]
+                            await self._configure_client_profile_priority(target_prof, priority=0, autoconnect=False)
+                            await self._sanitize_client_profile_ipv4(target_prof)
+                            ip_addr = (await self._get_iface_ipv4(wifi_iface)) or self._detect_local_ip_sync()
+                            self.last_error = None
+                            self.last_message = f"Connesso a {target_ssid} (ripristinato all'avvio, IP: {ip_addr})."
+                            self.transition_to(NetworkState.CLIENT, f"boot restored {target_ssid}")
+                            return "client"
+
+                    # Safety fallback to StarFinder-AP WITHOUT overwriting persisted CLIENT state
+                    fallback_msg = f"Rete '{target_ssid}' non trovata all'avvio: attivato Hotspot {self.ap_ssid}."
+                    logger.warning("Boot Wi-Fi: %s", fallback_msg)
+                    self.boot_status_message = f"Rete '{target_ssid}' non trovata: attivazione Hotspot {self.ap_ssid}..."
+                    self.last_error = None
+                    self.last_message = fallback_msg
+                    self.transition_to(NetworkState.RECOVERY, f"boot client fallback={target_ssid}")
+                    ok = await self._activate_hotspot_now(clear_error=False)
+                    if ok:
+                        self.last_message = fallback_msg
+                        return "hotspot"
+                    self.last_error = f"Impossibile attivare automaticamente l'hotspot {self.ap_ssid} dopo fallback da '{target_ssid}'."
+                    self.transition_to(NetworkState.ERROR, "boot hotspot fallback failed")
+                    return "error"
+
+                # Default / saved AP mode
+                self.boot_status_message = f"Avvio Hotspot {self.ap_ssid}..."
+                if dev_state == "connected" and con_name in self._protected_ap_names():
+                    self.transition_to(NetworkState.HOTSPOT, f"boot hotspot={con_name}")
+                    self.last_message = f"Hotspot {self.ap_ssid} attivo — rete aperta (nessuna password)."
+                    logger.info("Boot Hotspot: hotspot '%s' già attivo.", con_name)
+                    return "hotspot"
+
+                logger.info(
+                    "Boot Hotspot: attivo immediatamente %s (%s) — rete aperta.",
+                    self.ap_ssid,
+                    self.ap_ip,
+                )
+                ok = await self._activate_hotspot_now()
+                if ok:
+                    self.last_message = f"Hotspot {self.ap_ssid} attivo — rete aperta (nessuna password)."
+                    return "hotspot"
+
+                self.last_error = f"Impossibile attivare automaticamente l'hotspot {self.ap_ssid} al boot."
+                self.transition_to(NetworkState.ERROR, "boot hotspot activation failed")
+                return "error"
+            finally:
+                self.bootstrapping = False
+                self.boot_status_message = None
 
     async def _configure_client_profile_priority(
         self,
@@ -1277,6 +1435,7 @@ class NetworkManagerController:
                     await self._configure_client_profile_priority(target_prof, priority=0, autoconnect=False)
                     await self._sanitize_client_profile_ipv4(target_prof)
                     ip_addr = (await self._get_iface_ipv4(wifi_iface)) or self._detect_local_ip_sync()
+                    self.save_wifi_mode_state("CLIENT", ssid)
                     self.last_error = None
                     self.last_message = f"Connesso a {ssid} (IP: {ip_addr})."
                     self.transition_to(NetworkState.CLIENT, f"connected to {ssid}")
@@ -1293,6 +1452,7 @@ class NetworkManagerController:
                     await self._configure_client_profile_priority(target_prof, priority=0, autoconnect=False)
                     await self._sanitize_client_profile_ipv4(target_prof)
                     ip_addr = (await self._get_iface_ipv4(wifi_iface)) or self._detect_local_ip_sync()
+                    self.save_wifi_mode_state("CLIENT", ssid)
                     self.last_error = None
                     self.last_message = f"Connesso a {ssid} (IP: {ip_addr})."
                     self.transition_to(NetworkState.CLIENT, f"connected to {ssid}")
@@ -1305,6 +1465,7 @@ class NetworkManagerController:
                 logger.warning("%s", self.last_error)
                 self.transition_to(NetworkState.RECOVERY, "fallback to hotspot")
                 ok = await self._activate_hotspot_now(clear_error=False)
+                self.save_wifi_mode_state("AP", None)
                 if not ok:
                     self.transition_to(NetworkState.ERROR, "failed to restore hotspot")
 
@@ -1325,6 +1486,7 @@ class NetworkManagerController:
         if not self._has_nmcli or self.simulate:
             self._sim_mode = "hotspot"
             self._sim_ssid = self.ap_ssid
+            self.save_wifi_mode_state("AP", None)
             self.transition_to(NetworkState.HOTSPOT, "simulated hotspot")
             return {
                 "ok": True,
@@ -1341,7 +1503,9 @@ class NetworkManagerController:
             async with self._switch_lock:
                 await asyncio.sleep(0.8)
                 ok = await self._activate_hotspot_now()
-                if not ok and self.state != NetworkState.ERROR:
+                if ok:
+                    self.save_wifi_mode_state("AP", None)
+                elif self.state != NetworkState.ERROR:
                     if not self.last_error:
                         self.last_error = f"Impossibile attivare Hotspot {self.ap_ssid}."
                     self.transition_to(NetworkState.ERROR, "hotspot switch failed")

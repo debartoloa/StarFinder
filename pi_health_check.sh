@@ -56,6 +56,13 @@ NET_JSON_ITEMS=()
 SVC_JSON_ITEMS=()
 DNSMASQ_STATUS="unknown"
 
+SSL_CHECK_PATH=""
+SSL_CHECK_STATUS="missing"
+SSL_CHECK_ISSUER=""
+SSL_CHECK_TOTAL_DAYS=""
+SSL_CHECK_REMAINING_DAYS=""
+SSL_CHECK_NOT_AFTER=""
+
 log_ok()   { [[ "${JSON_MODE}" -eq 0 ]] && echo -e "  ${GREEN}[OK]${NC}   $*"; }
 log_warn() { WARNINGS=$((WARNINGS + 1)); [[ "${JSON_MODE}" -eq 0 ]] && echo -e "  ${YELLOW}[WARN]${NC} $*"; }
 log_err()  { ERRORS=$((ERRORS + 1)); [[ "${JSON_MODE}" -eq 0 ]] && echo -e "  ${RED}[ERR]${NC}  $*"; }
@@ -370,14 +377,100 @@ else
 fi
 
 # ------------------------------------------------------------------------------
+# 6. Certificato SSL Server (durata <= 200 gg e scadenza > 120 gg)
+# ------------------------------------------------------------------------------
+section "6. Certificato SSL Server"
+
+if [[ -n "${SSL_CERT_PATH:-}" ]]; then
+  SSL_CHECK_PATH="${SSL_CERT_PATH}"
+elif [[ -f "/etc/ssl/starfinder/fullchain.pem" ]]; then
+  SSL_CHECK_PATH="/etc/ssl/starfinder/fullchain.pem"
+elif [[ -f "/etc/starfinder/ssl/cert.pem" ]]; then
+  SSL_CHECK_PATH="/etc/starfinder/ssl/cert.pem"
+fi
+
+ssl_date_to_epoch() {
+  local raw="$1"
+  local epoch=""
+  if epoch="$(date -u -d "${raw}" +%s 2>/dev/null)" && [[ "${epoch}" =~ ^[0-9]+$ ]]; then
+    printf '%s' "${epoch}"
+    return 0
+  fi
+  if command -v python3 >/dev/null 2>&1; then
+    python3 - "${raw}" <<'PYEOF'
+import sys
+from datetime import datetime, timezone
+s = sys.argv[1].strip()
+for fmt in ("%b %d %H:%M:%S %Y %Z", "%b %d %H:%M:%S %Y"):
+    try:
+        dt = datetime.strptime(s, fmt)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        print(int(dt.timestamp()))
+        sys.exit(0)
+    except ValueError:
+        pass
+sys.exit(1)
+PYEOF
+    return $?
+  fi
+  return 1
+}
+
+if [[ -z "${SSL_CHECK_PATH}" || ! -f "${SSL_CHECK_PATH}" ]]; then
+  SSL_CHECK_STATUS="missing"
+  log_warn "Nessun certificato SSL server trovato (/etc/ssl/starfinder/fullchain.pem o /etc/starfinder/ssl/cert.pem)"
+elif ! command -v openssl >/dev/null 2>&1; then
+  SSL_CHECK_STATUS="unavailable"
+  log_warn "openssl non disponibile: impossibile verificare ${SSL_CHECK_PATH}"
+else
+  SSL_META="$(openssl x509 -in "${SSL_CHECK_PATH}" -noout -startdate -enddate -issuer 2>/dev/null || true)"
+  SSL_NOT_BEFORE="$(printf '%s\n' "${SSL_META}" | sed -n 's/^notBefore=//p' | head -n1)"
+  SSL_CHECK_NOT_AFTER="$(printf '%s\n' "${SSL_META}" | sed -n 's/^notAfter=//p' | head -n1)"
+  SSL_CHECK_ISSUER="$(printf '%s\n' "${SSL_META}" | sed -n 's/^issuer=//p' | head -n1 | sed 's/^[[:space:]]*//')"
+
+  if [[ -z "${SSL_NOT_BEFORE}" || -z "${SSL_CHECK_NOT_AFTER}" ]]; then
+    SSL_CHECK_STATUS="error"
+    log_err "Impossibile leggere le date del certificato SSL: ${SSL_CHECK_PATH}"
+  elif NB_EP="$(ssl_date_to_epoch "${SSL_NOT_BEFORE}")" && NA_EP="$(ssl_date_to_epoch "${SSL_CHECK_NOT_AFTER}")"; then
+    NOW_EP="$(date -u +%s)"
+    SSL_CHECK_TOTAL_DAYS=$(( (NA_EP - NB_EP + 43200) / 86400 ))
+    SSL_CHECK_REMAINING_DAYS=$(( (NA_EP - NOW_EP) / 86400 ))
+
+    if (( SSL_CHECK_REMAINING_DAYS <= 0 )); then
+      SSL_CHECK_STATUS="error"
+      log_err "Certificato SSL SCADUTO (${SSL_CHECK_REMAINING_DAYS} gg) — ${SSL_CHECK_PATH} (esegui: sudo ~/StarFinder/scripts/renew_server_cert.sh)"
+    elif (( SSL_CHECK_TOTAL_DAYS > 200 )); then
+      SSL_CHECK_STATUS="warn"
+      log_warn "Validità totale troppo lunga (${SSL_CHECK_TOTAL_DAYS} gg > 200 gg, rischio ERR_CERT_VALIDITY_TOO_LONG) — ${SSL_CHECK_PATH} (esegui: sudo ~/StarFinder/scripts/renew_server_cert.sh)"
+    elif (( SSL_CHECK_REMAINING_DAYS <= 120 )); then
+      SSL_CHECK_STATUS="warn"
+      log_warn "Certificato SSL in scadenza tra ${SSL_CHECK_REMAINING_DAYS} gg (${SSL_CHECK_NOT_AFTER}) — ${SSL_CHECK_PATH}"
+    else
+      SSL_CHECK_STATUS="ok"
+      log_ok "${SSL_CHECK_PATH}: residui ${SSL_CHECK_REMAINING_DAYS} gg / durata totale ${SSL_CHECK_TOTAL_DAYS} gg | issuer: ${SSL_CHECK_ISSUER}"
+    fi
+  else
+    SSL_CHECK_STATUS="warn"
+    log_warn "Impossibile calcolare i giorni residui di ${SSL_CHECK_PATH} (scadenza: ${SSL_CHECK_NOT_AFTER})"
+  fi
+fi
+
+# ------------------------------------------------------------------------------
 # Riepilogo / Output JSON
 # ------------------------------------------------------------------------------
 EXIT_CODE=0
 (( WARNINGS > 0 || ERRORS > 0 )) && EXIT_CODE=1
 
 if [[ "${JSON_MODE}" -eq 1 ]]; then
+  SF_SSL_PATH="${SSL_CHECK_PATH}" \
+  SF_SSL_STATUS="${SSL_CHECK_STATUS}" \
+  SF_SSL_ISSUER="${SSL_CHECK_ISSUER}" \
+  SF_SSL_TOTAL_DAYS="${SSL_CHECK_TOTAL_DAYS}" \
+  SF_SSL_REMAINING_DAYS="${SSL_CHECK_REMAINING_DAYS}" \
+  SF_SSL_NOT_AFTER="${SSL_CHECK_NOT_AFTER}" \
   python3 - <<PYEOF
-import json
+import json, os
 
 throttle_active = $(printf '%s\n' "${THROTTLE_ACTIVE[@]-}" | python3 -c 'import sys,json; print(json.dumps([l.strip() for l in sys.stdin if l.strip()]))')
 throttle_history = $(printf '%s\n' "${THROTTLE_HISTORY[@]-}" | python3 -c 'import sys,json; print(json.dumps([l.strip() for l in sys.stdin if l.strip()]))')
@@ -409,6 +502,12 @@ for item in svc_raw:
             "enabled": parts[2],
         }
 
+def _opt_int(val):
+    try:
+        return int(val)
+    except (TypeError, ValueError):
+        return None
+
 payload = {
     "ok": ${EXIT_CODE} == 0,
     "warnings": ${WARNINGS},
@@ -433,6 +532,14 @@ payload = {
     "interfaces": interfaces,
     "services": services,
     "system_dnsmasq": "${DNSMASQ_STATUS}",
+    "ssl": {
+        "path": os.environ.get("SF_SSL_PATH", ""),
+        "status": os.environ.get("SF_SSL_STATUS", ""),
+        "issuer": os.environ.get("SF_SSL_ISSUER", ""),
+        "total_days": _opt_int(os.environ.get("SF_SSL_TOTAL_DAYS", "")),
+        "remaining_days": _opt_int(os.environ.get("SF_SSL_REMAINING_DAYS", "")),
+        "not_after": os.environ.get("SF_SSL_NOT_AFTER", ""),
+    },
 }
 print(json.dumps(payload, ensure_ascii=False, indent=2))
 PYEOF

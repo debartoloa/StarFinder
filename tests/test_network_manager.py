@@ -21,6 +21,7 @@ import argparse
 import asyncio
 import json
 import sys
+import tempfile
 import urllib.request
 from pathlib import Path
 
@@ -559,6 +560,135 @@ async def test_dual_interface_lock_and_transitions() -> None:
     print("[OK] Dual-interface status, lock anti-race, switch Client A->B->AP e watchdog verificati.")
 
 
+async def test_persistent_wifi_mode_and_boot_restore() -> None:
+    import network_manager as nm_mod
+
+    orig_which = nm_mod.shutil.which
+    nm_mod.shutil.which = lambda name: "/sbin/ip" if name == "ip" else orig_which(name)
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            state_file = Path(td) / "wifi_mode_state.json"
+
+            # 1. Corrupt / missing JSON defaults to AP
+            nm_missing = NetworkManagerController(REPO_ROOT, simulate=False, state_file=state_file)
+            assert nm_missing.load_wifi_mode_state()["mode"] == "AP"
+            state_file.write_text("{corrupt json", encoding="utf-8")
+            assert nm_missing.load_wifi_mode_state() == {"mode": "AP", "ssid": None, "updated_at": None}
+
+            # 2. Successful manual CLIENT switch persists CLIENT + SSID, then reboot restores CLIENT (never touches eth0)
+            nm1 = NetworkManagerController(REPO_ROOT, simulate=False, state_file=state_file)
+            nm1._has_nmcli = True
+            connected_state = {"ssid": "StarFinder-AP", "is_ap": True}
+
+            async def fake_connect_ok(args, timeout=10.0, use_sudo=False):
+                if args[:4] == ["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION"]:
+                    con = connected_state["ssid"]
+                    return (0, f"wlan0:wifi:connected:{con}\neth0:ethernet:connected:Wired connection 1", "")
+                if args[:4] == ["nmcli", "-t", "-f", "TYPE,STATE,CONNECTION"]:
+                    return (0, f"wifi:connected:{connected_state['ssid']}\nethernet:connected:Wired connection 1", "")
+                if args[:3] == ["nmcli", "--wait", "50"] and "connect" in args:
+                    connected_state["ssid"] = "Casa-WiFi"
+                    connected_state["is_ap"] = False
+                    return (0, "Device 'wlan0' successfully activated", "")
+                if args[:4] == ["ip", "-4", "-o", "addr"]:
+                    return (0, "2: wlan0 inet 192.168.1.50/24 brd 192.168.1.255 scope global wlan0", "")
+                return (0, "", "")
+
+            nm1._run_cmd = fake_connect_ok
+            await nm1._connect_with_fallback("Casa-WiFi", "secret123", timeout_s=55.0)
+            saved = nm1.load_wifi_mode_state()
+            assert saved["mode"] == "CLIENT" and saved["ssid"] == "Casa-WiFi" and saved["updated_at"], saved
+
+            # Reboot with new controller instance
+            nm2 = NetworkManagerController(REPO_ROOT, simulate=False, state_file=state_file)
+            nm2._has_nmcli = True
+            boot_cmds = []
+            boot_connected = {"ssid": "StarFinder-AP"}
+
+            async def fake_boot_restore_ok(args, timeout=10.0, use_sudo=False):
+                boot_cmds.append(args)
+                if args[:4] == ["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION"]:
+                    return (0, f"wlan0:wifi:connected:{boot_connected['ssid']}\neth0:ethernet:connected:Wired connection 1", "")
+                if args[:4] == ["nmcli", "-t", "-f", "TYPE,STATE,CONNECTION"]:
+                    return (0, f"wifi:connected:{boot_connected['ssid']}", "")
+                if args[:4] == ["nmcli", "-t", "-f", "NAME,TYPE,TIMESTAMP,UUID"]:
+                    return (0, "Casa-WiFi:802-11-wireless:1733600000:uuid-casa-1", "")
+                if args[:4] == ["nmcli", "--wait", "50", "connection"] and args[4] == "up":
+                    boot_connected["ssid"] = "Casa-WiFi"
+                    return (0, "Connection successfully activated", "")
+                if args[:4] == ["ip", "-4", "-o", "addr"]:
+                    return (0, "2: wlan0 inet 192.168.1.50/24 scope global wlan0", "")
+                return (0, "", "")
+
+            nm2._run_cmd = fake_boot_restore_ok
+            outcome = await nm2.ensure_boot_connectivity(wait_seconds=0.1, poll_interval=0.02)
+            assert outcome == "client", f"Atteso 'client', ottenuto {outcome!r}"
+            assert nm2.bootstrapping is False
+            assert any(c == ["ip", "addr", "flush", "dev", "wlan0"] for c in boot_cmds), boot_cmds
+            assert any(c == ["ip", "link", "set", "dev", "wlan0", "mtu", "1500"] for c in boot_cmds), boot_cmds
+            assert any(c[:5] == ["nmcli", "--wait", "50", "connection", "up"] and c[5] == "uuid-casa-1" for c in boot_cmds), boot_cmds
+            # Verify eth0 was never flushed/downed/modified
+            assert not any("eth0" in " ".join(c) and c[0] in ("ip", "nmcli") and ("flush" in c or "down" in c or "modify" in c) for c in boot_cmds), boot_cmds
+
+            # 3. Saved CLIENT unreachable at boot -> fallback to AP WITHOUT overwriting saved CLIENT state
+            nm3 = NetworkManagerController(REPO_ROOT, simulate=False, state_file=state_file)
+            nm3._has_nmcli = True
+            fb_connected = {"ssid": "", "state": "disconnected"}
+
+            async def fake_boot_unreachable(args, timeout=10.0, use_sudo=False):
+                if args[:4] == ["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION"]:
+                    return (0, f"wlan0:wifi:{fb_connected['state']}:{fb_connected['ssid']}", "")
+                if args[:4] == ["nmcli", "-t", "-f", "TYPE,STATE,CONNECTION"]:
+                    return (0, f"wifi:{fb_connected['state']}:{fb_connected['ssid']}", "")
+                if args[:4] == ["nmcli", "-t", "-f", "NAME,TYPE,TIMESTAMP,UUID"]:
+                    return (0, "Casa-WiFi:802-11-wireless:1733600000:uuid-casa-1", "")
+                if args[:4] == ["nmcli", "--wait", "50", "connection"] and args[4] == "up":
+                    return (4, "", "Error: Connection activation failed: The Wi-Fi network could not be found.")
+                if args[:3] == ["nmcli", "connection", "up"] and args[3] == "StarFinder-AP":
+                    fb_connected["ssid"] = "StarFinder-AP"
+                    fb_connected["state"] = "connected"
+                    return (0, "ok", "")
+                return (0, "", "")
+
+            nm3._run_cmd = fake_boot_unreachable
+            outcome_fb = await nm3.ensure_boot_connectivity(wait_seconds=0.1, poll_interval=0.02)
+            assert outcome_fb == "hotspot", f"Atteso fallback 'hotspot', ottenuto {outcome_fb!r}"
+            assert "Rete 'Casa-WiFi' non trovata all'avvio" in (nm3.last_message or ""), nm3.last_message
+            # Persisted state MUST remain CLIENT/Casa-WiFi
+            still_saved = nm3.load_wifi_mode_state()
+            assert still_saved["mode"] == "CLIENT" and still_saved["ssid"] == "Casa-WiFi", still_saved
+
+            # 4. Failed manual CLIENT switch falls back to AP AND overwrites state to AP
+            nm4 = NetworkManagerController(REPO_ROOT, simulate=False, state_file=state_file)
+            nm4._has_nmcli = True
+
+            async def fake_manual_fail(args, timeout=10.0, use_sudo=False):
+                if args[:4] == ["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION"]:
+                    return (0, "wlan0:wifi:connected:StarFinder-AP", "")
+                if args[:4] == ["nmcli", "-t", "-f", "TYPE,STATE,CONNECTION"]:
+                    return (0, "wifi:connected:StarFinder-AP", "")
+                if args[:3] == ["nmcli", "--wait", "50"]:
+                    return (4, "", "Error: No network with SSID 'BadNet' found.")
+                if args[:3] == ["nmcli", "connection", "up"] and args[3] == "StarFinder-AP":
+                    return (0, "ok", "")
+                return (0, "", "")
+
+            nm4._run_cmd = fake_manual_fail
+            await nm4._connect_with_fallback("BadNet", "wrongpass", timeout_s=55.0)
+            after_fail = nm4.load_wifi_mode_state()
+            assert after_fail["mode"] == "AP" and after_fail["ssid"] is None, after_fail
+
+            # 5. Simulated manual AP switch persists AP and boot restores AP
+            nm5 = NetworkManagerController(REPO_ROOT, simulate=True, state_file=state_file)
+            nm5.save_wifi_mode_state("CLIENT", "TempNet")
+            await nm5.request_hotspot_mode()
+            assert nm5.load_wifi_mode_state()["mode"] == "AP"
+            assert nm5.load_wifi_mode_state()["ssid"] is None
+    finally:
+        nm_mod.shutil.which = orig_which
+    print("[OK] Persistenza modalità Wi-Fi (AP/CLIENT), ripristino al boot e fallback sicuro verificati.")
+
+
 def check_live_network_status(host: str, port: int) -> None:
     url = f"http://{host}:{port}/api/network/status"
     with urllib.request.urlopen(url, timeout=4) as resp:
@@ -594,6 +724,7 @@ def main() -> int:
         asyncio.run(test_ethernet_and_hotspot_simultaneous_status())
         asyncio.run(test_enforce_limit_no_autoconnect_and_open_ap_profile())
         asyncio.run(test_dual_interface_lock_and_transitions())
+        asyncio.run(test_persistent_wifi_mode_and_boot_restore())
         if not args.unit_only:
             check_live_network_status(args.host, args.port)
     except Exception as exc:

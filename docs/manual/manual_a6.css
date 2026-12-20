@@ -1,5 +1,5 @@
 /* ==========================================================================
-   StarFinder — Manuale Tascabile A6 Print-Ready (105mm x 148mm, 12 pagine)
+   StarFinder — Manuale Tascabile A6 Print-Ready (105mm x 148mm, pagine libere)
    Tipografia: Space Grotesk (titoli), Inter (corpo 8.5pt / 1.35), JetBrains Mono
    Palette: Bianco opaco #FFFFFF, Antracite #111827, Rosso Astronomico #B91C1C
    ========================================================================== */
@@ -526,4 +526,60 @@ tbody tr:nth-child(even) {
   border: 0.25mm solid var(--accent-red-border);
   background: var(--accent-red-soft);
   color: var(--accent-red);
+}
+
+/* Dual-interface network boxes & observation notes */
+.net-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2.2mm;
+}
+
+.net-card {
+  border: 0.25mm solid var(--border-light);
+  border-top: 0.9mm solid var(--ink-primary);
+  border-radius: 1.2mm;
+  padding: 1.8mm 2mm;
+  background: var(--surface-tint);
+  font-size: 7pt;
+  line-height: 1.28;
+}
+
+.net-card-wifi {
+  border-top-color: var(--accent-red);
+}
+
+.net-card strong {
+  font-family: var(--font-display);
+  font-size: 7.6pt;
+  color: var(--ink-primary);
+  display: block;
+  margin-bottom: 0.6mm;
+}
+
+.notes-meta-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.8mm 2.4mm;
+  margin-bottom: 1.5mm;
+}
+
+.notes-field {
+  border-bottom: 0.25mm solid var(--ink-muted);
+  padding-bottom: 0.6mm;
+  font-size: 6.8pt;
+  color: var(--ink-muted);
+}
+
+.notes-lines {
+  flex: 1 1 auto;
+  min-height: 75mm;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 6.7mm,
+    #d1d5db 6.7mm,
+    #d1d5db 7mm
+  );
+  border-top: 0.25mm solid #d1d5db;
 }

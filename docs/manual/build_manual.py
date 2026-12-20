@@ -3,10 +3,11 @@
 StarFinder A6 Pocket Manual Builder (Zero-Dependency Pure Python).
 
 1. Generates ISO/IEC 18004 scannable QR codes in pure vector SVG:
-   - docs/manual/assets/qr_wifi.svg  (WIFI:T:WPA;S:StarFinder-AP;P:starfinder123;;)
+   - docs/manual/assets/qr_wifi.svg  (WIFI:T:nopass;S:StarFinder-AP;;)
    - docs/manual/assets/qr_pwa.svg   (http://starfinder.local)
 2. Builds `docs/manual/manual_a6_booklet_a4.html` with 4-up A4 Portrait saddle-stitch
-   booklet imposition (4 duplex A4 sheets -> 2 complete 16-page A6 booklets per print).
+   booklet imposition (accepts any page count N >= 1; automatically pads with clean
+   blank notes pages to the next multiple of 4 for duplex A4 printing).
 
 Usage:
     python docs/manual/build_manual.py
@@ -314,16 +315,41 @@ def write_qr_svg(text: str, out_path: Path, fg: str = "#111827", bg: str = "#FFF
 
 
 # ---------------------------------------------------------------------------
-# 4-Up A4 Portrait Booklet Imposition Builder (12 A6 pages -> 3 duplex A4 sheets)
+# 4-Up A4 Portrait Booklet Imposition Builder (free page count N -> padded to 4k)
 # ---------------------------------------------------------------------------
 
-def build_a4_booklet(manual_html_path: Path, booklet_html_path: Path) -> int:
+def _make_blank_notes_page(page_num: int, total_num: int) -> str:
+    return (
+        f'<section class="page">\n'
+        f'    <div class="page-header">\n'
+        f'      <span class="page-kicker">Note</span>\n'
+        f'      <span class="page-brand">STARFINDER A6</span>\n'
+        f'    </div>\n'
+        f'    <div class="page-body">\n'
+        f'      <h2>Note di Osservazione</h2>\n'
+        f'      <div class="notes-lines" aria-hidden="true"></div>\n'
+        f'    </div>\n'
+        f'    <div class="page-footer">\n'
+        f'      <span>StarFinder — Guida Rapida</span>\n'
+        f'      <span class="page-num">{page_num} / {total_num}</span>\n'
+        f'    </div>\n'
+        f'  </section>'
+    )
+
+
+def build_a4_booklet(manual_html_path: Path, booklet_html_path: Path) -> Tuple[int, int, int]:
     html = manual_html_path.read_text(encoding="utf-8")
-    # Extract all <section class="page ...">...</section> blocks in order (1..N, N multiple of 4)
+    # Extract all <section class="page ...">...</section> blocks in order (any N >= 1)
     pages = re.findall(r'<section class="page\b[^>]*>.*?</section>', html, flags=re.DOTALL)
+    raw_n = len(pages)
+    if raw_n < 1:
+        raise RuntimeError(f"Nessuna pagina A6 (<section class=\"page\">) trovata in {manual_html_path.name}.")
+
+    pad = (4 - (raw_n % 4)) % 4
+    total_n = raw_n + pad
+    for i in range(pad):
+        pages.append(_make_blank_notes_page(raw_n + i + 1, total_n))
     n = len(pages)
-    if n < 4 or n % 4 != 0:
-        raise RuntimeError(f"Atteso un numero di pagine A6 multiplo di 4 (>=4) in {manual_html_path.name}, trovate {n}.")
 
     # Saddle-stitch pairs (left, right) per A5 half across N/4 duplex A4 sheets.
     # Each A4 Portrait side holds 2 identical A5 pairs (top + bottom -> 4-up, 2 booklets per print!).
@@ -436,13 +462,13 @@ def build_a4_booklet(manual_html_path: Path, booklet_html_path: Path) -> int:
 </html>
 """
     booklet_html_path.write_text(out_html, encoding="utf-8")
-    return len(sides)
+    return len(sides), raw_n, pad
 
 
 def main() -> int:
     ASSETS_DIR.mkdir(parents=True, exist_ok=True)
 
-    qr_wifi_payload = "WIFI:T:WPA;S:StarFinder-AP;P:starfinder123;;"
+    qr_wifi_payload = "WIFI:T:nopass;S:StarFinder-AP;;"
     qr_pwa_payload = "http://starfinder.local"
 
     write_qr_svg(qr_wifi_payload, ASSETS_DIR / "qr_wifi.svg")
@@ -450,9 +476,9 @@ def main() -> int:
     print(f"[OK] Generati QR SVG vettoriali: qr_wifi.svg ({qr_wifi_payload}) e qr_pwa.svg ({qr_pwa_payload})")
 
     if MANUAL_HTML.is_file():
-        sides = build_a4_booklet(MANUAL_HTML, BOOKLET_HTML)
-        page_count = len(re.findall(r'<section class="page\b[^>]*>.*?</section>', MANUAL_HTML.read_text(encoding="utf-8"), flags=re.DOTALL))
-        print(f"[OK] Generato {BOOKLET_HTML.name} ({sides} facciate A4, imposizione 4-up per {page_count} pagine A6).")
+        sides, raw_n, pad = build_a4_booklet(MANUAL_HTML, BOOKLET_HTML)
+        pad_msg = f" + {pad} pag. note per multiplo di 4" if pad else ""
+        print(f"[OK] Generato {BOOKLET_HTML.name} ({sides} facciate A4, imposizione 4-up per {raw_n} pagine A6{pad_msg}).")
     else:
         print(f"[WARN] {MANUAL_HTML.name} non ancora presente; salto imposizione booklet.")
 
