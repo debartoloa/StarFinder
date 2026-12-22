@@ -8,18 +8,31 @@ Questa directory ospita i file 3D pronti per lo slicing (`.3mf`), le anteprime i
 
 ```text
 hardware/enclosure/
-├── stl/                    # File pronti per lo slicing e stampa 3D (.3mf)
+├── stl/                    # File pronti per lo slicing e stampa 3D (.3mf / .stl)
+│   ├── starfinder.3mf      # Assieme completo parametrico (export OpenSCAD)
+│   ├── starfinder.stl      # Assieme completo parametrico (.stl)
 │   ├── VIXEN_M.3mf
 │   ├── VIXEN_F.3mf
 │   ├── star_finder_box_base.3mf
 │   ├── star_finder_box_cap.3mf
 │   ├── star_finder_cam_box.3mf
 │   └── star_finder_cam_cap.3mf
-├── previews/               # Anteprime isometriche 3D generate dalle mesh reali (.png)
-├── cad/                    # File sorgente CAD modificabili (.f3d / .step / .scad)
+├── previews/               # Anteprime isometriche e render assemblato (.png / .jpg)
+│   └── starfinder_assembled.jpg
+├── cad/                    # File sorgente CAD modificabili (.scad / .f3d / .step)
+│   └── starfinder.scad     # Sorgente parametrico OpenSCAD (guscio RPi 2B+ + torretta cam)
 ├── assembly_exploded.jpg   # Schema di montaggio in vista esplosa
 └── README.md               # Guida assemblaggio, tabella parti e parametri di stampa
 ```
+
+---
+
+## Render Assieme Completo & Sorgente Parametrico OpenSCAD
+
+![Render assemblato StarFinder](./previews/starfinder_assembled.jpg)
+
+- **Sorgente modificabile:** [`cad/starfinder.scad`](./cad/starfinder.scad) (OpenSCAD — guscio Raspberry Pi 2B+ `91.0 × 62.0 × 24.0 mm` con lip & groove, aperture LAN/4×USB/Micro-USB e torretta ottica chiusa; toggle `mostra_raspberry`/`mostra_obiettivo` da impostare su `false` per esportare le sole parti stampabili).
+- **Esportazioni assieme:** [`stl/starfinder.stl`](./stl/starfinder.stl) e [`stl/starfinder.3mf`](./stl/starfinder.3mf).
 
 ---
 
