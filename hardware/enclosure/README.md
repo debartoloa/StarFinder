@@ -18,7 +18,8 @@ hardware/enclosure/
 │   ├── star_finder_cam_box.3mf
 │   └── star_finder_cam_cap.3mf
 ├── previews/               # Anteprime isometriche e render assemblato (.png / .jpg)
-│   └── starfinder_assembled.jpg
+│   ├── starfinder_assembled.jpg
+│   └── starfinder_assembled_front.jpg
 ├── cad/                    # File sorgente CAD modificabili (.scad / .f3d / .step)
 │   └── starfinder.scad     # Sorgente parametrico OpenSCAD (guscio RPi 2B+ + torretta cam)
 ├── assembly_exploded.jpg   # Schema di montaggio in vista esplosa
@@ -29,7 +30,9 @@ hardware/enclosure/
 
 ## Render Assieme Completo & Sorgente Parametrico OpenSCAD
 
-![Render assemblato StarFinder](./previews/starfinder_assembled.jpg)
+![Render assemblato StarFinder — vista porte LAN/USB](./previews/starfinder_assembled.jpg)
+
+![Render assemblato StarFinder — vista frontale obiettivo](./previews/starfinder_assembled_front.jpg)
 
 - **Sorgente modificabile:** [`cad/starfinder.scad`](./cad/starfinder.scad) (OpenSCAD — guscio Raspberry Pi 2B+ `91.0 × 62.0 × 24.0 mm` con lip & groove, aperture LAN/4×USB/Micro-USB e torretta ottica chiusa; toggle `mostra_raspberry`/`mostra_obiettivo` da impostare su `false` per esportare le sole parti stampabili).
 - **Esportazioni assieme:** [`stl/starfinder.stl`](./stl/starfinder.stl) e [`stl/starfinder.3mf`](./stl/starfinder.3mf).
