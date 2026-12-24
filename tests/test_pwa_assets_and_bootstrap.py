@@ -75,7 +75,9 @@ def test_pwa_manifest_icons_and_wakelock() -> None:
     for key in ("id", "name", "short_name", "start_url", "display", "icons"):
         assert key in manifest and manifest[key], f"Campo manifest mancante: {key}"
     assert manifest["display"] == "standalone", f"display atteso 'standalone', trovato {manifest['display']}"
-    assert manifest["start_url"] == "/", f"start_url atteso '/', trovato {manifest['start_url']}"
+    assert manifest["id"] == "/StarFinder/", f"id atteso '/StarFinder/', trovato {manifest['id']}"
+    assert manifest["start_url"] == "/StarFinder/", f"start_url atteso '/StarFinder/', trovato {manifest['start_url']}"
+    assert manifest["scope"] == "/StarFinder/", f"scope atteso '/StarFinder/', trovato {manifest['scope']}"
 
     expected_png = {
         "icon-192.png": (192, 192),
@@ -104,11 +106,16 @@ def test_pwa_manifest_icons_and_wakelock() -> None:
     assert svg_path.is_file() and "<svg" in svg_path.read_text(encoding="utf-8")
 
     icon_srcs = {entry.get("src") for entry in manifest["icons"] if isinstance(entry, dict)}
-    for req in ("./favicon.svg", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/icon-512-maskable.png"):
+    for entry in manifest["icons"]:
+        assert entry.get("type") == "image/png" and not str(entry.get("src", "")).lower().endswith(".svg"), \
+            f"Icona non PNG trovata in manifest.json: {entry}"
+        assert entry.get("purpose") in ("any", "maskable"), \
+            f"purpose deve essere 'any' o 'maskable' separati: {entry}"
+    for req in ("./icons/icon-192.png", "./icons/icon-512.png", "./icons/icon-512-maskable.png"):
         assert req in icon_srcs, f"{req} non dichiarato in manifest.json"
 
     html = (PWA_DIR / "index.html").read_text(encoding="utf-8")
-    for tag in ('rel="manifest"', "favicon.svg", 'rel="apple-touch-icon"', "data:image/png;base64,", "icons/favicon-32.png", "icons/favicon.ico", "apple-mobile-web-app-capable", "btn-header-wakelock"):
+    for tag in ('rel="manifest"', 'href="./manifest.json"', "favicon.svg", 'rel="apple-touch-icon"', "data:image/png;base64,", "icons/favicon-32.png", "icons/favicon.ico", "mobile-web-app-capable", "apple-mobile-web-app-capable", "btn-header-wakelock", "btn-setup-install-app"):
         assert tag in html, f"Riferimento mancante in index.html: {tag}"
 
     sw = (PWA_DIR / "sw.js").read_text(encoding="utf-8")

@@ -20,6 +20,8 @@
 
 ## Da aggiornare nel Manuale (in coda)
 
+- **Pulsante in-app "Installa App" (`v0.5.28`):**
+  - Aggiornare Pag. 6 e Pag. 14: in **Setup** è ora presente la card dedicata **"Installa App"** (nascosta automaticamente se la PWA è già avviata in modalità `standalone`) con istruzioni integrate per Safari iOS e altri browser se il prompt nativo non è disponibile.
 - **Memoria persistente modalità Wi-Fi (`AP` / `CLIENT`) al riavvio:**
   - Aggiornare Pag. 5 e Pag. 15: StarFinder ricorda l'ultima modalità Wi-Fi scelta dall'utente (`AP` o `CLIENT`) in `pi-server/data/wifi_mode_state.json` e la ripristina automaticamente al riavvio (senza toccare `eth0`). Se la rete `CLIENT` salvata non è raggiungibile fuori casa, attiva in sicurezza l'Hotspot `StarFinder-AP` mostrando *"Rete '<SSID>' non trovata all'avvio: attivato Hotspot StarFinder-AP"*, senza cancellare la preferenza per il prossimo riavvio a casa. Durante il bootstrap la PWA mostra lo stato di caricamento (`AVVIO WI-FI...`).
 - **Certificato SSL server 180 giorni (anti-`ERR_CERT_VALIDITY_TOO_LONG`):**

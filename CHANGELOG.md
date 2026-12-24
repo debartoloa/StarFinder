@@ -4,6 +4,17 @@ Tutte le modifiche rilevanti a **StarFinder** sono documentate in questo file se
 
 ## [Unreleased]
 
+## [v0.5.28] - 2026-12-24
+
+### Changed
+- **Conformità PWA GitHub Pages & Installabilità Garantita (`pwa-client/`):**
+  - Isolati `id`, `start_url` e `scope` in `pwa-client/manifest.json` su `"/StarFinder/"` per evitare conflitti tra PWA pubblicate su GitHub Pages (`<link rel="manifest" href="./manifest.json">`).
+  - Rimosso l'icona SVG dal manifest mantenendo esclusivamente icone PNG reali (`192x192` `any`, `512x512` `any`, `512x512` `maskable`).
+  - Aggiunto `<meta name="mobile-web-app-capable" content="yes">` accanto a `apple-mobile-web-app-capable` in `pwa-client/index.html` (mantenendo `status-bar-style="black"`).
+  - Aggiornata la registrazione del Service Worker con scope esplicito `navigator.serviceWorker.register('./sw.js', { scope: './' })` e logging `console.warn('SW registration failed:', err)`.
+  - Aggiunta la card/pulsante in-app **"Installa App"** in **Setup** (`#card-pwa-install`, `#btn-setup-install-app`), con gestione `beforeinstallprompt` / `appinstalled`, nascondimento automatico in modalità `standalone` e istruzioni esplicite per iOS Safari e altri browser.
+  - Allineata la versione a `v0.5.28` (`VERSION`, `build_db.py`, `index.html`, `app.js`, `sw.js` `starfinder-v0.5.28`, `README.md`, `CHANGELOG.md`).
+
 ## [v0.5.27] - 2026-12-20
 
 ### Added

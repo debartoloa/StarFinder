@@ -1,10 +1,10 @@
 {
-  "id": "/",
+  "id": "/StarFinder/",
   "name": "StarFinder — Push-To Astronomico",
   "short_name": "StarFinder",
   "description": "Sistema Push-To astronomico offline con plate solving in tempo reale, catalogo Messier/NGC/Pianeti e visione notturna OLED.",
-  "start_url": "/",
-  "scope": "/",
+  "start_url": "/StarFinder/",
+  "scope": "/StarFinder/",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#0b0304",
@@ -16,12 +16,6 @@
     "education"
   ],
   "icons": [
-    {
-      "src": "./favicon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any"
-    },
     {
       "src": "./icons/icon-192.png",
       "sizes": "192x192",

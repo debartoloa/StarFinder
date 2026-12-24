@@ -33,7 +33,7 @@ import {
   getDefaultWsUrl,
 } from './storage.js';
 
-export const APP_VERSION = 'v0.5.27';
+export const APP_VERSION = 'v0.5.28';
 
 /**
  * Explicit Finite State Machine (FSM)
@@ -275,6 +275,9 @@ function cacheDom() {
     'pwa-install-actions',
     'btn-pwa-install',
     'btn-pwa-dismiss',
+    'card-pwa-install',
+    'btn-setup-install-app',
+    'setup-install-feedback',
     'status-banner',
     'status-banner-spinner',
     'status-banner-title',
@@ -4714,9 +4717,9 @@ function registerServiceWorker() {
   if ('serviceWorker' in navigator && window.isSecureContext) {
     window.addEventListener('load', () => {
       navigator.serviceWorker
-        .register('./sw.js')
+        .register('./sw.js', { scope: './' })
         .then((reg) => console.info('[SW] Registrato:', reg.scope))
-        .catch((err) => console.warn('[SW] Registrazione fallita:', err));
+        .catch((err) => console.warn('SW registration failed:', err));
     });
   }
 }
@@ -4759,10 +4762,26 @@ function isIosSafari() {
   return /Safari/i.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS|DuckDuckGo/i.test(ua);
 }
 
-function initPwaInstallPrompt() {
-  if (!window.location || window.location.protocol !== 'https:') return;
-  if (isRunningStandalone() || isInstallDismissed()) return;
+function setSetupInstallFeedback(text, kind = 'info') {
+  const fb = dom['setup-install-feedback'];
+  if (!fb) return;
+  if (!text) {
+    fb.textContent = '';
+    fb.className = 'inline-feedback hidden';
+    return;
+  }
+  fb.textContent = text;
+  fb.className = `inline-feedback ${kind === 'error' ? 'is-error' : ''}`.trim();
+}
 
+function isIosDevice() {
+  const ua = navigator.userAgent || '';
+  return /iPad|iPhone|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
+function initPwaInstallPrompt() {
+  const installCard = dom['card-pwa-install'];
+  const setupInstallBtn = dom['btn-setup-install-app'];
   const banner = dom['pwa-install-banner'];
   const spinner = dom['pwa-install-spinner'];
   const icon = dom['pwa-install-icon'];
@@ -4771,7 +4790,82 @@ function initPwaInstallPrompt() {
   const actionsEl = dom['pwa-install-actions'];
   const installBtn = dom['btn-pwa-install'];
   const dismissBtn = dom['btn-pwa-dismiss'];
-  if (!banner) return;
+
+  const hideAllInstallUI = () => {
+    if (banner) banner.classList.add('hidden');
+    if (installCard) installCard.classList.add('hidden');
+  };
+
+  if (isRunningStandalone()) {
+    hideAllInstallUI();
+    return;
+  }
+
+  // Always show the in-app Setup "Installa App" card when not standalone
+  if (installCard) {
+    installCard.classList.remove('hidden');
+  }
+
+  if (setupInstallBtn && !setupInstallBtn.dataset.boundSetupInstall) {
+    setupInstallBtn.dataset.boundSetupInstall = '1';
+    setupInstallBtn.addEventListener('click', async () => {
+      if (deferredInstallPrompt) {
+        setupInstallBtn.disabled = true;
+        setSetupInstallFeedback('Apertura richiesta di installazione...', 'info');
+        try {
+          await deferredInstallPrompt.prompt();
+          const choice = await deferredInstallPrompt.userChoice;
+          if (choice && choice.outcome === 'accepted') {
+            markInstallDismissed();
+            hideAllInstallUI();
+          } else {
+            setSetupInstallFeedback('Installazione annullata. Puoi riprovare quando vuoi.');
+          }
+        } catch (_err) {
+          setSetupInstallFeedback('Apri il menu del browser (⋮) → Installa app (no incognito).');
+        } finally {
+          deferredInstallPrompt = null;
+          setupInstallBtn.disabled = false;
+        }
+        return;
+      }
+
+      if (isIosDevice()) {
+        setSetupInstallFeedback('Apri in Safari, tocca Condividi → Aggiungi alla schermata Home.');
+      } else {
+        setSetupInstallFeedback('Apri il menu del browser (⋮) → Installa app (no incognito).');
+      }
+    });
+  }
+
+  // Listen globally for beforeinstallprompt and appinstalled
+  window.addEventListener('beforeinstallprompt', (e) => {
+    if (isRunningStandalone()) return;
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    setSetupInstallFeedback('');
+    if (installCard) installCard.classList.remove('hidden');
+
+    if (!window.location || window.location.protocol !== 'https:') return;
+    if (isInstallDismissed() || !banner) return;
+    if (titleEl) titleEl.textContent = 'Installa StarFinder';
+    if (descEl) descEl.textContent = 'Aggiungila alla schermata Home per aprirla subito a tutto schermo.';
+    if (installBtn) {
+      installBtn.textContent = 'Installa';
+      installBtn.classList.remove('hidden');
+    }
+    if (dismissBtn) dismissBtn.textContent = 'Non ora';
+    if (actionsEl) actionsEl.classList.remove('is-single');
+    banner.classList.remove('hidden');
+  });
+
+  window.addEventListener('appinstalled', () => {
+    markInstallDismissed();
+    hideAllInstallUI();
+  });
+
+  if (!window.location || window.location.protocol !== 'https:') return;
+  if (isInstallDismissed() || !banner) return;
 
   if (dismissBtn && !dismissBtn.dataset.boundPwaDismiss) {
     dismissBtn.dataset.boundPwaDismiss = '1';
@@ -4793,6 +4887,7 @@ function initPwaInstallPrompt() {
         const choice = await deferredInstallPrompt.userChoice;
         if (choice && choice.outcome === 'accepted') {
           markInstallDismissed();
+          hideAllInstallUI();
         } else {
           banner.classList.add('hidden');
         }
@@ -4806,25 +4901,6 @@ function initPwaInstallPrompt() {
       }
     });
   }
-
-  window.addEventListener('beforeinstallprompt', (e) => {
-    if (isRunningStandalone() || isInstallDismissed()) return;
-    e.preventDefault();
-    deferredInstallPrompt = e;
-    if (titleEl) titleEl.textContent = 'Installa StarFinder';
-    if (descEl) descEl.textContent = 'Aggiungila alla schermata Home per aprirla subito a tutto schermo.';
-    if (installBtn) {
-      installBtn.textContent = 'Installa';
-      installBtn.classList.remove('hidden');
-    }
-    if (dismissBtn) dismissBtn.textContent = 'Non ora';
-    if (actionsEl) actionsEl.classList.remove('is-single');
-    banner.classList.remove('hidden');
-  });
-
-  window.addEventListener('appinstalled', () => {
-    markInstallDismissed();
-  });
 
   if (isIosSafari()) {
     if (titleEl) titleEl.textContent = 'Installa StarFinder';
